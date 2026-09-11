@@ -1,11 +1,40 @@
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 
-int main(int argc, char *argv[])
+#include <filesystem>
+
+#include "src/config/AppConfig.h"
+#include "src/tools/HashcatRunner.h"
+#include "src/tools/PcapConverter.h"
+#include "src/utils/PathUtils.h"
+
+using namespace wifitools;
+
+int main(int argc, char* argv[])
 {
+    // 强制使用 Fusion 样式（支持亮/暗主题切换）
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+
     QGuiApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("WifiTools"));
+    app.setApplicationName(QStringLiteral("WifiTools"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));;
 
     QQmlApplicationEngine engine;
+
+    // 获取 AppConfig 单例（由 QML 引擎构造并拥有）
+    auto* appConfig = engine.singletonInstance<AppConfig*>("WifiTools", "AppConfig");
+
+    // 加载应用配置
+    const auto configPath =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/config/app_config.json");
+    appConfig->load(configPath);
+
+    // 设置外部工具路径
+    PcapConverter::setToolPath(PathUtils::toPath(appConfig->hcxTool()));
+    HashcatRunner::setToolPath(PathUtils::toPath(appConfig->hashcatTool()));
+
     engine.loadFromModule("WifiTools", "Main");
 
     return app.exec();

@@ -1,0 +1,84 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
+# 获取 Qt DLL 目录和编译器运行时 DLL 目录，用于测试运行时 PATH
+get_target_property(_qt_core_location Qt6::Core IMPORTED_LOCATION)
+get_filename_component(_qt_bin_dir "${_qt_core_location}" DIRECTORY)
+get_filename_component(_compiler_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+
+# 测试运行时的 PATH：编译器运行时 DLL 目录必须放在 Qt bin 目录之前！
+# 原因：Qt 自带的 libc++.dll/libunwind.dll 与 LLVM-MinGW 22.1.7 版本不匹配，
+# 若先加载 Qt 的旧版 libc++.dll，会报 "无法定位程序入口点" (0xC0000139)。
+#
+# 注意：不能用 set_tests_properties 的 ENVIRONMENT 属性设置 PATH，
+# 因为 CTest 会把分号拆成多个环境变量导致 DLL 找不到 (0xC0000135)。
+# 改用 cmake -E env 包装测试命令。
+get_filename_component(_qt_plugins_dir "${_qt_bin_dir}/../plugins" ABSOLUTE)
+# 注意：CMake 中引号内的分号会被当作 list 分隔符，必须转义，
+# 否则 PATH 会被拆成多个参数导致 DLL 找不到 (0xC0000135)。
+set(_test_path "${_compiler_bin_dir};${_qt_bin_dir};$ENV{PATH}")
+string(REPLACE ";" "\\;" _test_path_escaped "${_test_path}")
+set(_test_env
+    "PATH=${_test_path_escaped}"
+    "QT_PLUGIN_PATH=${_qt_plugins_dir}"
+)
+
+# 测试程序统一输出到 app/ 目录，与主程序共用同一环境
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${APP_BIN_DIR}")
+
+# Helper: add a Qt test target
+function(wifitools_add_test TEST_NAME TEST_SOURCE)
+    add_executable(${TEST_NAME} ${TEST_SOURCE})
+    target_link_libraries(${TEST_NAME} PRIVATE
+        Qt6::Test
+        wifitools_lib
+    )
+    add_test(NAME ${TEST_NAME}
+        COMMAND ${CMAKE_COMMAND} -E env ${_test_env} $<TARGET_FILE:${TEST_NAME}>
+    )
+    set_tests_properties(${TEST_NAME} PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+endfunction()
+
+wifitools_add_test(test_crypto          test_crypto.cpp)
+wifitools_add_test(test_hc22000_parser  test_hc22000_parser.cpp)
+wifitools_add_test(test_essid_decoder   test_essid_decoder.cpp)
+wifitools_add_test(test_quality         test_quality.cpp)
+wifitools_add_test(test_merger          test_merger.cpp)
+wifitools_add_test(test_potfile_parser  test_potfile_parser.cpp)
+wifitools_add_test(test_potfile_exporter test_potfile_exporter.cpp)
+wifitools_add_test(test_cracked_list_parser test_cracked_list_parser.cpp)
+wifitools_add_test(test_ranap_excluder  test_ranap_excluder.cpp)
+wifitools_add_test(test_ranap_list_model test_ranap_list_model.cpp)
+wifitools_add_test(test_wifi_list_model  test_wifi_list_model.cpp)
+wifitools_add_test(test_dictionary_loader test_dictionary_loader.cpp)
+wifitools_add_test(test_app_config      test_app_config.cpp)
+wifitools_add_test(test_hashcat_run     test_hashcat_run.cpp)
+wifitools_add_test(test_encoding        test_encoding.cpp)
+
+# ---------------------------------------------------------------------------
+# QML 测试（Qt Quick Test — C++ harness）
+# ---------------------------------------------------------------------------
+qt_add_executable(WifiToolsTest main.cpp)
+
+target_compile_definitions(WifiToolsTest PRIVATE
+    QUICK_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    # 测试临时文件统一放在构建目录下，避免污染源码目录
+    QUICK_TEST_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}/tmp"
+)
+
+target_link_libraries(WifiToolsTest PRIVATE
+    Qt6::Gui
+    Qt6::QuickTest
+    wifitools_lib
+    wifitools_libplugin
+)
+
+target_include_directories(WifiToolsTest PRIVATE "${CMAKE_SOURCE_DIR}")
+
+add_test(NAME WifiToolsTest
+    COMMAND ${CMAKE_COMMAND} -E env ${_test_env} $<TARGET_FILE:WifiToolsTest> -platform offscreen
+)
+set_tests_properties(WifiToolsTest PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)

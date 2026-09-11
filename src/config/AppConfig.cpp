@@ -1,0 +1,356 @@
+#include "AppConfig.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QUrl>
+
+#include <filesystem>
+
+namespace wifitools {
+
+namespace {
+/// 默认文档目录：Documents 被 OneDrive 重定向时退回用户目录下物理 Documents
+QString defaultDocumentsDir()
+{
+    const QString docs =
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (docs.contains(QStringLiteral("OneDrive"), Qt::CaseInsensitive))
+        return QStandardPaths::writableLocation(QStandardPaths::HomeLocation) +
+               QStringLiteral("/Documents");
+    return docs;
+}
+}
+
+AppConfig::AppConfig(QObject* parent)
+    : QObject(parent)
+{
+    resetDefaults();
+}
+
+void AppConfig::setWorkDir(const QString& v)
+{
+    const QString cleaned =
+        QDir::cleanPath(QDir::fromNativeSeparators(v.trimmed()));
+    if (m_workDir == cleaned)
+        return;
+    m_workDir = cleaned;
+    emit workDirChanged();
+    // 工作目录变化时派生路径自动跟随（转换/输出/跑过/字典列表）
+    deriveChildPaths();
+}
+
+void AppConfig::deriveChildPaths()
+{
+    setConvertOutput(m_workDir + QStringLiteral("/转换/HB.hc22000"));
+    setDictListFile(m_workDir + QStringLiteral("/字典列表.txt"));
+    setPotfilePath(m_workDir + QStringLiteral("/输出/hashcat.potfile"));
+    setHistoryFile(m_workDir + QStringLiteral("/跑过的/ran.hc22000"));
+    // 已破解文件从 hc22000 9 字段改为 password.txt 同款 5 字段清单格式（cracked.txt）
+    setCrackedFile(m_workDir + QStringLiteral("/跑过的/cracked.txt"));
+    setOutFile(m_workDir + QStringLiteral("/输出/password.txt"));
+}
+
+QString AppConfig::ensureOutputDir() const
+{
+    // outFile 形如 "工作目录/输出/password.txt"，取其目录部分
+    const QFileInfo info(m_outFile);
+    const QString dir = info.absolutePath();
+    QDir().mkpath(dir);
+    return dir;
+}
+
+QString AppConfig::outputDir() const
+{
+    const QFileInfo info(m_outFile);
+    return info.absolutePath();
+}
+
+void AppConfig::setConvertOutput(const QString& v)
+{
+    if (m_convertOutput == v)
+        return;
+    m_convertOutput = v;
+    emit convertOutputChanged();
+}
+
+void AppConfig::setHashcatTool(const QString& v)
+{
+    if (m_hashcatTool == v)
+        return;
+    m_hashcatTool = v;
+    emit hashcatToolChanged();
+}
+
+void AppConfig::setHcxTool(const QString& v)
+{
+    if (m_hcxTool == v)
+        return;
+    m_hcxTool = v;
+    emit hcxToolChanged();
+}
+
+void AppConfig::setDictListFile(const QString& v)
+{
+    if (m_dictListFile == v)
+        return;
+    m_dictListFile = v;
+    emit dictListFileChanged();
+}
+
+void AppConfig::setPotfilePath(const QString& v)
+{
+    if (m_potfilePath == v)
+        return;
+    m_potfilePath = v;
+    emit potfilePathChanged();
+}
+
+void AppConfig::setHistoryFile(const QString& v)
+{
+    if (m_historyFile == v)
+        return;
+    m_historyFile = v;
+    emit historyFileChanged();
+}
+
+void AppConfig::setCrackedFile(const QString& v)
+{
+    if (m_crackedFile == v)
+        return;
+    m_crackedFile = v;
+    emit crackedFileChanged();
+}
+
+void AppConfig::setOutFile(const QString& v)
+{
+    if (m_outFile == v)
+        return;
+    m_outFile = v;
+    emit outFileChanged();
+}
+
+void AppConfig::setDictionaryEntries(const QVariantList& v)
+{
+    if (m_dictionaryEntries == v)
+        return;
+    m_dictionaryEntries = v;
+    emit dictionaryEntriesChanged();
+}
+
+void AppConfig::setFilterSkipped(bool v)
+{
+    if (m_filterSkipped == v)
+        return;
+    m_filterSkipped = v;
+    emit filterSkippedChanged();
+}
+
+void AppConfig::setAutoAppendRan(bool v)
+{
+    if (m_autoAppendRan == v)
+        return;
+    m_autoAppendRan = v;
+    emit autoAppendRanChanged();
+}
+
+void AppConfig::setAutoExportCracked(bool v)
+{
+    if (m_autoExportCracked == v)
+        return;
+    m_autoExportCracked = v;
+    emit autoExportCrackedChanged();
+}
+
+void AppConfig::setThemeMode(int v)
+{
+    if (m_themeMode == v)
+        return;
+    m_themeMode = v;
+    emit themeModeChanged();
+}
+
+void AppConfig::setHashcatParams(const QVariantMap& v)
+{
+    if (m_hashcatParams == v)
+        return;
+    m_hashcatParams = v;
+    emit hashcatParamsChanged();
+}
+
+void AppConfig::setLastDialogDirs(const QVariantMap& v)
+{
+    if (m_lastDialogDirs == v)
+        return;
+    m_lastDialogDirs = v;
+    emit lastDialogDirsChanged();
+}
+
+QString AppConfig::lastDialogDir(const QString& key) const
+{
+    return m_lastDialogDirs.value(key).toString();
+}
+
+void AppConfig::setLastDialogDir(const QString& key, const QString& url)
+{
+    const bool had = m_lastDialogDirs.contains(key);
+    const bool changed =
+        (!url.isEmpty() && (!had || m_lastDialogDirs.value(key).toString() != url)) ||
+        (url.isEmpty() && had);
+    if (!changed)
+        return;
+    if (url.isEmpty())
+        m_lastDialogDirs.remove(key);
+    else
+        m_lastDialogDirs[key] = url;
+    emit lastDialogDirsChanged();
+}
+
+void AppConfig::resetDefaults()
+{
+    // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
+    setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
+    setFilterSkipped(false);
+    setAutoAppendRan(true);
+    setAutoExportCracked(true);
+
+    // 外部工具默认路径（相对程序目录）
+    const QString appDir = QCoreApplication::applicationDirPath();
+    setHashcatTool(appDir + QStringLiteral("/tools/hashcat/hashcat.exe"));
+    setHcxTool(appDir + QStringLiteral("/tools/MSYS2/hcxtools/hcxpcapngtool.exe"));
+}
+
+QString AppConfig::defaultWorkDir() const
+{
+    return defaultDocumentsDir() + QStringLiteral("/WifiTools");
+}
+
+bool AppConfig::load(const QString& jsonFile)
+{
+    QFile file(jsonFile);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+
+    const QByteArray data = file.readAll();
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return false;
+
+    const QJsonObject obj = doc.object();
+    // 路径只存工作目录；其余（转换/输出/跑过/字典列表/工具路径）均由工作目录
+    // 或程序目录动态派生，不写入配置
+    if (obj.contains(QStringLiteral("workDir")))
+        setWorkDir(obj[QStringLiteral("workDir")].toString());
+    if (obj.contains(QStringLiteral("filterSkipped")))
+        setFilterSkipped(obj[QStringLiteral("filterSkipped")].toBool(false));
+    if (obj.contains(QStringLiteral("autoAppendRan")))
+        setAutoAppendRan(obj[QStringLiteral("autoAppendRan")].toBool(true));
+    if (obj.contains(QStringLiteral("autoExportCracked")))
+        setAutoExportCracked(obj[QStringLiteral("autoExportCracked")].toBool(true));
+    if (obj.contains(QStringLiteral("themeMode")))
+        setThemeMode(obj[QStringLiteral("themeMode")].toInt(0));
+    if (obj.contains(QStringLiteral("hashcatParams")))
+        setHashcatParams(obj[QStringLiteral("hashcatParams")].toObject().toVariantMap());
+    if (obj.contains(QStringLiteral("lastDialogDirs")))
+        setLastDialogDirs(obj[QStringLiteral("lastDialogDirs")].toObject().toVariantMap());
+
+    if (obj.contains(QStringLiteral("dictionaryEntries"))) {
+        QVariantList entries;
+        const QJsonArray arr = obj[QStringLiteral("dictionaryEntries")].toArray();
+        for (const auto& v : arr) {
+            const QJsonObject o = v.toObject();
+            QVariantMap m;
+            m[QStringLiteral("path")] = o.value(QStringLiteral("path")).toString();
+            m[QStringLiteral("enabled")] = o.value(QStringLiteral("enabled")).toBool(true);
+            entries.append(m);
+        }
+        setDictionaryEntries(entries);
+    }
+    return true;
+}
+
+bool AppConfig::save(const QString& jsonFile) const
+{
+    QJsonObject obj;
+    // 路径只写工作目录；其余路径均运行时按工作目录动态派生
+    obj[QStringLiteral("workDir")]       = m_workDir;
+    obj[QStringLiteral("filterSkipped")] = m_filterSkipped;
+    obj[QStringLiteral("autoAppendRan")] = m_autoAppendRan;
+    obj[QStringLiteral("autoExportCracked")] = m_autoExportCracked;
+    obj[QStringLiteral("themeMode")]     = m_themeMode;
+    obj[QStringLiteral("hashcatParams")] = QJsonObject::fromVariantMap(m_hashcatParams);
+    obj[QStringLiteral("lastDialogDirs")] = QJsonObject::fromVariantMap(m_lastDialogDirs);
+
+    // 字典条目（路径 + 勾选状态）
+    QJsonArray dictArr;
+    for (const auto& e : m_dictionaryEntries) {
+        const auto map = e.toMap();
+        QJsonObject o;
+        o[QStringLiteral("path")] = map.value(QStringLiteral("path")).toString();
+        o[QStringLiteral("enabled")] = map.value(QStringLiteral("enabled"), true).toBool();
+        dictArr.append(o);
+    }
+    obj[QStringLiteral("dictionaryEntries")] = dictArr;
+
+    const QJsonDocument doc(obj);
+    const QByteArray data = doc.toJson(QJsonDocument::Indented);
+
+    // 确保目录存在
+    const QFileInfo info(jsonFile);
+    QDir().mkpath(info.absolutePath());
+
+    QFile file(jsonFile);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    // B4：写入大小校验 + flush，失败返回 false（不报告伪成功）
+    const qint64 written = file.write(data);
+    return written == data.size() && file.flush();
+}
+
+bool AppConfig::saveDefault() const
+{
+    const QString configPath =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/config/app_config.json");
+    return save(configPath);
+}
+
+QString AppConfig::fromFileUrl(const QString& url) const
+{
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    // file:// URL → 本地路径（去前缀 + 解码百分号编码）
+    if (trimmed.startsWith(QStringLiteral("file:"), Qt::CaseInsensitive)) {
+        const QString local = QUrl(trimmed).toLocalFile();
+        if (!local.isEmpty())
+            return local;
+    }
+    // 已是本地路径（含 Windows 盘符反斜杠）→ 原样规范化返回
+    return QDir::fromNativeSeparators(trimmed);
+}
+
+void AppConfig::openFileLocation(const QString& filePath) const
+{
+    if (filePath.trimmed().isEmpty())
+        return;
+    const QFileInfo info(QDir::fromNativeSeparators(filePath));
+    // 文件存在 → 定位选中；不存在 → 打开其所在目录
+    const QString target = info.exists() ? info.absoluteFilePath()
+                                         : info.absolutePath();
+    QProcess::startDetached(QStringLiteral("explorer.exe"),
+                            QStringList{QStringLiteral("/select,") + QDir::toNativeSeparators(target)});
+}
+
+bool AppConfig::exists(const QString& path) const
+{
+    return QFileInfo::exists(QDir::fromNativeSeparators(path));
+}
+
+} // namespace wifitools

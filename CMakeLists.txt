@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(WifiTools
     VERSION 0.1.0
-    LANGUAGES CXX
+    LANGUAGES CXX RC
 )
 
 set(CMAKE_CXX_STANDARD 23)
@@ -12,30 +12,169 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Quick)
 
 qt_standard_project_setup(REQUIRES 6.11)
 
-qt_add_executable(wifitools main.cpp)
+# ---------------------------------------------------------------------------
+# 源码列表
+# ---------------------------------------------------------------------------
+set(WIFITOOLS_LIB_SOURCES
+    # Phase 1: 基础层
+    src/crypto/CryptoUtils.cpp
+    src/model/Hc22000Record.cpp
+    # Phase 2: 解析/合并层
+    src/parser/Hc22000Parser.cpp
+    src/parser/PotfileParser.cpp
+    src/parser/CrackedListParser.cpp
+    # Phase 3: 过滤/导出层
+    src/export/PotfileExporter.cpp
+    # Phase 4: 外部工具层
+    src/tools/PcapConverter.cpp
+    src/tools/HashcatRunner.cpp
+    # Phase 5: 配置 + 编排
+    src/config/AppConfig.cpp
+    src/pipeline/PipelineRunner.cpp
+    # Phase 6: UI 模型层
+    src/ui/HandshakeListModel.cpp
+    src/ui/WifiListModel.cpp
+    src/ui/DictionaryListModel.cpp
+    src/ui/LogListModel.cpp
+    src/ui/HashcatConfigModel.cpp
+    src/ui/RanApListModel.cpp
+)
 
-qt_add_qml_module(wifitools
+# 核心库（供主程序与测试共用）
+qt_add_library(wifitools_lib STATIC)
+target_link_libraries(wifitools_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+
+# QML 模块（静态库共享，测试二进制也能链接）
+# SOURCES 必须列出所有含 QML_ELEMENT 宏的 C++ 源文件（含头文件），
+# 这样 CMake 才能生成正确的类型注册代码（含必要的头文件 include）
+qt_add_qml_module(wifitools_lib
     URI WifiTools
     QML_FILES
         Main.qml
+        ThemeManager.qml
+        ui/HandshakePanel.qml
+        ui/WifiPanel.qml
+        ui/CrackProgressPanel.qml
+        ui/DictionaryPanel.qml
+        ui/ParametersPanel.qml
+        ui/RanApPanel.qml
+        ui/LogPanel.qml
+        ui/StatusBar.qml
+        ui/ModernField.qml
+        ui/ModernCombo.qml
+        ui/ModernProgress.qml
+        ui/ModernCheck.qml
+    SOURCES
+        ${WIFITOOLS_LIB_SOURCES}
+        src/config/AppConfig.h
+        src/pipeline/PipelineRunner.h
+        src/ui/HandshakeListModel.h
+        src/ui/WifiListModel.h
+        src/ui/DictionaryListModel.h
+        src/ui/LogListModel.h
+        src/ui/HashcatConfigModel.h
+        src/ui/RanApListModel.h
 )
 
-target_link_libraries(wifitools PRIVATE Qt6::Quick)
+# 让生成的 QML 类型注册代码能通过 __has_include(<Xxx.h>) 找到头文件
+target_include_directories(wifitools_lib PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/config
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
+)
+
+target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
+
+qt_add_executable(WifiTools main.cpp assets/app.rc)
+target_link_libraries(WifiTools PRIVATE wifitools_lib wifitools_libplugin)
+
+# 强制 GUI 子系统（无控制台黑窗口）
+set_target_properties(WifiTools PROPERTIES WIN32_EXECUTABLE TRUE)
+
+# 应用图标（窗口/资源；exe 自带的 PE 图标由 assets/app.rc 提供）
+qt_add_resources(WifiTools "wifitools_icons"
+    PREFIX "/"
+    FILES
+        assets/app.ico
+)
+
+# windres/llvm-windres 以构建目录为 CWD 编译 .rc，需 -I 定位 app.ico
+if(WIN32)
+    target_compile_options(WifiTools PRIVATE
+        "$<$<COMPILE_LANGUAGE:RC>:-I${CMAKE_SOURCE_DIR}/assets>"
+    )
+endif()
 
 # 按编译器 + 构建类型将二进制输出到 app/<工具链>/<构建类型>/ 目录
+# 使用 CACHE INTERNAL 使子目录 (tests/) 也能访问同一变量
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set(APP_BIN_DIR "${CMAKE_SOURCE_DIR}/app/mingw")
+    set(_app_toolchain "mingw")
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-    set(APP_BIN_DIR "${CMAKE_SOURCE_DIR}/app/clang")
+    set(_app_toolchain "clang")
 else()
-    set(APP_BIN_DIR "${CMAKE_SOURCE_DIR}/app/other")
+    set(_app_toolchain "other")
 endif()
 
 if(CMAKE_BUILD_TYPE)
-    string(TOLOWER "${CMAKE_BUILD_TYPE}" APP_BUILD_TYPE)
-    set(APP_BIN_DIR "${APP_BIN_DIR}/${APP_BUILD_TYPE}")
+    string(TOLOWER "${CMAKE_BUILD_TYPE}" _app_build_type)
+else()
+    set(_app_build_type "default")
 endif()
 
-set_target_properties(wifitools PROPERTIES
+set(APP_BIN_DIR "${CMAKE_SOURCE_DIR}/app/${_app_toolchain}/${_app_build_type}" CACHE INTERNAL "所有可执行文件统一输出目录")
+
+set_target_properties(WifiTools PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${APP_BIN_DIR}"
 )
+
+# ---------------------------------------------------------------------------
+# 部署/打包（独立 target，不随构建执行）：
+#   ninja deploy   → 复制 Qt DLL + 编译器运行时 DLL 到输出目录
+# 日常开发运行不需要部署：用 .vscode/launch.json 的环境变量 PATH 即可
+# ---------------------------------------------------------------------------
+if(WIN32)
+    # 定位 windeployqt（与 Qt 库同目录）
+    get_target_property(_qt_bin_dir Qt6::Core IMPORTED_LOCATION)
+    get_filename_component(_qt_bin_dir "${_qt_bin_dir}" DIRECTORY)
+    find_program(WINDEPLOYQT_EXECUTABLE
+        NAMES windeployqt.exe
+        HINTS "${_qt_bin_dir}"
+        REQUIRED
+    )
+
+    # 编译器运行时 DLL 目录（MinGW: libstdc++/libgcc/libwinpthread；Clang: libc++/libunwind）
+    get_filename_component(_compiler_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+
+    # 按编译器选择需要复制的运行时 DLL（只复制存在的文件）
+    set(_runtime_dlls)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        foreach(_dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+            if(EXISTS "${_compiler_bin_dir}/${_dll}")
+                list(APPEND _runtime_dlls "${_compiler_bin_dir}/${_dll}")
+            endif()
+        endforeach()
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        foreach(_dll libc++.dll libunwind.dll libwinpthread-1.dll)
+            if(EXISTS "${_compiler_bin_dir}/${_dll}")
+                list(APPEND _runtime_dlls "${_compiler_bin_dir}/${_dll}")
+            endif()
+        endforeach()
+    endif()
+
+    # 独立 deploy target：ninja deploy
+    # --qmldir 指定 QML 源码目录，windeployqt 才会复制 QtQuick/Controls 等 QML 模块
+    add_custom_target(deploy
+        COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --qmldir "${CMAKE_SOURCE_DIR}" "$<TARGET_FILE:WifiTools>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:WifiTools>"
+        COMMENT "Deploying Qt runtime DLLs to ${APP_BIN_DIR}"
+        DEPENDS WifiTools
+        VERBATIM
+    )
+endif()
+
+# ---------------------------------------------------------------------------
+# 测试
+# ---------------------------------------------------------------------------
+find_package(Qt6 REQUIRED COMPONENTS QuickTest)
+enable_testing()
+add_subdirectory(tests)

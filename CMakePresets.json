@@ -1,4 +1,4 @@
-{
+﻿{
     "version": 6,
     "cmakeMinimumRequired": {
         "major": 3,
@@ -12,6 +12,9 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/debug",
             "toolchainFile": "C:/Qt/6.11.2/mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "environment": {
+                "PATH": "C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/Ninja"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
@@ -25,6 +28,9 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/release",
             "toolchainFile": "C:/Qt/6.11.2/mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "environment": {
+                "PATH": "C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/Ninja"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
@@ -38,6 +44,9 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/clang-debug",
             "toolchainFile": "C:/Qt/6.11.2/llvm-mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "environment": {
+                "PATH": "C:/Qt/Tools/llvm-mingw2217_64/bin;C:/Qt/6.11.2/llvm-mingw_64/bin;C:/Qt/Tools/Ninja"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
@@ -51,6 +60,9 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/clang-release",
             "toolchainFile": "C:/Qt/6.11.2/llvm-mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "environment": {
+                "PATH": "C:/Qt/Tools/llvm-mingw2217_64/bin;C:/Qt/6.11.2/llvm-mingw_64/bin;C:/Qt/Tools/Ninja"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
@@ -79,6 +91,30 @@
             "name": "clang-release",
             "displayName": "Release (Clang)",
             "configurePreset": "qt-clang-release"
+        },
+        {
+            "name": "deploy-debug",
+            "displayName": "Deploy (MinGW Debug)",
+            "configurePreset": "qt-mingw-debug",
+            "targets": ["deploy"]
+        },
+        {
+            "name": "deploy-release",
+            "displayName": "Deploy (MinGW Release)",
+            "configurePreset": "qt-mingw-release",
+            "targets": ["deploy"]
+        },
+        {
+            "name": "deploy-clang-debug",
+            "displayName": "Deploy (Clang Debug)",
+            "configurePreset": "qt-clang-debug",
+            "targets": ["deploy"]
+        },
+        {
+            "name": "deploy-clang-release",
+            "displayName": "Deploy (Clang Release)",
+            "configurePreset": "qt-clang-release",
+            "targets": ["deploy"]
         }
     ]
 }

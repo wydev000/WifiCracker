@@ -1,0 +1,2343 @@
+import QtQuick
+import QtQuick.Controls
+import QtTest
+import WifiTools
+
+Item {
+    id: root
+    width: 1024
+    height: 700
+
+    // ── Test helpers ──────────────────────────────────────────────
+    // ui/ components are NOT registered as QML types (qmldir only has
+    // Main/ThemeManager), but they ARE embedded as resources at
+    // qrc:/qt/qml/WifiTools/ui/*.qml, so we load them via createComponent.
+
+    function loadComponent(url, props) {
+        let comp = Qt.createComponent(url)
+        if (comp.status !== Component.Ready) {
+            console.log("loadComponent failed: " + url + " error: " + comp.errorString())
+            return null
+        }
+        let obj = comp.createObject(root, props)
+        comp.destroy()
+        return obj
+    }
+
+    function makeTheme() {
+        return Qt.createQmlObject('import WifiTools; ThemeManager {}', root)
+    }
+
+    function makeFakeDialog() {
+        return Qt.createQmlObject(
+            'import QtQuick; Item { property bool opened: false; function open() { opened = true } function openAtSaved() { opened = true } }',
+            root)
+    }
+
+    function findByName(obj, name) {
+        if (!obj) return null
+        if (obj.objectName === name) return obj
+        for (let i = 0; i < (obj.children ? obj.children.length : 0); i++) {
+            let found = findByName(obj.children[i], name)
+            if (found) return found
+        }
+        return null
+    }
+
+    // 同 findByName，但会遍历 data（含 FileDialog 等非可视 QtObject 子项）
+    function findByNameDeep(obj, name) {
+        if (!obj) return null
+        if (obj.objectName === name) return obj
+        let kids = obj.data !== undefined ? obj.data : obj.children
+        if (kids) {
+            for (let i = 0; i < kids.length; i++) {
+                let found = findByNameDeep(kids[i], name)
+                if (found) return found
+            }
+        }
+        return null
+    }
+
+    TestCase {
+        name: "HandshakeListModelTests"
+        when: windowShown
+
+        function test_createInstance() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            compare(model.rowCount(), 0, "Default row count is 0")
+            model.destroy()
+        }
+
+        function test_addAndCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            let before = model.rowCount()
+            // addFiles requires real files on disk (created by C++ Setup)
+            var path = "file:///" + TEST_DIR + "/test_add.pcap"
+            model.addFiles([path])
+            verify(model.rowCount() > before, "Row count increased after add")
+            model.clear()
+            compare(model.rowCount(), 0, "Row count is 0 after clear")
+            model.destroy()
+        }
+
+        function test_clearResetsToZero() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            var pathA = "file:///" + TEST_DIR + "/test_clear_a.pcap"
+            var pathB = "file:///" + TEST_DIR + "/test_clear_b.pcap"
+            model.addFiles([pathA, pathB])
+            verify(model.rowCount() >= 1, "Has items after add")
+            model.clear()
+            compare(model.rowCount(), 0, "Clear resets to 0")
+            // 清空后 allFiles()（QML 可调用）必须返回空，供 Main.qml prune 使用
+            let all = model.allFiles()
+            compare(all.length, 0, "allFiles() empty after clear")
+            model.destroy()
+        }
+
+        function test_allFilesReturnsSources() {
+            // 回归：allFiles() 必须 Q_INVOKABLE，否则 Main.qml onRecordsReady
+            // 里的 wifiModel.pruneToSources(handshakeModel.allFiles()) 抛 TypeError
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            var path = "file:///" + TEST_DIR + "/test_add.pcap"
+            model.addFiles([path])
+            let all = model.allFiles()
+            verify(all.length >= 1, "allFiles() returns sources after add")
+            verify(all[0].indexOf("test_add.pcap") !== -1, "Contains added file path")
+            compare(model.enabledFiles().length, all.length, "enabledFiles matches")
+            model.destroy()
+        }
+
+        function test_allEnabledProperty() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            // 空列表视为全部勾选
+            compare(model.allEnabled, true, "Empty list is all enabled")
+
+            var pathA = "file:///" + TEST_DIR + "/test_clear_a.pcap"
+            var pathB = "file:///" + TEST_DIR + "/test_clear_b.pcap"
+            model.addFiles([pathA, pathB])
+            compare(model.allEnabled, true, "New items default enabled")
+
+            // 去勾一个 → allEnabled 变 false
+            model.setEnabled(0, false)
+            compare(model.allEnabled, false, "One unchecked -> not all enabled")
+
+            // 重新勾上 → allEnabled 变 true
+            model.setEnabled(0, true)
+            compare(model.allEnabled, true, "Re-checked -> all enabled")
+
+            // 全不选 → false
+            model.selectAll(false)
+            compare(model.allEnabled, false, "Select none -> not all enabled")
+
+            // 全选 → true
+            model.selectAll(true)
+            compare(model.allEnabled, true, "Select all -> all enabled")
+            model.destroy()
+        }
+
+        function test_setStatusUpdates() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; HandshakeListModel {}',
+                root)
+            verify(!!model, "HandshakeListModel exists")
+            var pathA = "file:///" + TEST_DIR + "/test_clear_a.pcap"
+            model.addFiles([pathA])
+            verify(model.rowCount() >= 1, "Has items after add")
+
+            // 初始状态是「待转换」
+            let idx = model.index(0, 0)
+            let status = model.data(idx, 262) // StatusRole = Qt::UserRole+6
+            compare(status, "待转换", "Initial status is 待转换")
+
+            // setStatus 更新（格式: 去重[去重数/总数]）
+            model.setStatus(0, "去重[331/333]")
+            status = model.data(idx, 262)
+            compare(status, "去重[331/333]", "Status updated to dedup format")
+
+            // 再更新为已转换
+            model.setStatus(0, "已转换")
+            status = model.data(idx, 262)
+            compare(status, "已转换", "Status updated to 已转换")
+            model.destroy()
+        }
+    }
+
+    TestCase {
+        name: "DictionaryListModelTests"
+        when: windowShown
+
+        function test_createInstance() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; DictionaryListModel {}',
+                root)
+            verify(!!model, "DictionaryListModel exists")
+            compare(model.rowCount(), 0, "Default row count is 0")
+            model.destroy()
+        }
+
+        function test_addAndCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; DictionaryListModel {}',
+                root)
+            verify(!!model, "DictionaryListModel exists")
+            let before = model.rowCount()
+            model.addPaths(["file:///dict.txt"])
+            verify(model.rowCount() > before, "Row count increased after add")
+            model.destroy()
+        }
+
+        function test_clearResetsToZero() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; DictionaryListModel {}',
+                root)
+            verify(!!model, "DictionaryListModel exists")
+            model.addPaths(["file:///dict.txt"])
+            model.clear()
+            compare(model.rowCount(), 0, "Clear resets to 0")
+            model.destroy()
+        }
+    }
+
+    TestCase {
+        name: "LogListModelTests"
+        when: windowShown
+
+        function test_createInstance() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            compare(model.rowCount(), 0, "Default row count is 0")
+            model.destroy()
+        }
+
+        function test_appendIncreasesCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            model.append("test message", 0)
+            compare(model.rowCount(), 1, "Row count is 1 after one append")
+            model.append("second message", 1)
+            compare(model.rowCount(), 2, "Row count is 2 after two appends")
+            model.destroy()
+        }
+
+        function test_clearResetsToZero() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            model.append("msg", 0)
+            model.append("msg2", 1)
+            model.clear()
+            compare(model.rowCount(), 0, "Clear resets to 0")
+            model.destroy()
+        }
+
+        function test_logLevelAssignment() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            model.append("info", 0)
+            model.append("success", 1)
+            model.append("warning", 2)
+            model.append("error", 3)
+            compare(model.rowCount(), 4, "Four log entries")
+            model.destroy()
+        }
+
+        function test_defaultMaxRows() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            compare(model.maxRows, 5000, "Default cap is 5000")
+            model.destroy()
+        }
+
+        function test_maxRowsTruncatesOldest() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel { maxRows: 5 }', root)
+            verify(!!model, "LogListModel exists")
+            // 迟滞窗口（64）：追加不满 maxRows+64 不触发批量截断，只在溢出达到窗口
+            // 时一次性裁到 maxRows。append 90 条：第 69 条时 excess==64 触发一次裁剪
+            // 到 5 条（保留 line 64..68），其后 21 条无裁剪，最终 26 条（line 64..89）。
+            // 断言放宽到不依赖窗口常量的稳健式：末行最新、行数落在 [maxRows,
+            // maxRows+窗口] 且首行是最旧的存留行。
+            for (let i = 0; i < 90; ++i)
+                model.append("line " + i, i % 2)
+            // TextRole = Qt::UserRole+2；最旧被批量丢弃，最新保留
+            compare(model.data(model.index(model.rowCount() - 1, 0), Qt.UserRole + 2), "line 89",
+                    "Last row is the newest entry")
+            verify(model.rowCount() >= 5, "Row count never below maxRows")
+            verify(model.rowCount() <= 69, "Row count bounded by maxRows + hysteresis window")
+            let first = model.data(model.index(0, 0), Qt.UserRole + 2)
+            verify(typeof first === "string" && first.startsWith("line "),
+                    "Oldest remaining row is a log line")
+            model.destroy()
+        }
+
+        function test_shrinkMaxRowsTruncatesImmediately() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            for (let i = 0; i < 10; ++i)
+                model.append("line " + i, 0)
+            compare(model.rowCount(), 10, "All 10 kept below default cap")
+            model.maxRows = 3
+            compare(model.rowCount(), 3, "Shrinking cap trims immediately")
+            compare(model.data(model.index(0, 0), Qt.UserRole + 2), "line 7",
+                    "Keeps the newest three")
+            model.destroy()
+        }
+
+        function test_allTextJoinsLines() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            model.append("first", 0)
+            model.append("second", 1)
+            let text = model.allText()
+            verify(text.includes("first"), "Contains first line")
+            verify(text.includes("second"), "Contains second line")
+            compare(text.indexOf("first") < text.indexOf("second"), true,
+                    "Order preserved")
+            model.destroy()
+        }
+
+        function test_copyAllKeepsRows() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; LogListModel {}',
+                root)
+            verify(!!model, "LogListModel exists")
+            model.append("copy me", 0)
+            model.copyAll()
+            compare(model.rowCount(), 1, "copyAll must not mutate the model")
+            compare(model.allText().includes("copy me"), true, "Text still intact")
+            model.destroy()
+        }
+    }
+
+    TestCase {
+        name: "HashcatConfigTests"
+        when: windowShown
+
+        function test_createInstance() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            config.destroy()
+        }
+
+        function test_defaultWorkload() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            compare(config.workload, 4, "Default workload is 4")
+            config.destroy()
+        }
+
+        function test_defaultForce() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            compare(config.force, true, "Default force is true")
+            config.destroy()
+        }
+
+        function test_setMask() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            config.mask = "?d?d?d?d"
+            compare(config.mask, "?d?d?d?d", "Mask set correctly")
+            config.destroy()
+        }
+
+        function test_setAttackMode() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            config.attackMode = 3
+            compare(config.attackMode, 3, "Attack mode set to mask")
+            config.destroy()
+        }
+
+        function test_resetDefaults() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            config.mask = "?d?d?d?d"
+            config.workload = 1
+            config.resetDefaults()
+            compare(config.workload, 4, "Workload reset to 4")
+            compare(config.mask, "", "Mask reset to empty")
+            config.destroy()
+        }
+
+        function test_commandPreview() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            let preview = config.commandPreview("/path/to/hash.hc22000", "/path/to/dict.txt")
+            verify(preview.length > 0, "Command preview is not empty")
+            config.destroy()
+        }
+
+        function test_toMapApplyFromMapRoundtrip() {
+            let config = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            verify(!!config, "HashcatConfig exists")
+            config.mode = 22000
+            config.attackMode = 3
+            config.workload = 2
+            config.devices = "1,2"
+            config.force = false
+            config.mask = "?d?d?d?d"
+            config.extraArgs = "--opencl-device-types 1"
+
+            // toMap 完整快照
+            let map = config.toMap()
+            compare(map.mode, 22000, "toMap mode")
+            compare(map.attackMode, 3, "toMap attackMode")
+            compare(map.workload, 2, "toMap workload")
+            compare(map.devices, "1,2", "toMap devices")
+            compare(map.force, false, "toMap force")
+            compare(map.mask, "?d?d?d?d", "toMap mask")
+            compare(map.extraArgs, "--opencl-device-types 1", "toMap extraArgs")
+
+            // 新实例 applyFromMap 恢复（模拟启动加载配置）
+            let restored = Qt.createQmlObject(
+                'import WifiTools; HashcatConfig {}',
+                root)
+            restored.applyFromMap(map)
+            compare(restored.mode, 22000, "applyFromMap mode")
+            compare(restored.attackMode, 3, "applyFromMap attackMode")
+            compare(restored.workload, 2, "applyFromMap workload")
+            compare(restored.devices, "1,2", "applyFromMap devices")
+            compare(restored.force, false, "applyFromMap force")
+            compare(restored.mask, "?d?d?d?d", "applyFromMap mask")
+            compare(restored.extraArgs, "--opencl-device-types 1", "applyFromMap extraArgs")
+            // 未在 map 中的字段保持默认
+            compare(restored.status, true, "default status untouched")
+            restored.destroy()
+            config.destroy()
+        }
+    }
+
+    TestCase {
+        name: "WifiListModelTests"
+        when: windowShown
+
+        function test_createInstance() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            compare(model.rowCount(), 0, "Default row count is 0")
+            model.destroy()
+        }
+
+        function test_addRecordAndCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap")
+            compare(model.rowCount(), 1, "Row count is 1 after add")
+            model.destroy()
+        }
+
+        function test_crackedCountStartsZero() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap")
+            compare(model.crackedCount, 0, "Cracked count starts at 0")
+            model.destroy()
+        }
+
+        function test_setCracked() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap")
+            // 默认不勾选「过滤跑过的」：已破解项直接计入
+            model.setCracked("AA:BB:CC:DD:EE:FF", "password123")
+            compare(model.crackedCount, 1, "Cracked count is 1 after setCracked")
+            model.destroy()
+        }
+
+        function test_applyCrackedInfos() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            let line1 = "WPA*01*" + "01".repeat(16) + "*001122334455*aabbccddeeff*48656c6c6f*"
+                        + "00".repeat(32) + "*00*" + "00".repeat(16) + "*00"
+            let line2 = "WPA*02*" + "02".repeat(16) + "*66778899aabb*ccddeeff0011*48656c6c6f*"
+                        + "00".repeat(32) + "*" + "00".repeat(97) + "*31"
+            model.addRecord("00:11:22:33:44:55", "Hello", "a.pcap", line1)
+            model.addRecord("66:77:88:99:AA:BB", "Hello", "b.pcap", line2)
+            // 只破解第一条：按 hc22000 行精确匹配，另一条不误标
+            model.applyCrackedInfos([
+                { line: line1, password: "hello123" }
+            ])
+            compare(model.crackedCount, 1,
+                    "applyCrackedInfos 后只有匹配行的记录变绿")
+            let idx0 = model.index(0, 0)
+            let idx1 = model.index(1, 0)
+            // Roles: Mac=+1 Essid=+2 SourceFile=+3 Cracked=+4 Password=+5 Enabled=+6
+            compare(model.data(idx0, Qt.UserRole + 4), true, "第一条已破解")
+            compare(model.data(idx0, Qt.UserRole + 5), "hello123", "密码正确")
+            compare(model.data(idx1, Qt.UserRole + 4), false, "第二条未误标")
+            // 重复应用（同一 infos）幂等，计数不变
+            model.applyCrackedInfos([{ line: line1, password: "hello123" }])
+            compare(model.crackedCount, 1, "重复应用幂等")
+            model.destroy()
+        }
+
+        function test_applyCrackedInfosFromCrackedFileNoPwd() {
+            // 已破解文件键集命中（无密码快照）也应判绿：password 留空即可
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            let line1 = "WPA*01*" + "01".repeat(16) + "*001122334455*aabbccddeeff*48656c6c6f*"
+                        + "00".repeat(32) + "*00*" + "00".repeat(16) + "*00"
+            model.addRecord("00:11:22:33:44:55", "Hello", "a.pcap", line1)
+            model.applyCrackedInfos([
+                { line: line1, mac: "001122334455", password: "" }
+            ])
+            compare(model.crackedCount, 1,
+                    "已破解文件命中即使无密码也刷绿")
+            let idx0 = model.index(0, 0)
+            compare(model.data(idx0, Qt.UserRole + 4), true, "已标记已破解")
+            model.destroy()
+        }
+
+        function test_applyCrackedInfosNoLineNoMatch() {
+            // line 为空 → 无法匹配，不得误标
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("00:11:22:33:44:55", "Hello", "a.pcap")
+            model.applyCrackedInfos([
+                { line: "", mac: "001122334455", password: "" }
+            ])
+            compare(model.crackedCount, 0, "line 为空不匹配")
+            model.destroy()
+        }
+
+        function test_clear() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap")
+            model.clear()
+            compare(model.rowCount(), 0, "Row count is 0 after clear")
+            model.destroy()
+        }
+
+        function test_pruneToSources() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap")
+            model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap")
+            compare(model.totalCount, 2, "Total is 2 before prune")
+
+            // 删除 a.cap → 只有 b.cap 的记录保留
+            model.pruneToSources(["X:/dir/b.cap"])
+            compare(model.rowCount(), 1, "One record left after prune")
+            compare(model.totalCount, 1, "Total is 1 after prune")
+            compare(model.data(model.index(0, 0), 258), "Wifi2", "b.cap record kept")
+
+            // 清空握手包 → WIFI 列表清空，计数归零
+            model.pruneToSources([])
+            compare(model.rowCount(), 0, "All records removed after empty prune")
+            compare(model.totalCount, 0, "Total is 0 after empty prune")
+            compare(model.crackedCount, 0, "Cracked is 0 after empty prune")
+            model.destroy()
+        }
+
+        function test_updateEnabledStateAffectsCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap")
+            model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap")
+            compare(model.totalCount, 2, "Total is 2 when all enabled")
+
+            // 只勾选 a.cap → 未勾选的 b.cap 不再计入可见数量
+            model.updateEnabledState(["X:/dir/a.cap"])
+            compare(model.totalCount, 1, "Total counts only enabled records")
+            compare(model.data(model.index(1, 0), 262), false, "b.cap disabled")
+
+            // 重新勾选 b.cap → 数量恢复
+            model.updateEnabledState(["X:/dir/a.cap", "X:/dir/b.cap"])
+            compare(model.totalCount, 2, "Total is 2 when re-enabled")
+            model.destroy()
+        }
+
+        function test_deduplicateByMac() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "a.cap")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "b.cap")
+            compare(model.rowCount(), 1, "Same MAC+name is deduplicated")
+            model.addRecord("11:22:33:44:55:66", "Wifi2", "c.cap")
+            compare(model.rowCount(), 2, "Different MAC is added")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1-X", "d.cap")
+            compare(model.rowCount(), 3, "Same MAC different name is a different WiFi")
+            model.destroy()
+        }
+
+        function test_clearThenReaddSameMac() {
+            // 回归：清空握手包后 WIFI 列表必须同步清空，再拖入同 MAC 的新文件
+            // 不能被旧记录的去重过滤掉（Issue: 清空后旧数据仍过滤新文件）
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "OldWifi", "X:/dir/old.cap")
+            compare(model.rowCount(), 1, "Old record added")
+
+            // 等价「清空握手包」：来源集合变空 → prune 全部记录
+            model.pruneToSources([])
+            compare(model.rowCount(), 0, "WIFI list emptied after handshake clear")
+
+            // 再次拖入同 MAC 的新文件：应正常入列，而非被旧数据吞掉
+            model.addRecord("AA:BB:CC:DD:EE:FF", "NewWifi", "X:/dir/new.cap")
+            compare(model.rowCount(), 1, "Same MAC from new source accepted after clear")
+            compare(model.data(model.index(0, 0), 258), "NewWifi",
+                    "Keeps the NEW record, not the stale one")
+            model.destroy()
+        }
+
+        function test_lateRecordsPrunedAfterSourcesChange() {
+            // 回归：清空后迟到的转换结果（来源不在当前握手包列表）进模型后
+            // 必须被 prune 清除，不允许残留阻塞后续文件（onRecordsReady 末尾 prune）
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Stale", "X:/dir/cleared.cap")
+            model.addRecord("11:22:33:44:55:66", "Keep", "X:/dir/current.cap")
+            compare(model.rowCount(), 2, "Both records present")
+
+            model.pruneToSources(["X:/dir/current.cap"])
+            compare(model.rowCount(), 1, "Stale record from cleared source pruned")
+            compare(model.data(model.index(0, 0), 258), "Keep",
+                    "Only current-source record remains")
+            model.destroy()
+        }
+
+        function test_updateEnabledState() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap")
+            model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap")
+
+            // 默认全部启用
+            let idx0 = model.index(0, 0)
+            let idx1 = model.index(1, 0)
+            compare(model.data(idx0, 262), true, "Default enabled") // EnabledRole = Qt::UserRole+6
+            compare(model.data(idx1, 262), true, "Default enabled")
+
+            // 只勾选 a.cap → b.cap 禁用
+            model.updateEnabledState(["X:/dir/a.cap"])
+            compare(model.data(idx0, 262), true, "a.cap enabled")
+            compare(model.data(idx1, 262), false, "b.cap disabled")
+
+            // 勾选两个 → 全部启用
+            model.updateEnabledState(["X:/dir/a.cap", "X:/dir/b.cap"])
+            compare(model.data(idx0, 262), true, "a.cap enabled")
+            compare(model.data(idx1, 262), true, "b.cap enabled")
+
+            // 都不勾选 → 全部禁用
+            model.updateEnabledState([])
+            compare(model.data(idx0, 262), false, "a.cap disabled")
+            compare(model.data(idx1, 262), false, "b.cap disabled")
+            model.destroy()
+        }
+
+        function test_syncCrackedFromKeys() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap")
+            model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "b.cap")
+            let idx0 = model.index(0, 0)                       // CrackedRole = Qt::UserRole+4 = 260
+            let idx1 = model.index(1, 0)
+            compare(model.data(idx0, 260), false, "A not cracked initially")
+            compare(model.data(idx1, 260), false, "B not cracked initially")
+
+            // 「已破解」列表出现 A、B（复合键 MAC+\u001F+ESSID，与 RanApListModel.allKeys() 同格式）→ 双行标绿
+            model.syncCrackedFromKeys(["aabbccddee01\u001FWifiA", "aabbccddee02\u001FWifiB"])
+            compare(model.data(idx0, 260), true, "A turns green")
+            compare(model.data(idx1, 260), true, "B turns green")
+            compare(model.crackedCount, 2, "crackedCount is 2 when both in cracked list")
+
+            // 从「已破解」移除 A → 恢复未破解，B 保持绿色
+            model.syncCrackedFromKeys(["aabbccddee02\u001FWifiB"])
+            compare(model.data(idx0, 260), false, "A reverts to un-cracked")
+            compare(model.data(idx1, 260), true, "B stays green")
+            compare(model.crackedCount, 1, "crackedCount is 1 after A removed")
+
+            // 全部移除 → 全部恢复未破解
+            model.syncCrackedFromKeys([])
+            compare(model.data(idx0, 260), false, "A stays un-cracked")
+            compare(model.data(idx1, 260), false, "B reverts to un-cracked")
+            compare(model.crackedCount, 0, "crackedCount is 0 after both removed")
+
+            // 同 MAC 不同名字不为同一 WiFi：复合键只标名字匹配的项
+            model.addRecord("AA:BB:CC:DD:EE:01", "WifiA2", "c.cap")
+            model.syncCrackedFromKeys(["aabbccddee01\u001FWifiA"])
+            compare(model.data(model.index(2, 0), 260), false,
+                    "same MAC different name is not marked cracked")
+            model.destroy()
+        }
+
+        function test_recomputeOnBothHistoriesCleared() {
+            // 回归：全部已破解状态下清空「跑过」再清空「已破解」，
+            // 两个状态都必须重算——行不得残留「已跑过」（skipped）。
+            let model = Qt.createQmlObject(
+                'import WifiTools; WifiListModel {}',
+                root)
+            verify(!!model, "WifiListModel exists")
+            model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap")
+            model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "b.cap")
+            // SkippedRole = Qt::UserRole+7 = 263，CrackedRole = 260
+            let idx0 = model.index(0, 0)
+            let idx1 = model.index(1, 0)
+
+            // 全部已破解：跑过∪已破解 都含 A、B
+            model.setSkipped(["aabbccddee01\u001FWifiA", "aabbccddee02\u001FWifiB"])
+            model.syncCrackedFromKeys(["aabbccddee01\u001FWifiA", "aabbccddee02\u001FWifiB"])
+            compare(model.data(idx0, 263), true, "A skipped while in both lists")
+            compare(model.data(idx0, 260), true, "A green while in cracked list")
+
+            // 清空「跑过」→ 重算：union 只剩已破解，行仍是「已跑过」（因还在已破解里）
+            model.setSkipped(["aabbccddee01\u001FWifiA", "aabbccddee02\u001FWifiB"])
+            compare(model.data(idx0, 263), true, "A still skipped (still in cracked list)")
+
+            // 再清空「已破解」→ 按当前两个文件重算 → 未破解 + 未跳过
+            model.syncCrackedFromKeys([])
+            model.setSkipped([])
+            compare(model.data(idx0, 260), false, "A not green after cracked cleared")
+            compare(model.data(idx0, 263), false, "A not skipped after both cleared")
+            compare(model.data(idx1, 260), false, "B not green after cracked cleared")
+            compare(model.data(idx1, 263), false, "B not skipped after both cleared")
+            model.destroy()
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // UI component interaction tests (6 panels + status bar)
+    // Loaded via resource path qrc:/qt/qml/WifiTools/ui/*.qml
+    // ═══════════════════════════════════════════════════════════════
+
+    TestCase {
+        name: "StatusBarTests"
+        when: windowShown
+
+        function makeStatusBar(running) {
+            let theme = root.makeTheme()
+            let wifiModel = Qt.createQmlObject('import WifiTools; WifiListModel {}', root)
+            let bar = root.loadComponent("qrc:/qt/qml/WifiTools/ui/StatusBar.qml", {
+                running: running,
+                paused: false,
+                wifiModel: wifiModel,
+                themeManager: theme
+            })
+            return { bar: bar, theme: theme, wifiModel: wifiModel }
+        }
+
+        function test_createInstance() {
+            let ctx = makeStatusBar(false)
+            verify(!!ctx.bar, "StatusBar loads")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+
+        function test_startStopButtonEmitsStart() {
+            let ctx = makeStatusBar(false)
+            verify(!!ctx.bar, "StatusBar loads")
+            let startCount = 0
+            let stopCount = 0
+            ctx.bar.startRequested.connect(function() { startCount++ })
+            ctx.bar.stopRequested.connect(function() { stopCount++ })
+
+            let btn = root.findByName(ctx.bar, "startStopButton")
+            verify(!!btn, "startStopButton exists")
+            compare(btn.text, "▶ 开始跑包", "Shows start text when not running")
+            mouseClick(btn)
+            compare(startCount, 1, "startRequested emitted once")
+            compare(stopCount, 0, "stopRequested not emitted")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+
+        function test_startStopButtonEmitsStopWhenRunning() {
+            let ctx = makeStatusBar(true)
+            verify(!!ctx.bar, "StatusBar loads")
+            let startCount = 0
+            let stopCount = 0
+            ctx.bar.startRequested.connect(function() { startCount++ })
+            ctx.bar.stopRequested.connect(function() { stopCount++ })
+
+            let btn = root.findByName(ctx.bar, "startStopButton")
+            verify(!!btn, "startStopButton exists")
+            compare(btn.text, "⏹ 停止", "Shows stop text when running")
+            mouseClick(btn)
+            compare(stopCount, 1, "stopRequested emitted once")
+            compare(startCount, 0, "startRequested not emitted")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+
+        function test_openOutputButtonEmitsSignal() {
+            let ctx = makeStatusBar(false)
+            verify(!!ctx.bar, "StatusBar loads")
+            let openCount = 0
+            ctx.bar.openOutputRequested.connect(function() { openCount++ })
+
+            let btn = root.findByName(ctx.bar, "openOutputButton")
+            verify(!!btn, "openOutputButton exists")
+            mouseClick(btn)
+            compare(openCount, 1, "openOutputRequested emitted once")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+
+        function test_statusTextAlias() {
+            let ctx = makeStatusBar(false)
+            verify(!!ctx.bar, "StatusBar loads")
+            ctx.bar.statusText = "TestStatus"
+            let label = root.findByName(ctx.bar, "statusLabel")
+            verify(!!label, "statusLabel exists")
+            compare(label.text, "TestStatus", "statusText alias updates label")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+
+        function test_statsLabelShowsCounts() {
+            let ctx = makeStatusBar(false)
+            verify(!!ctx.bar, "StatusBar loads")
+            ctx.wifiModel.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "a.cap")
+            ctx.wifiModel.setCracked("AA:BB:CC:DD:EE:FF", "pwd")
+            // Verify model values directly (function calls in QML bindings
+            // don't auto-update without NOTIFY signals, so check the model)
+            compare(ctx.wifiModel.crackedCount, 1, "Model crackedCount is 1")
+            compare(ctx.wifiModel.rowCount(), 1, "Model rowCount is 1")
+            let label = root.findByName(ctx.bar, "statsLabel")
+            verify(!!label, "statsLabel exists")
+            verify(label.text.length > 0, "Stats label has text")
+            ctx.bar.destroy()
+            ctx.theme.destroy()
+            ctx.wifiModel.destroy()
+        }
+    }
+
+    TestCase {
+        name: "HandshakePanelTests"
+        when: windowShown
+
+        function makePanel(running) {
+            let theme = root.makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root)
+            let dialog = root.makeFakeDialog()
+            let runner = Qt.createQmlObject('import WifiTools; PipelineRunner {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/HandshakePanel.qml", {
+                handshakeModel: model,
+                themeManager: theme,
+                addHandshakeDialog: dialog,
+                runner: runner,
+                running: running || false
+            })
+            return { panel: panel, theme: theme, model: model, dialog: dialog, runner: runner }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "HandshakePanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+
+        function test_addButtonOpensDialog() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "HandshakePanel loads")
+            let btn = root.findByName(ctx.panel, "addHandshakeButton")
+            verify(!!btn, "addHandshakeButton exists")
+            mouseClick(btn)
+            compare(ctx.dialog.opened, true, "addHandshakeDialog opened")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+
+        function test_deleteButtonRemovesSelected() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "HandshakePanel loads")
+            // 给面板尺寸，否则内部 ListView 高度为 0，delegate 不会被创建
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            var path = "file:///" + TEST_DIR + "/test1.pcap"
+            ctx.model.addFiles([path])
+            compare(ctx.model.rowCount(), 1, "One item added")
+            let list = root.findByName(ctx.panel, "handshakeListView")
+            verify(!!list, "handshakeListView exists")
+
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            // 行内删除按钮默认隐藏，仅悬停本行时显示
+            let delegate0 = null
+            waitUntil(() => (delegate0 = list.itemAtIndex(0)) != null, "第 1 行 delegate 未创建")
+            let rowBtn = root.findByName(delegate0, "rowDeleteButton")
+            verify(!!rowBtn, "rowDeleteButton exists")
+            compare(rowBtn.visible, false, "未悬停时删除按钮不可见")
+            mouseMove(list, list.width / 2, 8)
+            waitUntil(() => rowBtn.visible, "悬停后删除按钮未显示")
+            mouseClick(rowBtn)
+            compare(ctx.model.rowCount(), 0, "Item removed after delete")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+
+        function test_clearButtonClearsAll() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "HandshakePanel loads")
+            var pathA = "file:///" + TEST_DIR + "/test1.pcap"
+            var pathB = "file:///" + TEST_DIR + "/test2.pcap"
+            ctx.model.addFiles([pathA, pathB])
+            compare(ctx.model.rowCount(), 2, "Two items added")
+            let btn = root.findByName(ctx.panel, "clearHandshakeButton")
+            verify(!!btn, "clearHandshakeButton exists")
+            mouseClick(btn)
+            compare(ctx.model.rowCount(), 0, "All items cleared")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+
+        function test_toggleSelectAllButton() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "HandshakePanel loads")
+            var pathA = "file:///" + TEST_DIR + "/test1.pcap"
+            var pathB = "file:///" + TEST_DIR + "/test2.pcap"
+            ctx.model.addFiles([pathA, pathB])
+            compare(ctx.model.rowCount(), 2, "Two items added")
+
+            let btn = root.findByName(ctx.panel, "toggleSelectAllButton")
+            verify(!!btn, "toggleSelectAllButton exists")
+
+            // 初始全部勾选 → 按钮显示「全不选」
+            compare(ctx.model.allEnabled, true, "All enabled initially")
+            compare(btn.text, "全不选", "Button shows 全不选 when all enabled")
+
+            // 点击 → 全不选 → 按钮显示「全选」
+            mouseClick(btn)
+            compare(ctx.model.allEnabled, false, "All disabled after click")
+            compare(btn.text, "全选", "Button shows 全选 when none enabled")
+
+            // 再点击 → 全选 → 按钮显示「全不选」
+            mouseClick(btn)
+            compare(ctx.model.allEnabled, true, "All enabled after second click")
+            compare(btn.text, "全不选", "Button shows 全不选 again")
+
+            // 手动去勾一个 → 按钮自动变「全选」
+            ctx.model.setEnabled(0, false)
+            compare(ctx.model.allEnabled, false, "Not all enabled after manual uncheck")
+            compare(btn.text, "全选", "Button auto-updates to 全选")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+
+        function test_runningDisablesInputs() {
+            let ctx = makePanel(true)
+            verify(!!ctx.panel, "HandshakePanel loads")
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            ctx.model.addFiles(["file:///" + TEST_DIR + "/test1.pcap"])
+
+            for (const n of ["toggleSelectAllButton", "addHandshakeButton", "clearHandshakeButton"]) {
+                let b = root.findByName(ctx.panel, n)
+                verify(!!b, n + " exists")
+                compare(b.enabled, false, n + " disabled while running")
+            }
+
+            // 行内删除按钮即使悬停也保持禁用
+            let list = root.findByName(ctx.panel, "handshakeListView")
+            verify(!!list, "handshakeListView exists")
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            let delegate0 = null
+            waitUntil(() => (delegate0 = list.itemAtIndex(0)) != null, "第 1 行 delegate 未创建")
+            mouseMove(list, list.width / 2, 8)
+            let rowBtn = root.findByName(delegate0, "rowDeleteButton")
+            verify(!!rowBtn, "rowDeleteButton exists")
+            compare(rowBtn.enabled, false, "rowDeleteButton disabled while running")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
+    }
+
+    TestCase {
+        name: "WifiPanelTests"
+        when: windowShown
+
+        function makePanel(running) {
+            let theme = root.makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/WifiPanel.qml", {
+                wifiModel: model,
+                themeManager: theme,
+                running: running
+            })
+            return { panel: panel, theme: theme, model: model }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "WifiPanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_crackedVsUncrackedLines() {
+            let ctx = makePanel(false)
+            let uncracked = "unit-test-uncracked-line-01"
+            let cracked = "unit-test-cracked-line-02"
+            ctx.model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap", uncracked)
+            ctx.model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "a.cap", cracked)
+            // 勾选「过滤跑过的」后，已破解项被过滤，不再参与跑包；
+            // 但「加入已破解/加入跑过」两个 getter 不受过滤开关影响
+            ctx.model.setCracked("AA:BB:CC:DD:EE:02", "pwd")
+            ctx.model.filterSkipped = true
+            compare(ctx.model.enabledLines().length, 1,
+                    "enabledLines (filtered) has only the uncracked")
+            compare(ctx.model.enabledUncrackedLines(),
+                    [uncracked], "uncracked getter has only uncracked")
+            compare(ctx.model.enabledCrackedLines(),
+                    [cracked], "cracked getter has only cracked")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_addToRanAndCrackedButtons() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "WifiPanel loads")
+            let ran = 0
+            let cracked = 0
+            ctx.panel.addToRanRequested.connect(function() { ran++ })
+            ctx.panel.addToCrackedRequested.connect(function() { cracked++ })
+            let b1 = root.findByName(ctx.panel, "wifiAddToRanButton")
+            let b2 = root.findByName(ctx.panel, "wifiAddToCrackedButton")
+            verify(!!b1, "wifiAddToRanButton exists")
+            verify(!!b2, "wifiAddToCrackedButton exists")
+            verify(b1.enabled, "Run button enabled when idle")
+            verify(b2.enabled, "Cracked button enabled when idle")
+            mouseClick(b1)
+            mouseClick(b2)
+            compare(ran, 1, "addToRanRequested emitted once")
+            compare(cracked, 1, "addToCrackedRequested emitted once")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_addButtonsDisabledWhileRunning() {
+            let ctx = makePanel(true)
+            verify(!!ctx.panel, "WifiPanel loads")
+            let b1 = root.findByName(ctx.panel, "wifiAddToRanButton")
+            let b2 = root.findByName(ctx.panel, "wifiAddToCrackedButton")
+            verify(!!b1, "wifiAddToRanButton exists")
+            verify(!!b2, "wifiAddToCrackedButton exists")
+            compare(b1.enabled, false, "Run button disabled while running")
+            compare(b2.enabled, false, "Cracked button disabled while running")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_exportCrackedButton() {
+            let ctx = makePanel(false)
+            let btn = root.findByName(ctx.panel, "wifiExportCrackedButton")
+            verify(!!btn, "wifiExportCrackedButton exists")
+            verify(btn.enabled, "导出按钮可用（无已破解时点击给出提示）")
+
+            let lastCount = -2
+            let lastPath = "?"
+            ctx.panel.exportCrackedResult.connect(function(count, path) {
+                lastCount = count
+                lastPath = path
+            })
+
+            let hint = root.findByName(ctx.panel, "wifiExportHint")
+            verify(!!hint, "wifiExportHint exists")
+            compare(hint.text, "", "初始无提示")
+
+            // 无已破解 → 点击不弹窗，回传 count=0 并在页面上显示可见提示
+            mouseClick(btn)
+            compare(lastCount, 0, "无已破解时点击回传 0")
+            verify(hint.text.length > 0, "无已破解时页面显示提示文字")
+
+            // 有已破解 → 在对话框里选定位置并接受 → 写出文件并回传条数
+            ctx.model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap", "lineA")
+            ctx.model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "a.cap", "lineB")
+            ctx.model.setCracked("AA:BB:CC:DD:EE:01", "pass1")
+            ctx.model.setCracked("AA:BB:CC:DD:EE:02", "") // 无密码的已破解项也导出
+
+            let dlg = root.findByNameDeep(ctx.panel, "wifiExportCrackedDialog")
+            verify(!!dlg, "wifiExportCrackedDialog exists")
+            const out = TEST_DIR + "/qml_export_cracked.txt"
+            dlg.selectedFile = "file:///" + out
+            dlg.accepted()
+
+            compare(lastCount, 2, "接受对话框后写出并回传 2 条")
+            compare(lastPath, out, "回传所选导出路径")
+            // 文件内容格式由 test_wifi_list_model 覆盖
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_perRowRecordButton() {
+            let ctx = makePanel(false)
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            let list = root.findByName(ctx.panel, "wifiListView")
+            verify(!!list, "wifiListView exists")
+
+            let ran = 0
+            let cracked = 0
+            let ranLine = ""
+            let crackedLine = ""
+            ctx.panel.addToRanRequested.connect(function(l) { ran++; ranLine = l })
+            ctx.panel.addToCrackedRequested.connect(function(l) { cracked++; crackedLine = l })
+            let removed = 0
+            let removedMac = ""
+            let removedEssid = ""
+            ctx.panel.removeFromRanRequested.connect(function(m, e) {
+                removed++; removedMac = m; removedEssid = e
+            })
+            let removedCracked = 0
+            let removedCMac = ""
+            let removedCEssid = ""
+            ctx.panel.removeFromCrackedRequested.connect(function(m, e) {
+                removedCracked++; removedCMac = m; removedCEssid = e
+            })
+
+            let uncracked = "unit-test-perrow-uncracked-01"
+            let crackedLineStr = "unit-test-perrow-cracked-02"
+            ctx.model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap", uncracked)
+            ctx.model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "a.cap", crackedLineStr)
+            ctx.model.setCracked("AA:BB:CC:DD:EE:02", "pwd")
+
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond()) return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+
+            // 第 0 行未破解 → 行内「＋」按钮点击发出 addToRanRequested(model.line)
+            let it0 = null
+            waitUntil(() => (it0 = list.itemAtIndex(0)) != null, "第 1 行 delegate 未创建")
+            let btn0 = root.findByName(it0, "wifiRowRecordButton")
+            verify(!!btn0, "未破解行的「＋」按钮存在")
+            compare(btn0.text, "＋", "未在「已跑过」中时显示加号")
+            mouseClick(btn0)
+            compare(ran, 1, "未破解行发出 addToRanRequested 一次")
+            compare(ranLine, uncracked, "未破解行携带自身 hc22000 行")
+            compare(cracked, 0, "未破解行不触发 addToCrackedRequested")
+
+            // 标记第 0 行已在「已跑过」中 → 加号变减号，点击发出 removeFromRanRequested(mac, essid)
+            ctx.model.setSkipped(["aabbccddee01\u001FWifiA"])
+            waitUntil(() => {
+                let b = root.findByName(it0, "wifiRowRecordButton")
+                return b && b.text === "－"
+            }, "行标记已跑过后按钮未变成减号")
+            let btnMinus = root.findByName(it0, "wifiRowRecordButton")
+            compare(btnMinus.text, "－", "在「已跑过」中时显示减号")
+            mouseClick(btnMinus)
+            compare(removed, 1, "已跑过行发出 removeFromRanRequested 一次")
+            compare(removedMac, "AA:BB:CC:DD:EE:01", "移除请求携带原始 MAC")
+            compare(removedEssid, "WifiA", "移除请求携带 ESSID")
+            compare(ran, 1, "移除请求不触发 addToRanRequested")
+
+            // 第 1 行已破解（未在「已破解」文件中）→ 行内「＋」按钮点击发出 addToCrackedRequested(model.line)
+            let it1 = list.itemAtIndex(1)
+            verify(!!it1, "第 2 行 delegate 已创建")
+            let btn1 = root.findByName(it1, "wifiRowRecordButton")
+            verify(!!btn1, "已破解行的「＋」按钮存在")
+            compare(btn1.text, "＋", "已破解但不在文件中时显示加号")
+            mouseClick(btn1)
+            compare(cracked, 1, "已破解行发出 addToCrackedRequested 一次")
+            compare(crackedLine, crackedLineStr, "已破解行携带自身 hc22000 行")
+            compare(ran, 1, "已破解行不触发 addToRanRequested")
+            compare(removed, 1, "已破解行不触发 removeFromRanRequested")
+            compare(removedCracked, 0, "未在「已破解」文件中时减号未触发移除")
+
+            // 标记第 1 行已在「已破解」文件中 → 也变减号，点击从「已破解」移除
+            ctx.model.setSkipped(["aabbccddee02\u001FWifiB"])
+            ctx.model.syncCrackedFromKeys(["aabbccddee02\u001FWifiB"])
+            waitUntil(() => {
+                let b = root.findByName(it1, "wifiRowRecordButton")
+                return b && b.text === "－"
+            }, "已破解行标记为已破解后按钮未变减号")
+            compare(root.findByName(it1, "wifiRowRecordButton").text, "－",
+                    "在「已破解」中时显示减号")
+            mouseClick(root.findByName(it1, "wifiRowRecordButton"))
+            compare(removedCracked, 1, "已破解行发出 removeFromCrackedRequested 一次")
+            compare(removedCMac, "AA:BB:CC:DD:EE:02", "移除请求携带原始 MAC")
+            compare(removedCEssid, "WifiB", "移除请求携带 ESSID")
+            compare(cracked, 1, "移除请求不触发 addToCrackedRequested")
+            compare(removed, 1, "移除请求不触发 removeFromRanRequested")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_countLabelUpdates() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "WifiPanel loads")
+            let label = root.findByName(ctx.panel, "wifiCountLabel")
+            verify(!!label, "wifiCountLabel exists")
+            ctx.model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "a.cap")
+            ctx.model.setCracked("AA:BB:CC:DD:EE:FF", "pwd")
+            // Verify model values directly (function-based bindings don't auto-update)
+            compare(ctx.model.crackedCount, 1, "Model crackedCount is 1")
+            compare(ctx.model.rowCount(), 1, "Model rowCount is 1")
+            verify(label.text.length > 0, "Count label has text")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+// 回归：已破解项（CMCC-Y8F3）默认不勾选「过滤跑过的」时必须可见，
+// 勾选后才被过滤。C++ passesSkippedFilter 按 cracked 过滤，delegate 的 shown
+// 必须与之保持一致（曾只判断 model.skipped，导致已破解行过滤不掉）。
+function test_crackedRowFilteredByFilterSkipped() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "WifiPanel loads")
+            // 给面板尺寸，否则内部 ListView 高度为 0，delegate 不会被创建
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            let list = root.findByName(ctx.panel, "wifiListView")
+            verify(!!list, "wifiListView exists")
+
+            ctx.model.addRecord("AA:BB:CC:DD:EE:FF", "CMCC-Y8F3", "a.cap")
+            ctx.model.setCracked("AA:BB:CC:DD:EE:FF", "1234567890.")
+
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            // 已破解行当前是否可见（delegate 未创建/被回收也视为不可见）
+            const itemVisible = function () {
+                let it = list.itemAtIndex(0)
+                return !!it && it.visible
+            }
+
+            // 默认未勾选 → 已破解行可见
+            waitUntil(itemVisible, "默认未勾选「过滤跑过的」时已破解行不可见")
+            // 勾选「过滤跑过的」→ 已破解行被过滤
+            ctx.model.filterSkipped = true
+            waitUntil(() => !itemVisible(),
+                      "勾选「过滤跑过的」后已破解行仍在显示")
+            // 再取消 → 重新显示
+            ctx.model.filterSkipped = false
+            waitUntil(itemVisible, "取消勾选后已破解行未恢复显示")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_progressAreaHiddenWhenNotRunning() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "WifiPanel loads")
+            let area = root.findByName(ctx.panel, "progressArea")
+            compare(!!area, false, "progressArea no longer inside WifiPanel")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+    }
+
+    TestCase {
+        name: "CrackProgressPanelTests"
+        when: windowShown
+
+        function create(running) {
+            let theme = root.makeTheme()
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/CrackProgressPanel.qml", {
+                themeManager: theme,
+                running: running
+            })
+            return { panel: panel, theme: theme }
+        }
+
+        function test_progressAreaAlwaysVisible() {
+            let stopCtx = create(true)
+            verify(!!stopCtx.panel, "CrackProgressPanel loads")
+            let area = root.findByName(stopCtx.panel, "progressArea")
+            verify(!!area, "progressArea exists")
+            compare(area.visible, true, "Progress always visible while running")
+            stopCtx.panel.destroy()
+            stopCtx.theme.destroy()
+
+            let idleCtx = create(false)
+            verify(!!idleCtx.panel, "CrackProgressPanel loads")
+            area = root.findByName(idleCtx.panel, "progressArea")
+            verify(!!area, "progressArea exists")
+            compare(area.visible, true, "Progress always visible when idle")
+            idleCtx.panel.destroy()
+            idleCtx.theme.destroy()
+        }
+
+        function test_progressAreaVisibleWhenRunning() {
+            let ctx = create(true)
+            verify(!!ctx.panel, "CrackProgressPanel loads")
+            let area = root.findByName(ctx.panel, "progressArea")
+            verify(!!area, "progressArea exists")
+            compare(area.visible, true, "Progress visible when running")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+        }
+    }
+
+    TestCase {
+        name: "ModernProgressTests"
+        when: windowShown
+
+        function test_fillGrowsWithValue() {
+            let theme = root.makeTheme()
+            let bar = root.loadComponent("qrc:/qt/qml/WifiTools/ui/ModernProgress.qml", {
+                themeManager: theme,
+                width: 200, height: 8, value: 0
+            })
+            verify(!!bar, "ModernProgress loads")
+            let fill = bar.contentItem.children[0]
+            verify(!!fill, "fill Rectangle exists")
+            wait(50)
+            verify(Math.abs(fill.width) < 1, "value=0 时填充应为 0 宽（回归：Qt6 的 visualProgress=undefined 曾导致填充恒为 0）")
+
+            bar.value = 0.75
+            wait(50)
+            tryCompare(fill, "width", bar.position * bar.width)
+
+            bar.value = 0.3
+            wait(50)
+            tryCompare(fill, "width", bar.position * bar.width)
+
+            bar.destroy()
+            theme.destroy()
+        }
+
+        function test_fillGrowsThroughPanel() {
+            let ctx = crackCreate(true)
+            verify(!!ctx.panel)
+            let bar = root.findByName(ctx.panel, "progressBar")
+            verify(!!bar, "progressBar exists in CrackProgressPanel")
+            let fill = bar.contentItem.children[0]
+            verify(!!fill, "fill Rectangle exists")
+            ctx.panel.progressValue = 80
+            wait(50)
+            verify(fill.width > bar.width * 0.79, "progressValue=80 时填充占比应≈80%（回归：旧 fill 恒为 0 宽）")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+        }
+
+        function crackCreate(running) {
+            let theme = root.makeTheme()
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/CrackProgressPanel.qml", {
+                themeManager: theme,
+                running: running,
+                width: 600
+            })
+            return { panel: panel, theme: theme }
+        }
+    }
+
+    TestCase {
+        name: "DictionaryPanelTests"
+        when: windowShown
+
+        function makePanel(running) {
+            let theme = root.makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let dialog = root.makeFakeDialog()
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryPanel.qml", {
+                dictionaryModel: model,
+                themeManager: theme,
+                addDictDialog: dialog,
+                running: running || false
+            })
+            return { panel: panel, theme: theme, model: model, dialog: dialog }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+        }
+
+        function test_addButtonOpensDialog() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            let btn = root.findByName(ctx.panel, "addDictButton")
+            verify(!!btn, "addDictButton exists")
+            mouseClick(btn)
+            verify(ctx.dialog.opened, "addDictDialog opened")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+        }
+
+        function test_moveUpDownButtons() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            ctx.model.addPaths(["file:///dict1.txt", "file:///dict2.txt"])
+            compare(ctx.model.rowCount(), 2, "Two dicts added")
+            let list = root.findByName(ctx.panel, "dictListView")
+            verify(!!list, "dictListView exists")
+            list.currentIndex = 1
+            let upBtn = root.findByName(ctx.panel, "moveUpDictButton")
+            let downBtn = root.findByName(ctx.panel, "moveDownDictButton")
+            verify(!!upBtn, "moveUpDictButton exists")
+            verify(!!downBtn, "moveDownDictButton exists")
+            verify(upBtn.enabled, "Move up enabled at index 1")
+            compare(downBtn.enabled, false, "Move down disabled at last index")
+            mouseClick(upBtn)
+            list.currentIndex = 0
+            verify(downBtn.enabled, "Move down enabled at index 0")
+            mouseClick(downBtn)
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+        }
+
+        function test_runningDisablesInputs() {
+            let ctx = makePanel(true)
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            ctx.model.addPaths(["file:///dict1.txt", "file:///dict2.txt"])
+            let list = root.findByName(ctx.panel, "dictListView")
+            verify(!!list, "dictListView exists")
+            list.currentIndex = 1
+
+            for (const n of ["selectAllDictButton", "addDictButton", "clearDictButton",
+                             "moveUpDictButton", "moveDownDictButton"]) {
+                let b = root.findByName(ctx.panel, n)
+                verify(!!b, n + " exists")
+                compare(b.enabled, false, n + " disabled while running")
+            }
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+        }
+
+        function test_deleteButtonRemovesSelected() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            // 给面板尺寸，否则内部 ListView 高度为 0，delegate 不会被创建
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            ctx.model.addPaths(["file:///dict1.txt"])
+            compare(ctx.model.rowCount(), 1, "One dict added")
+            let list = root.findByName(ctx.panel, "dictListView")
+            verify(!!list, "dictListView exists")
+
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            // 行内删除按钮默认隐藏，仅悬停本行时显示
+            let delegate0 = null
+            waitUntil(() => (delegate0 = list.itemAtIndex(0)) != null, "第 1 行 delegate 未创建")
+            let rowBtn = root.findByName(delegate0, "rowDeleteButton")
+            verify(!!rowBtn, "rowDeleteButton exists")
+            compare(rowBtn.visible, false, "未悬停时删除按钮不可见")
+            mouseMove(list, list.width / 2, 8)
+            waitUntil(() => rowBtn.visible, "悬停后删除按钮未显示")
+            mouseClick(rowBtn)
+            compare(ctx.model.rowCount(), 0, "Dict removed after delete")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+        }
+    }
+
+    TestCase {
+        name: "ParametersPanelTests"
+        when: windowShown
+
+        function makePanel() {
+            let theme = root.makeTheme()
+            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root)
+            let dictModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/ParametersPanel.qml", {
+                hashcatConfig: config,
+                dictionaryModel: dictModel,
+                themeManager: theme,
+                width: 400,
+                height: 600
+            })
+            return { panel: panel, theme: theme, config: config, dictModel: dictModel }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_modeComboUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let combo = root.findByName(ctx.panel, "modeCombo")
+            verify(!!combo, "modeCombo exists")
+            combo.currentIndex = 1
+            compare(ctx.config.mode, 22000, "Mode set to 22000")
+            combo.currentIndex = 2
+            compare(ctx.config.mode, 2500, "Mode set to 2500")
+            combo.currentIndex = 0
+            compare(ctx.config.mode, 0, "Mode set to auto")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_attackComboUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let combo = root.findByName(ctx.panel, "attackCombo")
+            verify(!!combo, "attackCombo exists")
+            combo.currentIndex = 1
+            compare(ctx.config.attackMode, 3, "Attack mode set to mask")
+            combo.currentIndex = 0
+            compare(ctx.config.attackMode, 0, "Attack mode set to dict")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_workloadComboUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let combo = root.findByName(ctx.panel, "workloadCombo")
+            verify(!!combo, "workloadCombo exists")
+            compare(combo.currentIndex, 3, "Default workload index is 3 (crazy)")
+            compare(ctx.config.workload, 4, "Default workload is 4")
+            combo.currentIndex = 0
+            compare(ctx.config.workload, 1, "Workload set to 1")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_deviceComboUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let combo = root.findByName(ctx.panel, "deviceCombo")
+            verify(!!combo, "deviceCombo exists")
+            compare(combo.currentIndex, 3, "Default device index is 3")
+            compare(ctx.config.devices, "1,2,3", "Default devices is 1,2,3")
+            combo.currentIndex = 0
+            compare(ctx.config.devices, "1", "Devices set to CPU")
+            combo.currentIndex = 1
+            compare(ctx.config.devices, "2", "Devices set to GPU")
+            combo.currentIndex = 2
+            compare(ctx.config.devices, "1,2", "Devices set to CPU+GPU")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_maskFieldUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let field = root.findByName(ctx.panel, "maskField")
+            verify(!!field, "maskField exists")
+            field.text = "?d?d?d?d"
+            compare(ctx.config.mask, "?d?d?d?d", "Mask config updated")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_extraArgsFieldUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let field = root.findByName(ctx.panel, "extraArgsField")
+            verify(!!field, "extraArgsField exists")
+            field.text = "--opencl-device-types 1"
+            compare(ctx.config.extraArgs, "--opencl-device-types 1", "Extra args updated")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_forceStatusCheckBoxes() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let forceBox = root.findByName(ctx.panel, "forceCheckBox")
+            let statusBox = root.findByName(ctx.panel, "statusCheckBox")
+            verify(!!forceBox, "forceCheckBox exists")
+            verify(!!statusBox, "statusCheckBox exists")
+            compare(forceBox.checked, true, "Force checked by default")
+            compare(ctx.config.force, true, "Config force true")
+            forceBox.checked = false
+            compare(ctx.config.force, false, "Config force false after uncheck")
+            statusBox.checked = false
+            compare(ctx.config.status, false, "Config status false after uncheck")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_resetDefaultsButton() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let config = ctx.config
+            config.mask = "?d?d?d?d"
+            config.workload = 1
+            config.force = false
+            let btn = root.findByName(ctx.panel, "resetDefaultsButton")
+            verify(!!btn, "resetDefaultsButton exists")
+            // Button is inside a Flickable below the viewport; use clicked()
+            // which is equivalent to a user click on the button.
+            btn.clicked()
+            compare(config.workload, 4, "Workload reset to 4")
+            compare(config.force, true, "Force reset to true")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_cmdPreviewExists() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let preview = root.findByName(ctx.panel, "cmdPreview")
+            verify(!!preview, "cmdPreview exists")
+            verify(preview.text.length > 0, "Command preview has content")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_previewPanelNotStretchedIntoGap() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let preview = root.findByName(ctx.panel, "cmdPreview")
+            verify(!!preview, "cmdPreview exists")
+            let previewRect = preview.parent
+            let previewCol = previewRect.parent
+            // 高窗口下预览列也不得被纵向拉伸出大片空档：应贴内容高度排布。
+            // 回归：ColumnLayout 默认 fillHeight=true，加上 maximumHeight:140 后
+            // 预览被拉到上限、内容下方空出一大截
+            tryVerify(function() {
+                return previewCol.height > 0
+                    && previewCol.height <= previewCol.implicitHeight + 2
+            }, 2000, "preview column hugs its content (not stretched)")
+            console.log("DEBUG gap: col.h=" + previewCol.height + " col.implH=" + previewCol.implicitHeight +
+                        " rect.h=" + previewRect.height + " rect.implH=" + previewRect.implicitHeight +
+                        " label.h=" + preview.height + " label.implH=" + preview.implicitHeight +
+                        " text=\"" + preview.text + "\"")
+            verify(previewCol.height <= 120,
+                   "preview stays compact (stretch would cap it near 140)")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+
+            // 矮窗口也不挤压预览：非填充列固定贴内容，剩余空间全给上方滚动区
+            ctx = makePanel()
+            ctx.panel.height = 240
+            tryVerify(function() {
+                let p = root.findByName(ctx.panel, "cmdPreview")
+                return p && p.parent.parent.height >= 30
+            }, 2000, "preview survives in short window")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
+        function test_cmdPreviewTracksConfigChanges() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let preview = root.findByName(ctx.panel, "cmdPreview")
+            let workload = root.findByName(ctx.panel, "workloadCombo")
+            let forceBox = root.findByName(ctx.panel, "forceCheckBox")
+            verify(!!preview && !!workload && !!forceBox, "Controls exist")
+
+            const base = preview.text
+            workload.currentIndex = 0
+            tryCompare(preview, "text", base.replace("-w 4", "-w 1"), 5000, "Preview reflects workload change")
+
+            const after = preview.text
+            forceBox.checked = false
+            tryVerify(function() { return preview.text !== after }, 5000, "Preview reflects force change")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+    }
+
+    TestCase {
+        name: "RanApPanelTests"
+        when: windowShown
+
+        function hcLine(mac) {
+            return "WPA*01*" + "01".repeat(16) + "*" + mac + "*aabbccddeeff*48656c6c6f*"
+                + "00".repeat(32) + "*00*" + "00".repeat(16) + "*00"
+        }
+
+        function makePanel(running) {
+            let theme = root.makeTheme()
+            let ran = Qt.createQmlObject('import WifiTools; RanApListModel {}', root)
+            let cracked = Qt.createQmlObject('import WifiTools; RanApListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/RanApPanel.qml", {
+                ranModel: ran,
+                crackedModel: cracked,
+                themeManager: theme,
+                running: running || false,
+                width: 800,
+                height: 500
+            })
+            return { panel: panel, theme: theme, ran: ran, cracked: cracked }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "RanApPanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        function test_structure() {
+            let ctx = makePanel()
+            verify(!!root.findByName(ctx.panel, "autoAppendRanCheck"),
+                   "autoAppendRanCheck exists (在「已跑过」卡工具栏)")
+            verify(!!root.findByName(ctx.panel, "autoExportCrackedCheck"),
+                   "autoExportCrackedCheck exists (在「已破解」卡工具栏)")
+            verify(!!root.findByName(ctx.panel, "ranListCard"), "ranListCard exists")
+            verify(!!root.findByName(ctx.panel, "crackedListCard"), "crackedListCard exists")
+            // 底部设置面板已移除
+            verify(!root.findByName(ctx.panel, "ranSettingsPanel"),
+                   "ranSettingsPanel 已移除")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        function test_autoCheckTogglesConfig() {
+            let ctx = makePanel()
+            let ranCheck = root.findByName(ctx.panel, "autoAppendRanCheck")
+            let crackedCheck = root.findByName(ctx.panel, "autoExportCrackedCheck")
+            verify(!!ranCheck, "autoAppendRanCheck exists")
+            verify(!!crackedCheck, "autoExportCrackedCheck exists")
+            // 初始勾选状态跟随配置
+            compare(ranCheck.checked, AppConfig.autoAppendRan,
+                    "跑过勾选与配置一致")
+
+            // 模拟用户点击切换 → toggled → 同步到 AppConfig 并持久化
+            const ranExpect = !ranCheck.checked
+            mouseClick(ranCheck)
+            compare(AppConfig.autoAppendRan, ranExpect,
+                    "点击「自动记录已跑过」切换 AppConfig")
+
+            const crackedExpect = !crackedCheck.checked
+            mouseClick(crackedCheck)
+            compare(AppConfig.autoExportCracked, crackedExpect,
+                    "点击「自动记录已破解」切换 AppConfig")
+
+            // 恢复默认，避免影响其他用例
+            AppConfig.autoAppendRan = true
+            AppConfig.autoExportCracked = true
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        function test_runningDisablesInputs() {
+            let ctx = makePanel(true)
+            verify(!!ctx.panel, "RanApPanel loads")
+
+            let ranCheck = root.findByName(ctx.panel, "autoAppendRanCheck")
+            let crackedCheck = root.findByName(ctx.panel, "autoExportCrackedCheck")
+            compare(ranCheck.enabled, false, "autoAppendRanCheck disabled while running")
+            compare(crackedCheck.enabled, false, "autoExportCrackedCheck disabled while running")
+
+            for (const n of ["ranListCardRefresh", "ranListCardClear",
+                             "crackedListCardRefresh", "crackedListCardClear"]) {
+                let b = root.findByName(ctx.panel, n)
+                verify(!!b, n + " exists")
+                compare(b.enabled, false, n + " disabled while running")
+            }
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        function test_historySignalsSplit() {
+            let ctx = makePanel()
+            let ranSig = 0
+            let crackedSig = 0
+            ctx.panel.ranHistoryChanged.connect(function() { ranSig++ })
+            ctx.panel.crackedHistoryChanged.connect(function() { crackedSig++ })
+
+            // 「跑过」卡内操作 → 只发 ranHistoryChanged（实时反馈 WIFI 列表）
+            ctx.ran.filePath = TEST_DIR + "/qml_sig_ran.hc22000"
+            ctx.ran.clear()
+            compare(ctx.ran.appendLines([hcLine("001122334455")]), 1, "ran append ok")
+            let refreshRan = root.findByName(ctx.panel, "ranListCardRefresh")
+            verify(!!refreshRan, "ranListCardRefresh exists")
+            mouseClick(refreshRan)
+            compare(ranSig, 1, "ran 刷新发出 ranHistoryChanged 一次")
+            compare(crackedSig, 0, "ran 刷新不发出 crackedHistoryChanged")
+
+            // 「已破解」卡内操作 → 只发 crackedHistoryChanged（不实时反馈 WIFI 列表）
+            ctx.cracked.filePath = TEST_DIR + "/qml_sig_cracked.hc22000"
+            ctx.cracked.clear()
+            compare(ctx.cracked.appendLines([hcLine("66778899aabb")]), 1, "cracked append ok")
+            let refreshCracked = root.findByName(ctx.panel, "crackedListCardRefresh")
+            verify(!!refreshCracked, "crackedListCardRefresh exists")
+            mouseClick(refreshCracked)
+            compare(crackedSig, 1, "cracked 刷新发出 crackedHistoryChanged 一次")
+            compare(ranSig, 1, "cracked 刷新不发出 ranHistoryChanged")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        function test_appendAndClearCycle() {
+            let ctx = makePanel()
+            // 模型绑定到面板后可见
+            compare(ctx.panel.ranModel, ctx.ran, "panel.ranModel is bound")
+            compare(ctx.panel.crackedModel, ctx.cracked, "panel.crackedModel is bound")
+
+            // ran 卡：追加一条 → 计数 1；清空按钮 → 计数 0
+            ctx.ran.filePath = TEST_DIR + "/qml_ran.hc22000"
+            compare(ctx.ran.appendLines([hcLine("001122334455")]), 1, "appendLines ok")
+            compare(ctx.ran.count, 1, "ran model has 1 item")
+            let clear1 = root.findByName(ctx.panel, "ranListCardClear")
+            verify(!!clear1, "ranListCardClear exists")
+            mouseClick(clear1)
+            compare(ctx.ran.count, 0, "ran model cleared")
+
+            // 已破解卡: 追加 + 去重
+            ctx.cracked.filePath = TEST_DIR + "/qml_cracked.hc22000"
+            ctx.cracked.clear() // 清掉上次运行的残留文件，保证从空开始
+            compare(ctx.cracked.appendLines([hcLine("66778899aabb")]), 1, "cracked append 1")
+            compare(ctx.cracked.appendLines([hcLine("66778899aabb")]), 0, "dedup no re-append")
+            compare(ctx.cracked.count, 1, "cracked model has 1 item after dedup")
+            verify(ctx.cracked.allMacs().indexOf("66778899aabb") >= 0, "allMacs contains mac")
+            verify(ctx.cracked.allKeys().indexOf("66778899aabb\u001FHello") >= 0,
+                   "allKeys contains composite key")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+
+        // 拖拽 .hc22000 文件追加：先构造一个源文件，再通过 appendFiles 导入
+        function test_appendFilesFromQml() {
+            // 用临时模型把记录写盘生成源文件
+            let src = Qt.createQmlObject('import WifiTools; RanApListModel {}', root)
+            src.filePath = TEST_DIR + "/qml_drop_src.hc22000"
+            src.clear()
+            compare(src.appendLines([hcLine("112233445566")]), 1, "src has 1 line")
+            compare(src.appendLines(["invalid line", hcLine("223344556677")]), 1, "src has 2 lines")
+            compare(src.count, 2, "src file has 2 records")
+            const srcUrl = "file:///" + TEST_DIR + "/qml_drop_src.hc22000"
+
+            let ctx = makePanel()
+            ctx.ran.filePath = TEST_DIR + "/qml_drop_dst.hc22000"
+            ctx.ran.clear()
+
+            // URL 形式（drop.urls）追加全部
+            compare(ctx.ran.appendFiles([srcUrl]), 2, "appendFiles imports 2 records")
+            compare(ctx.ran.count, 2, "ran model has 2 items")
+            // 再拖同一文件 → 全 MAC 去重，不新增
+            compare(ctx.ran.appendFiles([srcUrl]), 0, "dedup on re-drop")
+            compare(ctx.ran.count, 2, "still 2 items")
+            // 混合：已有 MAC + 新文件 + 不存在的文件 → 不新增
+            compare(ctx.ran.appendFiles([srcUrl, TEST_DIR + "/qml_drop_src.hc22000",
+                                         TEST_DIR + "/missing_drop.hc22000"]), 0,
+                    "no new records from dup + missing files")
+            compare(ctx.ran.count, 2, "count unchanged")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+            src.clear()
+            src.destroy()
+        }
+
+        // 回归：表头各列与数据行各列精确对齐；改 macColWidth/essidColWidth 时数据行同步变化
+        function test_crackedColumnsAlignAndResize() {
+            let ctx = makePanel()
+            ctx.cracked.filePath = TEST_DIR + "/qml_cracked_col.hc22000"
+            ctx.cracked.clear() // 清掉上次运行残留，保证从空开始
+            compare(ctx.cracked.appendLines([hcLine("001122334455")]), 1, "cracked row added")
+            let card = root.findByName(ctx.panel, "crackedListCard")
+            let hMac = root.findByName(ctx.panel, "crackedHeaderMac")
+            let hEssid = root.findByName(ctx.panel, "crackedHeaderEssid")
+            let hPw = root.findByName(ctx.panel, "crackedHeaderPassword")
+            let lst = root.findByName(ctx.panel, "crackedListView")
+            verify(!!card && !!hMac && !!hEssid && !!hPw && !!lst,
+                   "cracked card header + list found")
+
+            // 表头各列起始 x 与首行数据各列一致（容差 1px）
+            tryVerify(function() {
+                let row = lst.itemAtIndex(0)
+                if (!row) return false
+                let rMac = root.findByNameDeep(row, "crackedRowMac")
+                let rEssid = root.findByNameDeep(row, "crackedRowEssid")
+                let rPw = root.findByNameDeep(row, "crackedRowPassword")
+                if (!rMac || !rEssid || !rPw) return false
+                return Math.abs(hMac.mapToItem(card, 0, 0).x - rMac.mapToItem(card, 0, 0).x) <= 1
+                    && Math.abs(hEssid.mapToItem(card, 0, 0).x - rEssid.mapToItem(card, 0, 0).x) <= 1
+                    && Math.abs(hPw.mapToItem(card, 0, 0).x - rPw.mapToItem(card, 0, 0).x) <= 1
+            }, 3000, "header columns align with data columns")
+
+            // MAC 列宽 → 表头与数据行同步变化
+            card.macColWidth = 200
+            tryVerify(function() {
+                let row = lst.itemAtIndex(0)
+                if (!row) return false
+                let rMac = root.findByNameDeep(row, "crackedRowMac")
+                if (!rMac) return false
+                return Math.abs(hMac.width - 200) <= 1 && Math.abs(rMac.width - 200) <= 1
+            }, 3000, "mac column resizes header and row together")
+
+            // ESSID 列宽 → 表头与数据行同步变化
+            card.essidColWidth = 100
+            tryVerify(function() {
+                let row = lst.itemAtIndex(0)
+                if (!row) return false
+                let rEssid = root.findByNameDeep(row, "crackedRowEssid")
+                if (!rEssid) return false
+                return Math.abs(hEssid.width - 100) <= 1 && Math.abs(rEssid.width - 100) <= 1
+            }, 3000, "essid column resizes header and row together")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.ran.destroy()
+            ctx.cracked.destroy()
+        }
+    }
+
+    TestCase {
+        name: "LogPanelTests"
+        when: windowShown
+
+        function makePanel() {
+            let theme = root.makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/LogPanel.qml", {
+                logModel: model,
+                themeManager: theme,
+                width: 400,
+                height: 300
+            })
+            return { panel: panel, theme: theme, model: model }
+        }
+
+        function test_createInstance() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_clearButtonClearsLog() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            ctx.model.append("line1", 0)
+            ctx.model.append("line2", 1)
+            compare(ctx.model.rowCount(), 2, "Two log entries")
+            let btn = root.findByName(ctx.panel, "clearLogButton")
+            verify(!!btn, "clearLogButton exists")
+            mouseClick(btn)
+            compare(ctx.model.rowCount(), 0, "Log cleared")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_logViewPinsToBottomAndScrolls() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView (ListView) exists")
+            compare(sv.ScrollBar.horizontal.policy, ScrollBar.AlwaysOff,
+                    "horizontal scrollbar disabled")
+            compare(sv.ScrollBar.vertical.policy, ScrollBar.AsNeeded,
+                    "vertical scrollbar = official attached ScrollBar (AsNeeded)")
+            // 内容不满屏时视图应停在顶部：contentY 归 0，不得被压到视口底部
+            ctx.model.append("short line", 0)
+            ctx.model.append("another line", 1)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight <= f.height + 1 && f.contentY === 0
+            }, 2000, "less-than-full content stays at top, not pinned to bottom")
+            // 压入足够多行让内容溢出 → ListView 可滚动，滚动条可见
+            for (let i = 0; i < 300; ++i)
+                ctx.model.append("log line " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1
+            }, 2000, "content overflows the view")
+            let psb = root.findByName(ctx.panel, "logVerticalScrollBar")
+            verify(!!psb, "gutter vertical scrollbar exists")
+            tryVerify(function() { return psb.visible === true },
+                      2000, "vertical scrollbar visible when content overflows")
+            // 新日志到达自动滚到底部：位置语义 = TaskView 自身判定停在末尾（atYEnd），
+            // 且确实发生滚动（contentY > 0），不得越过底部极限（ListView 会钳制）
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1 && f.atYEnd && f.contentY > 0
+            }, 2000, "auto-scroll pins to the true bottom")
+            // 回归：贴底之后再添新日志，内容长高后视图仍须钉在底部（atYEnd）
+            for (let i = 300; i < 360; ++i)
+                ctx.model.append("log line " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height * 2 && f.atYEnd && f.contentY > 0
+            }, 2000, "stays pinned to the true bottom when new log lines arrive after pinning")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_followsTailThroughFrontTrim() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView (ListView) exists")
+            ctx.model.maxRows = 30          // 触发前删所需的小上限
+            for (let i = 0; i < 130; ++i)
+                ctx.model.append("log line " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1 && f.atYEnd && f.contentY > 0
+            }, 3000, "pinned to bottom despite front-row trimming")
+            // 前删后继续追加：仍贴底（回归：前删竞序曾把 followingTail 锁死为关）
+            for (let i = 130; i < 135; ++i)
+                ctx.model.append("log line " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.atYEnd && f.contentY > 0
+            }, 3000, "still pinned after more appends following front trim")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_appendsAfterSettledStayPinned() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView (ListView) exists")
+            // 分段追加（真实时序：两次追加之间夹着事件循环 / layout 提交）。回归：
+            // 曾改用「闭包内复核 atYEnd + atYEndChanged 驱动跟随」，append 后内容长高
+            // 会把 atYEnd 瞬时顶成 false，门短路 → 新日志绝不落底
+            for (let i = 0; i < 60; ++i)
+                ctx.model.append("seed " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1 && f.atYEnd && f.contentY > 0
+            }, 3000, "pinned after seed lines")
+            for (let i = 60; i < 65; ++i) {
+                ctx.model.append("log line " + i, i % 2)
+                tryVerify(function() {
+                    const f = sv
+                    return !!f && f.atYEnd && f.contentY > 0
+                }, 3000, "pinned after settled append " + i)
+            }
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_copyButtonCopiesLog() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            ctx.model.append("copyable line", 2)
+            let btn = root.findByName(ctx.panel, "copyLogButton")
+            verify(!!btn, "copyLogButton exists")
+            let before = ctx.model.allText()
+            compare(before.includes("copyable line"), true, "Model has text to copy")
+            mouseClick(btn)
+            compare(ctx.model.allText(), before, "Copy button leaves the log unchanged")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_logRowsColorByLevel() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            ctx.model.append("info text", 0)
+            ctx.model.append("success text", 1)
+            ctx.model.append("warning text", 2)
+            ctx.model.append("error text", 3)
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView exists")
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            let d0 = null
+            waitUntil(() => (d0 = sv.itemAtIndex(0)) != null, "row0 delegate created")
+            let t0 = root.findByName(d0, "logRowText")
+            verify(!!t0, "row0 text label exists")
+            compare(t0.text, "info text", "row0 shows its text")
+            compare(t0.color.toString(), ctx.theme.textPrimary.toString(),
+                    "level 0 uses textPrimary")
+            let t3 = root.findByName(sv.itemAtIndex(3), "logRowText")
+            verify(!!t3, "row3 text label exists")
+            compare(t3.color.toString(), ctx.theme.error.toString(),
+                    "level 3 uses error color")
+            // 时间戳与模型 TimeRole 一致
+            let t1 = root.findByName(sv.itemAtIndex(1), "logRowTime")
+            verify(!!t1, "row1 time label exists")
+            compare(t1.text, ctx.model.data(ctx.model.index(1, 0), Qt.UserRole + 1),
+                    "time label matches model TimeRole")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_suppressAutoScrollWhenNotAtBottom() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView exists")
+            // 填满内容
+            for (let i = 0; i < 300; ++i)
+                ctx.model.append("log line " + i, i % 2)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1
+            }, 2000, "content overflows")
+            // 用户滚回顶部 → 离开底部范围，应暂停跟随
+            sv.contentY = 0
+            tryVerify(function() { return sv.contentY === 0 }, 2000, "scrolled to top")
+            // 新日志到达：不得把视口拽回底部
+            ctx.model.append("arrived while reading up top", 0)
+            tryVerify(function() {
+                const f = sv
+                const maxY = Math.max(0, f.contentHeight - f.height)
+                return f.contentY === 0 && maxY > 0
+            }, 1500, "view stays at top when user scrolled away from bottom")
+            // 滚回底部（等价用户反复下拉到底：每轮按 ListView 原生 positionViewAtEnd
+            // 贴合真实末尾）→ atYEnd 恢复，跟随重新开启
+            tryVerify(function() {
+                const f = sv
+                if (!f || f.contentHeight <= f.height + 1)
+                    return false
+                f.positionViewAtEnd()
+                return f.atYEnd && f.contentY > 0
+            }, 2000, "scrolled back to bottom")
+            // 再添新日志 → 自动钉底恢复（位置语义 = atYEnd）
+            ctx.model.append("tail keeps following", 1)
+            tryVerify(function() {
+                const f = sv
+                return !!f && f.contentHeight > f.height + 1 && f.atYEnd && f.contentY > 0
+            }, 2000, "following resumes once back at bottom")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+
+        function test_blankLineRendersAsGap() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "LogPanel loads")
+            let sv = root.findByName(ctx.panel, "logListView")
+            verify(!!sv, "logListView exists")
+            ctx.model.append("above", 0)
+            ctx.model.append("", 0)      // 空白分隔行（hashcat 输出之间）
+            ctx.model.append("below", 0)
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            let d0 = null
+            waitUntil(() => (d0 = sv.itemAtIndex(0)) != null, "row0 delegate created")
+            let d1 = null
+            waitUntil(() => (d1 = sv.itemAtIndex(1)) != null, "blank row delegate created")
+            compare(d1.height, d0.height, "blank line is same height as a normal row")
+            let blankText = root.findByName(d1, "logRowText")
+            verify(!!blankText, "blank row text edit exists")
+            compare(blankText.visible, false, "blank row content is hidden")
+            let normalText = root.findByName(d0, "logRowText")
+            verify(!!normalText, "normal row text edit exists")
+            compare(normalText.visible, true, "normal row content is visible")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+        }
+    }
+
+    // 回归：Qt 6.11.2 的 Dialog 声明在 ApplicationWindow 下打开时落在 (0,0)，
+    // 不会自动居中。修复方式为显式绑定到父级中心，这里验证该绑定确实居中。
+    TestCase {
+        name: "DialogCenteringTests"
+        when: windowShown
+
+        function test_dialogCentersInWindow() {
+            let win = Qt.createQmlObject(
+                'import QtQuick; import QtQuick.Controls; ApplicationWindow { width: 800; height: 600; visible: true }',
+                root)
+            verify(!!win, "ApplicationWindow created")
+            let dlg = Qt.createQmlObject(
+                'import QtQuick; import QtQuick.Controls; Dialog { modal: true; title: "test"; standardButtons: Dialog.Ok; x: Math.max(0, (parent.width - width) / 2); y: Math.max(0, (parent.height - height) / 2) }',
+                win)
+            verify(!!dlg, "Dialog created in window")
+            dlg.open()
+            tryVerify(function() {
+                if (!dlg.opened || dlg.width <= 0)
+                    return false
+                const ox = Math.abs(dlg.x - (win.width - dlg.width) / 2)
+                const oy = Math.abs(dlg.y - (win.height - dlg.height) / 2)
+                return ox < 0.5 && oy < 0.5
+            }, 3000, "Dialog opens centered in its window (not top-left)")
+            dlg.close()
+            win.close()
+            dlg.destroy()
+            win.destroy()
+        }
+    }
+}

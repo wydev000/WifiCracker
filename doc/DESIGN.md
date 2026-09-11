@@ -431,15 +431,22 @@ struct ExcludeResult {
 
 class RanApExcluder {
 public:
-    /// 从历史目录收集所有已跑 AP MAC（读取 *.hc22000）
+    /// 复合键分隔符：normalizeMac(macAp) + kApKeySep + ESSID 文本
+    /// 同一 MAC 不同名字视为不同 WiFi，需分别标记
+    static constexpr char kApKeySep = '\x1F';
+
+    /// 构造复合键
+    static std::string apKey(std::string_view normalizedMac, std::string_view essid);
+
+    /// 从历史目录/文件收集所有已跑 AP 复合键（读取 *.hc22000）
     static std::unordered_set<std::string>
-    collectHistoricApMacs(const std::filesystem::path& historyDir);
+    collectHistoricApKeys(const std::filesystem::path& historyDir);
 
-    /// 从记录列表中排除匹配的 AP MAC
+    /// 从记录列表中排除匹配的 AP 复合键
     static ExcludeResult exclude(std::span<const Hc22000Record> records,
-                                 const std::unordered_set<std::string>& excludeMacs);
+                                 const std::unordered_set<std::string>& excludeKeys);
 
-    /// 便捷方法：自动从 historyDir 收集 MAC 并排除
+    /// 便捷方法：自动从 historyDir 收集复合键并排除
     static ExcludeResult excludeByHistory(std::span<const Hc22000Record> records,
                                           const std::filesystem::path& historyDir);
 };
@@ -449,9 +456,9 @@ public:
 
 ---
 
-### 3.9 `PotfileExporter` — 已破解握手导出
+### 3.9 `PotfileExporter` — 已破解握手匹配/导出
 
-> **职责**：根据 potfile 中的 PMK，通过密码学计算匹配 hc22000 行，导出到 `跑过的/` 目录。
+> **职责**：根据 potfile 中的 PMK，通过密码学计算匹配 hc22000 行；按“已破解清单”5 字段格式写入 `跑过/cracked.txt`。
 > **对应脚本**：`Export-CrackedToRanAP.ps1`（整个文件）。
 
 ```cpp
@@ -473,24 +480,21 @@ struct ExportResult {
 
 class PotfileExporter {
 public:
-    /// 从 potfile 提取 PMK，匹配 hc22000 记录
-    /// @param potfilePath  hashcat.potfile 路径
-    /// @param hcRecords    要匹配的 hc22000 记录
-    /// @return 匹配结果（matchedLines 可直接写入文件）
+    /// 从 potfile 提取 PMK，匹配 hc22000 记录（加密学匹配，保留原实现）
     static ExportResult match(const std::filesystem::path& potfilePath,
                               std::span<const Hc22000Record> hcRecords);
 
-    /// 便捷方法：匹配 + 写入文件
-    static ExportResult exportTo(const std::filesystem::path& potfilePath,
-                                 std::span<const Hc22000Record> hcRecords,
-                                 const std::filesystem::path& outFile);
+    /// 匹配并附加到已破解清单（5 字段格式，按 key 去重，见 §3.17）
+    static size_t appendCrackedList(const std::filesystem::path& potfilePath,
+                                    std::span<const Hc22000Record> hcRecords,
+                                    const std::filesystem::path& crackedTxtFile);
 };
 
 } // namespace wifitools
 ```
 
-> **自动调用**：跑包完成后由 `PipelineRunner` 自动调用 `exportTo`，
-> 输出到 `跑过的/potfile_cracked.hc22000`（供下次 `RanApExcluder` 排除）。
+> **自动调用**：跑包收尾/cancel 时由 `PipelineRunner` 调用 `appendCrackedList`
+> 把本次已破解记录合并到 `跑过/cracked.txt`（不再写 hc22000）。
 > 无 UI 按钮（用户已移除「导出已破解」按钮），完全自动执行。
 
 ---
@@ -573,9 +577,10 @@ struct AppConfig {
     std::filesystem::path historyDir;       // 跑过的/ 目录
     std::filesystem::path outFile;          // 破解结果输出（默认 工作目录/password.txt）
 
-    std::vector<std::string> handshakeFiles; // 上次会话的握手包列表（持久化）
-    bool excludeRanAp = true;               // 排除已跑 AP
-    std::string windowGeometry;             // 窗口大小/位置（UI 持久化）
+    bool filterSkipped = false;              // WIFI 列表「过滤跑过的」开关（持久化）
+    bool autoAppendRan = true;               // 跑包结束自动追加已破解 AP 到 跑过文件
+    bool autoExportCracked = true;           // 跑包结束自动导出已破解 AP 到 已破解文件
+    QVariantMap hashcatParams;               // 参数面板 hashcat 参数快照（持久化 + 运行注入）
 
     /// 从 JSON 文件加载；文件不存在时返回默认值
     static AppConfig load(const std::filesystem::path& jsonFile);
@@ -767,7 +772,7 @@ struct PipelineConfig {
     std::filesystem::path historyDir;        // 跑过的/ 目录
     std::filesystem::path potfilePath;       // hashcat.potfile 路径
     std::filesystem::path outFile;           // 破解结果输出文件（默认 工作目录/password.txt）
-    bool excludeRanAp = true;                // 是否排除已跑 AP（默认开启）
+    QVariantMap hashcatParams;               // 参数面板 hashcat 参数（无则用默认）
 };
 
 /// 管线阶段枚举
@@ -854,6 +859,55 @@ private:
 
 ---
 
+### 3.15 `CrackedListParser` — 已破解清单 5 字段格式（v0.2 新增）
+
+> **背景（设计决策 2026-09-22）**：应用累计破解记录从 hc22000 9 字段改为
+> hashcat `-o` password.txt 同款 **5 字段格式**，文件 `跑过的/cracked.txt`。
+> 该文件是唯一持久真相源（自带 MAC + ESSID + 密码），供绿标过滤、已破解视图、
+> 密码展示、下次排重共用。
+
+**行格式（5 个冒号字段）：**
+```
+<field1>:<apmac12hex>:<stamac12hex>:<essid>:<password>
+```
+- `field1` = hc22000 记录的 PMKID/MIC（逐字符一致，可定位记录，非 hashcat 行 ID）。
+- `essid` 可打印 ASCII **且不含 ':'** 写文本，否则 `$HEX[<小写hex>]`（与非 ASCII 原始字节一致；SSID 合法但含 0x3A 时强制 `$HEX`，保证第 4 字段不含 ':'）。
+- 去重键 = `normalizeMac(apmac) + '\x1F' + essidText($HEX 已解码)`，与 `RanApExcluder::apKey` 相同。
+
+**API：**
+```cpp
+// src/parser/CrackedListParser.h
+namespace wifitools {
+struct CrackedEntry {
+    std::string hashField;   // field1 = mic/pmkid
+    std::string macAp;       // 12 hex 小写
+    std::string macClient;
+    std::string essidRaw;    // 原样（可含 $HEX[...]）
+    std::string password;
+    std::string rawLine;     // 原始整行
+};
+
+class CrackedListParser {
+public:
+    static std::optional<CrackedEntry> parse(std::string_view line);
+    static std::vector<CrackedEntry> parseFile(const std::filesystem::path& path);
+    static std::string essidText(const CrackedEntry& e);  // 解码 $HEX
+    static std::string apKey(const CrackedEntry& e);      // 去重/过滤键
+    static std::string serialize(const CrackedEntry& e);  // 重新拼 5 字段行
+    static CrackedEntry fromHcRecord(const Hc22000Record& r,
+                                     const std::string& password); // 9 字段记录转 5 字段
+    static std::optional<CrackedEntry> parseHcLine(std::string_view line); // WPA* 开头走 Hc22000Record
+};
+}
+```
+
+**读写方：**
+- 写：`PipelineRunner` 收尾/cancel 时 `PotfileExporter::appendCrackedList`（经 match 定位）按 key 去重合并附加；实时路径轮询 outfile（password.txt 5 字段直解析按 key 去重）。
+- 读：`RanApListModel`（已破解视图）、`RanApExcluder::collectHistoricApKeys`（过滤/绿标）、`WifiListModel`/`PipelineRunner::emitCrackedRecords`（绿标 + 密码回填）。
+- 拖拽：已破解卡片接受 `password.txt`（直解析）与 potfile（对「已跑过」记录加密学匹配）；**拒绝 `.hc22000`**。
+
+---
+
 ## 4. 模块依赖关系图
 
 ```
@@ -936,15 +990,15 @@ AppConfig (src/config/)  ← 被 PipelineRunner / UI 模型层读取（无反向
   ┌─────────────┐
   │PotfileExporter│  自动导出已破解握手到 跑过的/（供下次排除，无 UI 按钮）
   └──────┬──────┘
-         │ 写入 跑过的/potfile_cracked.hc22000
+         │ 写入 跑过的/cracked.txt（5 字段合并附加）
          ▼
      完成（结果在 password.txt，可点按钮打开位置）
 ```
 
 > **自动导出说明**：跑包完成后，`PipelineRunner` 自动调用 `PotfileExporter`
-> 把本次已破解的握手导出到 `跑过的/` 目录（`potfile_cracked.hc22000`），
-> 供下次 `RanApExcluder` 排除历史 AP 使用。此步骤无 UI 按钮（用户已移除
-> 「导出已破解」按钮），完全自动执行。
+> 把本次已破解记录按 5 字段清单格式合并附加到 `跑过的/cracked.txt`
+> （不再写 hc22000 格式），供下次 `RanApExcluder` 排除历史 AP 使用。
+> 此步骤无 UI 按钮（用户已移除「导出已破解」按钮），完全自动执行。
 
 ---
 

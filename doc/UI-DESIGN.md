@@ -109,9 +109,11 @@
 | `potfilePath` | hashcat.potfile 路径 |
 | `historyDir` | 跑过的/ 目录 |
 | `outFile` | 破解结果输出 |
-| `handshakeFiles` | 上次会话的握手包列表（启动时恢复） |
-| `excludeRanAp` | 是否排除已跑 AP |
-| `windowGeometry` | 窗口大小/位置（§3.15） |
+| `filterSkipped` | WIFI 列表「过滤跑过的」开关（持久化，启动恢复） |
+| `autoAppendRan` / `autoExportCracked` | 跑包结束后自动记录到 跑过文件 / 已破解文件 |
+| `themeMode` | 主题模式（0=跟随系统, 1=亮色, 2=暗色） |
+| `dictionaryEntries` | 字典列表（路径 + 勾选） |
+| `hashcatParams` | 参数面板 hashcat 参数（启动恢复 + 运行注入） |
 
 > 由 `AppConfig` 模块（`src/config/`）读写，QML 通过 `AppConfig` 单例访问。
 
@@ -426,8 +428,8 @@ Qt.openUrlExternally(Qt.resolvedUrl("file:///" + appConfig.outFile))
 
 1. 加载 `config/app_config.json`（不存在则用默认值）
 2. 检测 hashcat.exe / hcxpcapngtool.exe 是否存在，缺失则状态栏警告
-3. 恢复上次会话的握手包列表（`handshakeFiles`）
-4. 加载 `字典列表.txt`（存在则显示）
+3. 恢复参数面板参数（`hashcatParams`）与「过滤跑过的」开关（`filterSkipped`）
+4. 恢复字典列表（`dictionaryEntries`）
 5. 检测未完成的 hashcat 会话（`*.restore`），提示是否继续（对应 §8.2）
 
 ### 3.11 空状态与引导
@@ -628,7 +630,7 @@ enum DictionaryRoles {
 | `HandshakeListModel` | `addFiles(paths)` / `removeAt(i)` / `clear()` / `setEnabled(i, bool)` / `setAllEnabled(bool)` / `invertEnabled()` / `retryConvert(i)` / `loadFromConfig()` / `saveToConfig()` |
 | `WifiListModel` | `refresh(records)` / `clear()` / `updateCracked(mac, password)` / `setCracked(results)` |
 | `DictionaryListModel` | `addPaths(paths)` / `removeAt(i)` / `moveUp(i)` / `moveDown(i)` / `setEnabled(i, bool)` / `setAllEnabled(bool)` / `invertEnabled()` / `loadFromFile()` / `saveToFile()` / `importFromClipboard(text)` |
-| `LogListModel` | `append(level, text)` / `clear()` |
+| `LogListModel` | `append(text, level)` / `clear()` / `maxRows`（默认 5000，含 64 行迟滞窗口，超出批量截断最旧） / `allText()` / `copyAll()` |
 
 ---
 

@@ -1,0 +1,146 @@
+#pragma once
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+namespace wifitools {
+
+/// 应用配置（对应 config/app_config.json）
+/// QObject 以便 QML 属性绑定
+class AppConfig : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(QString workDir READ workDir WRITE setWorkDir NOTIFY workDirChanged)
+    Q_PROPERTY(QString convertOutput READ convertOutput WRITE setConvertOutput NOTIFY convertOutputChanged)
+    Q_PROPERTY(QString hashcatTool READ hashcatTool WRITE setHashcatTool NOTIFY hashcatToolChanged)
+    Q_PROPERTY(QString hcxTool READ hcxTool WRITE setHcxTool NOTIFY hcxToolChanged)
+    Q_PROPERTY(QString dictListFile READ dictListFile WRITE setDictListFile NOTIFY dictListFileChanged)
+    Q_PROPERTY(QString potfilePath READ potfilePath WRITE setPotfilePath NOTIFY potfilePathChanged)
+    // 「跑过文件」：用户手动维护的已跑 AP 清单（hc22000 记录行）
+    Q_PROPERTY(QString historyFile READ historyFile WRITE setHistoryFile NOTIFY historyFileChanged)
+    // 「已破解文件」：已破解 AP 导出（5 字段清单格式 cracked.txt，自带 MAC+ESSID+密码）
+    Q_PROPERTY(QString crackedFile READ crackedFile WRITE setCrackedFile NOTIFY crackedFileChanged)
+    Q_PROPERTY(QString outFile READ outFile WRITE setOutFile NOTIFY outFileChanged)
+    Q_PROPERTY(QVariantList dictionaryEntries READ dictionaryEntries WRITE setDictionaryEntries NOTIFY dictionaryEntriesChanged)
+    // WIFI 列表「过滤跑过的」开关（持久化，启动恢复）
+    Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
+    // 跑包结束后自动把已破解 AP 追加到 跑过文件 / 已破解文件
+    Q_PROPERTY(bool autoAppendRan READ autoAppendRan WRITE setAutoAppendRan NOTIFY autoAppendRanChanged)
+    Q_PROPERTY(bool autoExportCracked READ autoExportCracked WRITE setAutoExportCracked NOTIFY autoExportCrackedChanged)
+    Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
+    // 参数面板 hashcat 参数（HashcatConfigModel 快照，启动恢复 + 运行注入）
+    Q_PROPERTY(QVariantMap hashcatParams READ hashcatParams WRITE setHashcatParams NOTIFY hashcatParamsChanged)
+    // 各文件对话框记住的上次目录（key → file:// URL），避免每次打开都要重新导航
+    Q_PROPERTY(QVariantMap lastDialogDirs READ lastDialogDirs WRITE setLastDialogDirs NOTIFY lastDialogDirsChanged)
+
+public:
+    explicit AppConfig(QObject* parent = nullptr);
+
+    QString workDir() const { return m_workDir; }
+    void setWorkDir(const QString& v);
+    QString convertOutput() const { return m_convertOutput; }
+    void setConvertOutput(const QString& v);
+    QString hashcatTool() const { return m_hashcatTool; }
+    void setHashcatTool(const QString& v);
+    QString hcxTool() const { return m_hcxTool; }
+    void setHcxTool(const QString& v);
+    QString dictListFile() const { return m_dictListFile; }
+    void setDictListFile(const QString& v);
+    QString potfilePath() const { return m_potfilePath; }
+    void setPotfilePath(const QString& v);
+    QString historyFile() const { return m_historyFile; }
+    void setHistoryFile(const QString& v);
+    QString crackedFile() const { return m_crackedFile; }
+    void setCrackedFile(const QString& v);
+    QString outFile() const { return m_outFile; }
+    void setOutFile(const QString& v);
+    QVariantList dictionaryEntries() const { return m_dictionaryEntries; }
+    void setDictionaryEntries(const QVariantList& v);
+    bool filterSkipped() const { return m_filterSkipped; }
+    void setFilterSkipped(bool v);
+    bool autoAppendRan() const { return m_autoAppendRan; }
+    void setAutoAppendRan(bool v);
+    bool autoExportCracked() const { return m_autoExportCracked; }
+    void setAutoExportCracked(bool v);
+    /// 主题模式: 0=跟随系统, 1=亮色, 2=暗色
+    int themeMode() const { return m_themeMode; }
+    void setThemeMode(int v);
+    QVariantMap hashcatParams() const { return m_hashcatParams; }
+    void setHashcatParams(const QVariantMap& v);
+    QVariantMap lastDialogDirs() const { return m_lastDialogDirs; }
+    void setLastDialogDirs(const QVariantMap& v);
+    /// 某个对话框记住的上次目录（file:// URL，可能为空）
+    Q_INVOKABLE QString lastDialogDir(const QString& key) const;
+    /// 记录某对话框的上次目录（file:// URL；空串表示清除）
+    Q_INVOKABLE void setLastDialogDir(const QString& key, const QString& url);
+
+    /// 用默认值填充（工作目录 = 我的文档/WifiTools，避开 OneDrive 重定向）
+    Q_INVOKABLE void resetDefaults();
+    /// 默认工作目录（Documents/WifiTools）
+    Q_INVOKABLE QString defaultWorkDir() const;
+
+    /// 确保输出目录（outFile 所在目录）存在，返回目录路径
+    Q_INVOKABLE QString ensureOutputDir() const;
+
+    /// 输出目录（outFile 所在目录 = 工作目录/输出）
+    Q_INVOKABLE QString outputDir() const;
+
+    /// 从 JSON 文件加载；文件不存在时保留默认值
+    Q_INVOKABLE bool load(const QString& jsonFile);
+    /// 保存到 JSON 文件（UTF-8，无 BOM）
+    Q_INVOKABLE bool save(const QString& jsonFile) const;
+    /// 保存到默认配置路径（config/app_config.json）
+    Q_INVOKABLE bool saveDefault() const;
+    /// 把 file:// URL（如 QML FileDialog.selectedFile）转为本地路径
+    Q_INVOKABLE QString fromFileUrl(const QString& url) const;
+    /// 在资源管理器中打开文件位置（文件存在则定位选中，不存在则打开所在目录）
+    Q_INVOKABLE void openFileLocation(const QString& filePath) const;
+    /// 判断文件或目录是否存在
+    Q_INVOKABLE bool exists(const QString& path) const;
+
+signals:
+    void workDirChanged();
+    void convertOutputChanged();
+    void hashcatToolChanged();
+    void hcxToolChanged();
+    void dictListFileChanged();
+    void potfilePathChanged();
+    void historyFileChanged();
+    void crackedFileChanged();
+    void outFileChanged();
+    void dictionaryEntriesChanged();
+    void filterSkippedChanged();
+    void autoAppendRanChanged();
+    void autoExportCrackedChanged();
+    void themeModeChanged();
+    void hashcatParamsChanged();
+    void lastDialogDirsChanged();
+
+private:
+    /// 按当前 m_workDir 重算全部派生路径（转换/输出/跑过/字典列表）
+    void deriveChildPaths();
+
+private:
+    QString m_workDir;
+    QString m_convertOutput;
+    QString m_hashcatTool;
+    QString m_hcxTool;
+    QString m_dictListFile;
+    QString m_potfilePath;
+    QString m_historyFile;
+    QString m_crackedFile;
+    QString m_outFile;
+    QVariantList m_dictionaryEntries;
+    bool m_filterSkipped = false;
+    bool m_autoAppendRan = true;
+    bool m_autoExportCracked = true;
+    int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色
+    QVariantMap m_hashcatParams;
+    QVariantMap m_lastDialogDirs;
+};
+
+} // namespace wifitools

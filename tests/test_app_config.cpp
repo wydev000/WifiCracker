@@ -1,0 +1,254 @@
+#include <QTest>
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include "../src/config/AppConfig.h"
+#include "../src/utils/PathUtils.h"
+
+#include <filesystem>
+
+using namespace wifitools;
+
+class TestAppConfig : public QObject {
+    Q_OBJECT
+
+private slots:
+    void testDefaults() {
+        AppConfig config;
+        // 默认值验证
+        QVERIFY(!config.workDir().isEmpty());
+        QVERIFY(!config.convertOutput().isEmpty());
+        QVERIFY(!config.filterSkipped());
+        QVERIFY(!config.historyFile().isEmpty());
+        QVERIFY(!config.crackedFile().isEmpty());
+        QVERIFY(config.autoAppendRan());
+        QVERIFY(config.autoExportCracked());
+    }
+
+    void testSetters() {
+        AppConfig config;
+        config.setWorkDir("C:/test/work");
+        config.setHashcatTool("C:/tools/hashcat.exe");
+        config.setFilterSkipped(true);
+        config.setThemeMode(2);
+        config.setHistoryFile("C:/test/work/ran.hc22000");
+        config.setCrackedFile("C:/test/work/cracked.txt");
+        config.setAutoAppendRan(false);
+        config.setAutoExportCracked(false);
+
+        QCOMPARE(config.workDir(), QString("C:/test/work"));
+        QCOMPARE(config.hashcatTool(), QString("C:/tools/hashcat.exe"));
+        QCOMPARE(config.filterSkipped(), true);
+        QCOMPARE(config.themeMode(), 2);
+        QCOMPARE(config.historyFile(), QString("C:/test/work/ran.hc22000"));
+        QCOMPARE(config.crackedFile(), QString("C:/test/work/cracked.txt"));
+        QCOMPARE(config.autoAppendRan(), false);
+        QCOMPARE(config.autoExportCracked(), false);
+    }
+
+    void testChineseDirSegmentRoundtrip() {
+        // 回归：PipelineRunner 曾用 const char* 字面量 "转换" 拼接 std::filesystem::path，
+        // 源文件 UTF-8 字节被按 ANSI 代码页(GBK)误读 → 产出乱码目录名「杞\uE101崲」。
+        // 中文路径段必须经 QString→std::wstring（PathUtils::toPath）构造。
+        QTemporaryDir dir;
+        const QDir base(dir.path());
+
+        const auto workDir = PathUtils::toPath(dir.path());
+        const auto convertedDir = workDir / PathUtils::toPath(QStringLiteral("转换")) /
+                                  PathUtils::toPath(QStringLiteral(".converted"));
+        std::error_code ec;
+        std::filesystem::create_directories(convertedDir, ec);
+        QVERIFY2(!ec, "create_directories 应成功");
+
+        // 中文目录名能按「转换」直接找到（乱码目录名在此处必然找不到）
+        QVERIFY2(base.exists(QStringLiteral("转换") + QLatin1String("/.converted")),
+                 "工作目录下应存在中文名目录 转换/.converted，而不是乱码目录");
+
+        // 路径往返保持 UTF-16「转换」，不再带代码页误转码（分隔符风格不敏感比较）
+        QCOMPARE(QFileInfo(PathUtils::toQString(convertedDir)).absoluteFilePath(),
+                 QDir::cleanPath(QString(dir.path()) +
+                                 QStringLiteral("/转换/.converted")));
+    }
+
+    void testSaveLoad() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppConfig config;
+        config.setWorkDir("C:/test/work");
+        config.setFilterSkipped(true);
+        config.setThemeMode(1);
+        config.setAutoAppendRan(false);
+        config.setAutoExportCracked(false);
+        QVariantList entries;
+        {
+            QVariantMap a;
+            a["path"] = QString("C:/dicts/rockyou.txt");
+            a["enabled"] = false;
+            entries.append(a);
+        }
+        {
+            QVariantMap b;
+            b["path"] = QString("C:/dicts/password.txt");
+            b["enabled"] = true;
+            entries.append(b);
+        }
+        config.setDictionaryEntries(entries);
+
+        QString jsonFile = dir.filePath("app_config.json");
+        QVERIFY(config.save(jsonFile));
+
+        // 加载到新实例
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        QCOMPARE(loaded.workDir(), QString("C:/test/work"));
+        QCOMPARE(loaded.filterSkipped(), true);
+        QCOMPARE(loaded.themeMode(), 1);
+        QCOMPARE(loaded.autoAppendRan(), false);
+        QCOMPARE(loaded.autoExportCracked(), false);
+        QCOMPARE(loaded.dictionaryEntries().size(), 2);
+        QCOMPARE(loaded.dictionaryEntries()[0].toMap()["path"].toString(), QString("C:/dicts/rockyou.txt"));
+        QCOMPARE(loaded.dictionaryEntries()[0].toMap()["enabled"].toBool(), false);
+        QCOMPARE(loaded.dictionaryEntries()[1].toMap()["enabled"].toBool(), true);
+
+        // 路径不持久化：加载后一律按工作目录动态派生
+        QCOMPARE(loaded.historyFile(), QString("C:/test/work/跑过的/ran.hc22000"));
+        QCOMPARE(loaded.crackedFile(), QString("C:/test/work/跑过的/cracked.txt"));
+        QCOMPARE(loaded.convertOutput(), QString("C:/test/work/转换/HB.hc22000"));
+        QCOMPARE(loaded.potfilePath(), QString("C:/test/work/输出/hashcat.potfile"));
+        QCOMPARE(loaded.outFile(), QString("C:/test/work/输出/password.txt"));
+
+        // 配置 JSON 只含工作目录路径，不含任何其他路径键（绝对路径不入配置）
+        QFile f(jsonFile);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString jsonText = QString::fromUtf8(f.readAll());
+        for (const QString& key : {QStringLiteral("convertOutput"),
+                                   QStringLiteral("hashcatTool"),
+                                   QStringLiteral("hcxTool"),
+                                   QStringLiteral("dictListFile"),
+                                   QStringLiteral("potfilePath"),
+                                   QStringLiteral("historyFile"),
+                                   QStringLiteral("crackedFile"),
+                                   QStringLiteral("outFile")})
+            QVERIFY2(!jsonText.contains(QStringLiteral("\"") + key + QStringLiteral("\"")),
+                     qPrintable(QStringLiteral("配置中不应出现路径键: ") + key));
+    }
+
+    void testHashcatParamsPersist() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppConfig config;
+        QVariantMap params;
+        params["mode"] = 22000;
+        params["attackMode"] = QVariant(3);
+        params["workload"] = QVariant(2);
+        params["devices"] = QString("1,2");
+        params["force"] = QVariant(false);
+        params["status"] = QVariant(true);
+        params["mask"] = QString("?d?d?d?d");
+        params["extraArgs"] = QString("--opencl-device-types 1");
+        config.setHashcatParams(params);
+
+        QString jsonFile = dir.filePath("app_config.json");
+        QVERIFY(config.save(jsonFile));
+
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        const auto loadedParams = loaded.hashcatParams();
+        QCOMPARE(loadedParams.value("mode").toInt(), 22000);
+        QCOMPARE(loadedParams.value("attackMode").toInt(), 3);
+        QCOMPARE(loadedParams.value("workload").toInt(), 2);
+        QCOMPARE(loadedParams.value("devices").toString(), QString("1,2"));
+        QCOMPARE(loadedParams.value("force").toBool(), false);
+        QCOMPARE(loadedParams.value("status").toBool(), true);
+        QCOMPARE(loadedParams.value("mask").toString(), QString("?d?d?d?d"));
+        QCOMPARE(loadedParams.value("extraArgs").toString(),
+                 QString("--opencl-device-types 1"));
+    }
+
+    void testLastDialogDirsPersist() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppConfig config;
+        QVERIFY(config.lastDialogDir("handshake").isEmpty());
+        config.setLastDialogDir("handshake", "file:///C:/captures/抓到");
+        config.setLastDialogDir("dict", "file:///C:/dicts/rockyou.txt");
+        QVERIFY(config.lastDialogDir("handshake").contains("C:/captures"));
+        config.setLastDialogDir("handshake", "");
+        QVERIFY(config.lastDialogDir("handshake").isEmpty());
+
+        QString jsonFile = dir.filePath("app_config.json");
+        QVERIFY(config.save(jsonFile));
+
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        QCOMPARE(loaded.lastDialogDir("dict"), QString("file:///C:/dicts/rockyou.txt"));
+        QVERIFY(loaded.lastDialogDir("handshake").isEmpty());
+    }
+
+    void testLoadMissingFile() {
+        AppConfig config;
+        // 不存在的文件 → load 返回 false，保留默认值
+        QVERIFY(!config.load("C:/nonexistent/app_config.json"));
+        QVERIFY(!config.workDir().isEmpty());
+    }
+
+    void testResetDefaults() {
+        AppConfig config;
+        config.setWorkDir("C:/custom");
+        config.resetDefaults();
+        // 重置后应恢复默认
+        QVERIFY(!config.workDir().isEmpty());
+        QVERIFY(!config.filterSkipped());
+    }
+
+    void testDefaultDirStructure() {
+        AppConfig config;
+        config.resetDefaults();
+        // 新目录结构：转换 / 输出 / 跑过，均相对工作目录
+        QVERIFY(config.convertOutput().endsWith("/转换/HB.hc22000"));
+        QVERIFY(config.potfilePath().endsWith("/输出/hashcat.potfile"));
+        QVERIFY(config.outFile().endsWith("/输出/password.txt"));
+        QVERIFY(config.historyFile().endsWith("/跑过的/ran.hc22000"));
+        QVERIFY(config.crackedFile().endsWith("/跑过的/cracked.txt"));
+        QCOMPARE(config.outputDir(), config.outFile().left(config.outFile().lastIndexOf('/')));
+    }
+
+    void testWorkDirCascade() {
+        AppConfig config;
+        config.setWorkDir("C:/custom");
+        QVERIFY(config.convertOutput().startsWith("C:/custom/转换/"));
+        QVERIFY(config.potfilePath().startsWith("C:/custom/输出/"));
+        QVERIFY(config.outFile().startsWith("C:/custom/输出/"));
+        QVERIFY(config.historyFile().startsWith("C:/custom/跑过"));
+        QVERIFY(config.crackedFile().startsWith("C:/custom/跑过"));
+    }
+
+    void testFromFileUrl() {
+        AppConfig config;
+        // file:// URL → 本地路径
+        QCOMPARE(config.fromFileUrl("file:///C:/a/b.txt"), QString("C:/a/b.txt"));
+        QCOMPARE(config.fromFileUrl("file:///C:/a/%E4%B8%AD.txt"),
+                 QString::fromUtf8("C:/a/中.txt"));
+        // 已是本地路径（含反斜杠）→ 规范化原样返回
+        QCOMPARE(config.fromFileUrl("C:\\a\\b.txt"), QString("C:/a/b.txt"));
+        QCOMPARE(config.fromFileUrl("C:/a/b.txt"), QString("C:/a/b.txt"));
+        QCOMPARE(config.fromFileUrl("  "), QString());
+    }
+
+    void testEnsureOutputDir() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppConfig config;
+        config.setOutFile(dir.filePath("sub/password.txt"));
+        const QString outDir = config.ensureOutputDir();
+        QCOMPARE(QDir::cleanPath(outDir),
+                 QDir::cleanPath(dir.filePath("sub")));
+        QVERIFY(QDir(outDir).exists());
+    }
+};
+
+QTEST_MAIN(TestAppConfig)
+#include "test_app_config.moc"

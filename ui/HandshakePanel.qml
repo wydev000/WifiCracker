@@ -1,0 +1,186 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import WifiTools
+
+ColumnLayout {
+    id: root
+
+    required property var handshakeModel
+    required property var themeManager
+    required property var addHandshakeDialog
+    required property var runner
+    property bool running: false
+
+    signal convertMergeRequested(var files)
+
+    spacing: 12
+
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        radius: root.themeManager.radiusLarge
+        color: root.themeManager.surfaceAlt
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            RowLayout {
+                Label {
+                    text: qsTr("握手包管理")
+                    font.bold: true
+                    font.pixelSize: 14
+                    color: root.themeManager.textPrimary
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: root.handshakeModel.allEnabled ? qsTr("全不选") : qsTr("全选")
+                    flat: true
+                    Layout.preferredWidth: 56
+                    padding: 2
+                    palette.highlight: root.themeManager.accent
+                    objectName: "toggleSelectAllButton"
+                    enabled: !root.running
+                    onClicked: root.handshakeModel.selectAll(!root.handshakeModel.allEnabled)
+                }
+                Button {
+                    text: qsTr("+ 添加")
+                    flat: true
+                    Layout.preferredWidth: 56
+                    padding: 2
+                    palette.highlight: root.themeManager.accent
+                    objectName: "addHandshakeButton"
+                    enabled: !root.running
+                    onClicked: root.addHandshakeDialog.openAtSaved()
+                }
+                Button {
+                    text: qsTr("清空")
+                    flat: true
+                    Layout.preferredWidth: 52
+                    padding: 2
+                    palette.buttonText: root.themeManager.textSecondary
+                    objectName: "clearHandshakeButton"
+                    enabled: !root.running
+                    onClicked: root.handshakeModel.clear()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 4
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    ListView {
+                        id: handshakeView
+                        objectName: "handshakeListView"
+                        anchors.fill: parent
+                        model: root.handshakeModel
+                        clip: true
+                        spacing: 2
+                        ScrollBar.vertical: ScrollBar {
+                            id: handshakeScrollBar
+                            parent: handshakeView.parent
+                            anchors.top: handshakeView.top
+                            anchors.bottom: handshakeView.bottom
+                            anchors.left: handshakeView.right
+                            width: 8
+                            policy: ScrollBar.AsNeeded
+                        }
+
+                DropArea {
+                    anchors.fill: parent
+                    enabled: !root.running
+                    onEntered: (drag) => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: (drop) => {
+                        let paths = []
+                        for (const url of drop.urls) {
+                            const p = url.toString()
+                            if (p.endsWith(".pcap") || p.endsWith(".pcapng") || p.endsWith(".cap"))
+                                paths.push(p)
+                        }
+                        if (paths.length > 0) {
+                            root.handshakeModel.addFiles(paths)
+                            root.convertMergeRequested(paths)
+                        }
+                    }
+                }
+
+                delegate: Rectangle {
+                    width: ListView.view.width
+                    height: 32
+                    radius: root.themeManager.radiusSmall
+                    color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+
+                    HoverHandler { id: rowHover }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+
+                        ModernCheck {
+                            themeManager: root.themeManager
+                            checked: model.enabled
+                            enabled: !root.running
+                            onCheckedChanged: root.handshakeModel.setEnabled(index, checked)
+                        }
+                        Label {
+                            text: model.fileName
+                            elide: Text.ElideMiddle
+                            Layout.fillWidth: true
+                            color: root.themeManager.textPrimary
+                        }
+                        Label {
+                            text: model.status
+                            color: model.status === qsTr("已转换")
+                                   ? root.themeManager.success
+                                   : model.status === qsTr("失败")
+                                     ? root.themeManager.error
+                                     : model.status.includes(qsTr("去重"))
+                                       ? root.themeManager.info
+                                       : root.themeManager.textSecondary
+                            font.pixelSize: 11
+                        }
+                        // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示
+                        Item {
+                            Layout.preferredWidth: 24
+                            Layout.preferredHeight: 24
+                            Layout.alignment: Qt.AlignVCenter
+                            Button {
+                                anchors.fill: parent
+                                visible: rowHover.hovered
+                                enabled: !root.running
+                                flat: true
+                                padding: 0
+                                text: "✕"
+                                font.pixelSize: 11
+                                palette.buttonText: root.themeManager.error
+                                objectName: "rowDeleteButton"
+                                ToolTip.text: qsTr("删除此项")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 400
+                                onClicked: root.handshakeModel.removeAt(index)
+                            }
+                        }
+                    }
+                }
+                }
+            }
+            }
+
+            Label {
+                text: qsTr("拖拽 .pcap/.pcapng/.cap 文件到上方区域")
+                color: root.themeManager.textDisabled
+                font.pixelSize: 11
+                Layout.alignment: Qt.AlignHCenter
+            }
+        }
+    }
+}

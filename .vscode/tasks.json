@@ -1,0 +1,26 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build-debug",
+            "type": "shell",
+            "command": "cmake --build ${workspaceFolder}/build/debug",
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "build-clang-release",
+            "type": "shell",
+            "command": "cmake --build ${workspaceFolder}/build/clang-release",
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "deploy",
+            "type": "shell",
+            "command": "cmake --build ${workspaceFolder}/build/debug --target deploy",
+            "group": "build",
+            "problemMatcher": []
+        }
+    ]
+}

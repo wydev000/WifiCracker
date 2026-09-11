@@ -3,10 +3,10 @@
     "cmake.buildBeforeRun": true,
     "cmake.generator": "Ninja",
     "cmake.preferredGenerators": ["Ninja"],
+    "cmake.useCMakePresets": "always",
     "cmake.configureSettings": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
     },
-    "cmake.buildDirectory": "${workspaceFolder}/build/vscode/${buildKit}/${buildType}",
     "cmake.copyCompileCommands": "${workspaceFolder}/build/compile_commands.json",
     "cmake.deleteBuildDirOnCleanConfigure": true,
     "cmake.options.statusBarVisibility": "icon",
@@ -14,12 +14,7 @@
         "C:/Qt/Tools/mingw1310_64/bin",
         "C:/Qt/Tools/llvm-mingw2217_64/bin"
     ],
-    "cmake.configureEnvironment": {
-        "PATH": "C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/llvm-mingw2217_64/bin;C:/Qt/Tools/Ninja;${env:PATH}"
-    },
-    "cmake.buildEnvironment": {
-        "PATH": "C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/llvm-mingw2217_64/bin;C:/Qt/Tools/Ninja;${env:PATH}"
-    },
+
     "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
     "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json"
 }
