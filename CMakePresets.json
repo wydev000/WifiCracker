@@ -1,0 +1,84 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 19,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "qt-mingw-debug",
+            "displayName": "Qt 6.11 MinGW Debug",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/debug",
+            "toolchainFile": "C:/Qt/6.11.2/mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
+                "CMAKE_C_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/gcc.exe",
+                "CMAKE_CXX_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/g++.exe"
+            }
+        },
+        {
+            "name": "qt-mingw-release",
+            "displayName": "Qt 6.11 MinGW Release",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/release",
+            "toolchainFile": "C:/Qt/6.11.2/mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
+                "CMAKE_C_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/gcc.exe",
+                "CMAKE_CXX_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/g++.exe"
+            }
+        },
+        {
+            "name": "qt-clang-debug",
+            "displayName": "Qt 6.11 Clang (LLVM-MinGW 22) Debug",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/clang-debug",
+            "toolchainFile": "C:/Qt/6.11.2/llvm-mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
+                "CMAKE_C_COMPILER": "C:/Qt/Tools/llvm-mingw2217_64/bin/clang.exe",
+                "CMAKE_CXX_COMPILER": "C:/Qt/Tools/llvm-mingw2217_64/bin/clang++.exe"
+            }
+        },
+        {
+            "name": "qt-clang-release",
+            "displayName": "Qt 6.11 Clang (LLVM-MinGW 22) Release",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/clang-release",
+            "toolchainFile": "C:/Qt/6.11.2/llvm-mingw_64/lib/cmake/Qt6/qt.toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/Ninja/ninja.exe",
+                "CMAKE_C_COMPILER": "C:/Qt/Tools/llvm-mingw2217_64/bin/clang.exe",
+                "CMAKE_CXX_COMPILER": "C:/Qt/Tools/llvm-mingw2217_64/bin/clang++.exe"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "debug",
+            "displayName": "Debug (MinGW)",
+            "configurePreset": "qt-mingw-debug"
+        },
+        {
+            "name": "release",
+            "displayName": "Release (MinGW)",
+            "configurePreset": "qt-mingw-release"
+        },
+        {
+            "name": "clang-debug",
+            "displayName": "Debug (Clang)",
+            "configurePreset": "qt-clang-debug"
+        },
+        {
+            "name": "clang-release",
+            "displayName": "Release (Clang)",
+            "configurePreset": "qt-clang-release"
+        }
+    ]
+}
