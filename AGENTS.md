@@ -29,11 +29,11 @@ WifiTools/
 │   ├── DESIGN.md           # C++23 模块设计文档
 │   ├── UI-DESIGN.md        # UI 设计文档
 │   └── CHANGELOG.md        # 正式发行说明（= 应用内「帮助 → 更新日志」内容）
-├── config/                 # 运行时配置 (app_config.json；默认工作目录写入 我的文档/WifiTools)
-├── tools/                  # 外部工具 (hashcat.exe, hcxpcapngtool.exe)
-├── dist/                   # 打包发布 (installer.nsi, staging/, *.setup.exe)
-├── dev_tools/              # 开发辅助脚本 (build-package.ps1 一键打包)
-├── （默认工作目录 = 我的文档/WifiTools，运行时创建：转换/、输出/、跑过/、字典列表.txt）
+├── （运行时配置 app_config.json 不在仓库里：默认工作目录 = 我的文档/WifiTools，
+│   运行时创建 转换/、输出/、跑过/、字典列表.txt；外部工具 hashcat/hcxpcapngtool
+│   由打包脚本从 app/clang/release/tools 暂存进安装包，根目录没有 tools/）
+├── dist/                   # 打包产物（staging/、*.setup.exe；整目录被 .gitignore 忽略）
+├── dev_tools/              # 开发/打包脚本 (build-package.ps1 一键打包, installer.nsi 安装器脚本)
 ├── src/                    # C++ 源码
 │   ├── crypto/             # 密码学原语 (HMAC-SHA1, PRF-512, PMKID, PTK)
 │   ├── model/              # 数据模型 (Hc22000Record)
@@ -129,7 +129,7 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 
 **打包偏好（用户约定，勿改动）：**
 1. 只打包 **Clang Release**（`build/clang-release` → `app/clang/release`），不打包 mingw 版本；测试 exe（`test_*.exe`、`WifiToolsTest.exe`）一律不打包。
-2. 安装器用 **NSIS**（`C:\Program Files (x86)\NSIS\makensis.exe`；脚本 `dist/installer.nsi`）。脚本必须 **UTF-8 带 BOM**，否则 makensis 按 GBK 解析中文报 "Bad text encoding"。安装位置 `$LOCALAPPDATA\Programs\WifiTools`（免管理员）。
+2. 安装器用 **NSIS**（`C:\Program Files (x86)\NSIS\makensis.exe`；脚本 `dev_tools/installer.nsi`，与打包脚本同放、纳入版本控制 —— `dist/` 整目录被忽略，源文件不能放那儿）。脚本必须 **UTF-8 带 BOM**，否则 makensis 按 GBK 解析中文报 "Bad text encoding"。安装位置 `$LOCALAPPDATA\Programs\WifiTools`（免管理员）。
 3. **打包内容**：应用本体（WifiTools.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools）+ 图标。
 4. **不要打包**：`config/`（含本机路径/字典信息）、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`（示例抓包数据目录）。NSIS 从暂存目录 `dist/staging/WifiTools` 打 `/r`，所以暂存时就要排除干净。
 5. exe 必须 **GUI 子系统（无控制台黑窗口）**：CMakeLists 已设 `WIN32_EXECUTABLE TRUE`；用 `llvm-objdump -p <exe> | Select-String Subsystem` 验证应为 `Windows GUI`。
@@ -143,9 +143,12 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 产物：`dist\WifiTools-<version>-clang-release-setup.exe`（约 40 MB）。
 
 **打包注意事项：**
-- ⚠️ `dist\installer.nsi` 与 `dev_tools\build-package.ps1` 都含中文，必须 **UTF-8 带 BOM**：
+- ⚠️ `dev_tools\installer.nsi` 与 `dev_tools\build-package.ps1` 都含中文，必须 **UTF-8 带 BOM**：
   PowerShell 5.1 无 BOM 的 .ps1 按 GBK 解析会崩；脚本内部会顺带确保 installer.nsi 带 BOM。改完这两个文件后若报中文乱码，先补 BOM。
 - ⚠️ **脚本可随意移动，不依赖自身位置**：所有路径从项目根 `WifiTools/` 自动推导（`$PSScriptRoot` 的上级目录），只要放在项目内的任何目录都可运行。
+- ⚠️ **installer.nsi 里不要用相对路径**：`/DOUTFILE=`、`/DSTAGING=`、`/DAPPICON=` 三个路径一律由
+  `build-package.ps1` 以**绝对路径**传入（makensis 把相对路径按当前工作目录/脚本目录解析，
+  脚本挪位置产物就会静默落到别处；兜底默认值只供手工从项目根跑 makensis）。
 - ⚠️ **输出 exe 被占用时 makensis 报 "Can't open output file"**：若本机有开着的安装程序窗口/正在运行的旧 setup.exe，会锁住 `dist\WifiTools-*-setup.exe`，先关掉再打。
 - 暂存目录 `dist/staging/WifiTools` 每次打包前整体重建（robocopy 排除 config、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`）。
 - 工具目录 `app/clang/release/tools` 的 hashcat 已人工精简（仅 Windows 所需：`modules/*.dll`、hashcat.exe、OpenCL、kernels、rules、masks、charsets、layouts、hashcat.hcstat2 等；已删 Linux `.so`/ELF `hashcat.bin`/docs/示例/运行残留）。
@@ -188,7 +191,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 - **版本号唯一真源** = `CMakeLists.txt` 的 `project(WifiTools VERSION x.y.z)`；经 `WIFITOOLS_VERSION`
   编译宏注入主程序与 `WifiToolsTest`（各自 `QCoreApplication::setApplicationVersion`），
   QML 侧一律读 `Qt.application.version`。`dev_tools/build-package.ps1` 从同一行解析后
-  传给 `makensis /DVERSION=`（`dist/installer.nsi` 不再硬编码版本）。
+  传给 `makensis /DVERSION=`（`dev_tools/installer.nsi` 不再硬编码版本）。
 - `doc/CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
   测试程序（两边路径相同）。
 - ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wifitools_lib` 上**：资源初始化靠目标内的

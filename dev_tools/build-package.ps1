@@ -18,7 +18,8 @@ $root     = Split-Path -Parent $PSScriptRoot   # dev_tools/.. = 项目根
 $dist     = Join-Path $root 'dist'
 $appDir   = Join-Path $root 'app\clang\release'
 $staging  = Join-Path $dist 'staging\WifiTools'
-$nsi      = Join-Path $dist 'installer.nsi'
+$nsi      = Join-Path $root 'dev_tools\installer.nsi'   # 源文件与本脚本同放（dist/ 已被 .gitignore 忽略）
+$appIcon  = Join-Path $root 'assets\app.ico'
 $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
 $ninja    = 'C:\Qt\Tools\Ninja\ninja.exe'
 $buildDir = Join-Path $root 'build\clang-release'
@@ -109,18 +110,22 @@ if ($cmakeTxt -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') {
 $version = $Matches[1]
 Write-Host "  版本: $version"
 
+# 产物路径先算出来：下面以绝对路径传给 makensis（/DOUTFILE= /DSTAGING= /DAPPICON=），
+# 免得依赖 makensis 的当前目录——installer.nsi 已从 dist/ 挪到 dev_tools/，
+# 相对路径会解析到不同地方去。
+$setup = Join-Path $dist "WifiTools-$version-clang-release-setup.exe"
+
 Step "makensis 打包"
 if (-not (Test-Path -LiteralPath $makensis)) { throw "未找到 $makensis（NSIS 未安装）" }
-Push-Location $dist
-try { & $makensis "/DVERSION=$version" $nsi; if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit=$LASTEXITCODE）" } }
-finally { Pop-Location }
+& $makensis "/DVERSION=$version" "/DOUTFILE=$setup" "/DSTAGING=$staging" "/DAPPICON=$appIcon" $nsi
+if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit=$LASTEXITCODE）" }
 
 # --- 5. 完成 ---
-$setup = Join-Path $dist "WifiTools-$version-clang-release-setup.exe"
 if (-not (Test-Path -LiteralPath $setup)) { throw "未产出预期的安装包：$setup" }
 $stagingMB = [math]::Round((Get-ChildItem -LiteralPath $staging -Recurse -File | Measure-Object Length -Sum).Sum/1MB,1)
+$setupMB = [math]::Round((Get-Item -LiteralPath $setup).Length/1MB,1)
 Write-Host "`n+--------------------------------------------------------------"
-Write-Host "  打包完成: $($setup.FullName)"
-Write-Host ("  暂存: {0} MB  →  安装包: {1} MB (LZMA 压缩)" -f $stagingMB, [math]::Round($setup.Length/1MB,1))
+Write-Host "  打包完成: $setup"
+Write-Host ("  暂存: {0} MB  →  安装包: {1} MB (LZMA 压缩)" -f $stagingMB, $setupMB)
 Write-Host "  子系统: Windows GUI（无黑窗口）"
 Write-Host "+--------------------------------------------------------------" -ForegroundColor Green
