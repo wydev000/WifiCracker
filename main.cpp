@@ -25,7 +25,10 @@ int main(int argc, char* argv[])
     app.setApplicationName(QStringLiteral("WifiTools"));
     // 版本号来自 CMake 的 project(VERSION)（唯一真源）；QML 侧读 Qt.application.version
     app.setApplicationVersion(QString::fromLatin1(WIFITOOLS_VERSION));
-    app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));;
+    // 资源路径 :/app.ico 由 CMake 的 qt_add_resources(BASE assets) 固定（见根
+    // CMakeLists.txt 注释）——别只改成 ":/assets/app.ico" 对齐现状，那样下次再挪
+    // 源文件又会静默失配；tests/test_resources.cpp 会盯着这个路径。
+    app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));
 
     QQmlApplicationEngine engine;
 

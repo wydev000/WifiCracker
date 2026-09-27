@@ -48,7 +48,7 @@ WifiTools/
 │   ├── tools/              # 外部工具封装 (hcxpcapngtool, hashcat) + HashcatConfig/HashcatConfigKeys
 │   ├── pipeline/           # 流程编排 (PipelineRunner, 后台线程)
 │   └── ui/                 # QML 数据模型 (5 个 QAbstractListModel + HashcatConfigModel + AppInfo)
-└── tests/                  # 所有测试用例统一放在此文件夹 (17 个测试文件 + 1 个 QML)
+└── tests/                  # 所有测试用例统一放在此文件夹 (18 个测试文件 + 1 个 QML)
 ```
 
 ---
@@ -133,7 +133,7 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 3. **打包内容**：应用本体（WifiTools.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools）+ 图标。
 4. **不要打包**：`config/`（含本机路径/字典信息）、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`（示例抓包数据目录）。NSIS 从暂存目录 `dist/staging/WifiTools` 打 `/r`，所以暂存时就要排除干净。
 5. exe 必须 **GUI 子系统（无控制台黑窗口）**：CMakeLists 已设 `WIN32_EXECUTABLE TRUE`；用 `llvm-objdump -p <exe> | Select-String Subsystem` 验证应为 `Windows GUI`。
-6. 图标三处齐全：exe PE 资源（`assets/app.rc`，windres 需 `-IX:/.../assets` 才能找到 ico）、窗口（`main.cpp` `setWindowIcon` + `qt_add_resources` 前缀 `/`）、NSIS 安装器/卸载器（`Icon`/`UninstallIcon`）。图标来自 icons8 免费版，需在应用"关于"页署名 `https://icons8.com`。
+6. 图标三处齐全：exe PE 资源（`assets/app.rc`，windres 需 `-IX:/.../assets` 才能找到 ico）、窗口（`main.cpp` `setWindowIcon` 读 `:/app.ico`，靠 `qt_add_resources(BASE assets)` 把资源路径钉死）、NSIS 安装器/卸载器（`Icon`/`UninstallIcon`，路径由脚本 `/DAPPICON=` 传入）。图标来自 icons8 免费版，需在应用"关于"页署名 `https://icons8.com`。
 
 **重打包流程**（一键脚本，推荐）：
 ```powershell
@@ -195,10 +195,15 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 - `doc/CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
   测试程序（两边路径相同）。
 - ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wifitools_lib` 上**：资源初始化靠目标内的
-  全局构造函数，静态库里的资源不会自动被链接进 exe（两个可执行文件都读不到）。
-  另注意 `qt_add_resources` 的两个坑：① `FILES` 只接受**相对当前目录**的路径（绝对路径直接
-  报错）；② `ALIAS` 只替换**文件名**、保留源目录层级（想与源目录解耦要用 `BASE`）；
-  ③ 两个目标的输出名不能同名（Qt 按输出名生成 `qrc_<name>.cpp`，会撞同一条路径）。
+  全局构造函数，静态库里的资源不会自动被链接进 exe（两个可执行文件都读不到）。任何链接
+  `wifitools_lib` 且会用 `AppInfo` 的可执行文件都得注册 `:/CHANGELOG.md`。
+  另注意 `qt_add_resources` 的三个坑：① `FILES` 只接受**相对当前目录**的路径（绝对路径直接
+  报错）；② `ALIAS` 只替换**文件名**、保留源目录层级（`FILES assets/app.ico` + `ALIAS app.ico`
+  实际是 `:/assets/app.ico`！想与源目录解耦要用 `BASE`）；③ 两个目标的输出名不能同名
+  （Qt 按输出名生成 `qrc_<name>.cpp`，会撞同一条路径）。
+- ⚠️ **"代码写的资源路径"与"实际注册的路径"对不上是静默失败**（QIcon 变空、QFile 打不开，
+  程序照跑不误）。`tests/test_resources.cpp` 把 `:/app.ico`、`:/CHANGELOG.md` 两条路径钉死，
+  改 `qt_add_resources` 后跑一次 `ctest` 即可发现。
 - QML 测试里 `Dialog` 的 `contentItem` 是**懒创建**的：未 `open()` 前根本不存在正文，
   测试必须先 `open()` 再查找子项。
 - QML 测试里找菜单动作要用 `menuBar.menus[i].contentData`：`MenuBar.data` 里**没有**那些
@@ -264,7 +269,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 - [x] Phase 4: 外部工具层（PcapConverter, HashcatRunner）
 - [x] Phase 5: 编排 + 配置（AppConfig, PipelineRunner 后台线程 + 信号）
 - [x] Phase 6: UI 模型层 + QML 界面（src/ui/ 5 个模型 + Main.qml）
-- [x] Phase 7: 单元测试（17 个测试文件，18/18 CTest + QML 143/143 通过）
+- [x] Phase 7: 单元测试（18 个测试文件，19/19 CTest + QML 143/143 通过）
 - [x] Phase 8: 代码审查修复（`doc/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
 - [x] v0.3: 正式发行说明（`doc/CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
 

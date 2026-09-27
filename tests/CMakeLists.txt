@@ -66,6 +66,21 @@ wifitools_add_test(test_hashcat_run     test_hashcat_run.cpp)
 wifitools_add_test(test_encoding        test_encoding.cpp)
 wifitools_add_test(test_output_framer   test_output_framer.cpp)
 
+# 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序
+# 那两份一致，故进程内路径相同），否则测不到"代码写的路径"与"实际注册的路径"是否一致。
+# ⚠️ 任何链接 wifitools_lib 且会用 AppInfo 的可执行文件都得注册 :/CHANGELOG.md
+# （资源初始化靠目标内全局构造函数，静态库不携带）——这里就是一份活文档。
+# 策略变量在根 CMakeLists.txt 定义；输出名要区分（同名撞同一路径生成文件）。
+wifitools_add_test(test_resources       test_resources.cpp)
+qt_add_resources(test_resources "wifitools_icons_test"
+    ${WIFITOOLS_ICON_RES}
+    FILES ../assets/app.ico
+)
+qt_add_resources(test_resources "wifitools_changelog_res_test"
+    ${WIFITOOLS_CHANGELOG_RES}
+    FILES ../doc/CHANGELOG.md
+)
+
 # ---------------------------------------------------------------------------
 # QML 测试（Qt Quick Test — C++ harness）
 # ---------------------------------------------------------------------------

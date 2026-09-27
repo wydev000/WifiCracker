@@ -116,10 +116,14 @@ target_compile_definitions(WifiTools PRIVATE WIFITOOLS_VERSION="${PROJECT_VERSIO
 set_target_properties(WifiTools PROPERTIES WIN32_EXECUTABLE TRUE)
 
 # 应用图标（窗口/资源；exe 自带的 PE 图标由 assets/app.rc 提供）
+# 用 BASE 把资源路径钉成 :/app.ico（main.cpp 里写的就是这个），不随源文件挪动而变。
+# 别用 ALIAS —— 它只替换文件名，`FILES assets/app.ico` 会注册成 :/assets/app.ico，
+# 与代码里的路径对不上，QIcon 静默变空（窗口/任务栏图标就没了，且不报任何错）。
+set(WIFITOOLS_ICON_RES PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+
 qt_add_resources(WifiTools "wifitools_icons"
-    PREFIX "/"
-    FILES
-        assets/app.ico
+    ${WIFITOOLS_ICON_RES}
+    FILES assets/app.ico
 )
 
 # windres/llvm-windres 以构建目录为 CWD 编译 .rc，需 -I 定位 app.ico
