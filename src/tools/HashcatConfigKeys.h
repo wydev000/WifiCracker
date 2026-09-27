@@ -20,6 +20,7 @@ inline constexpr QLatin1String kWorkload    = QLatin1String("workload");
 inline constexpr QLatin1String kDevices     = QLatin1String("devices");
 inline constexpr QLatin1String kDeviceIds   = QLatin1String("deviceIds");
 inline constexpr QLatin1String kBlockSize   = QLatin1String("blockSize");
+inline constexpr QLatin1String kPoclCpuMaxCu = QLatin1String("poclCpuMaxCu");
 inline constexpr QLatin1String kForce       = QLatin1String("force");
 inline constexpr QLatin1String kStatus      = QLatin1String("status");
 inline constexpr QLatin1String kStatusTimer = QLatin1String("statusTimer");

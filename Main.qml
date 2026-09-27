@@ -825,7 +825,7 @@ ApplicationWindow {
     Dialog {
         id: changelogDialog
         objectName: "changelogDialog"
-        title: qsTr("更新日志 v%1").arg(root.appVersion)
+        title: qsTr("更新日志")
         modal: true
         padding: 16
         x: Math.max(0, (parent.width - width) / 2)

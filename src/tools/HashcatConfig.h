@@ -21,6 +21,15 @@ struct HashcatConfig {
     std::string devices = "1,2,3";    // -D 1,2,3 (设备类型)
     std::string deviceIds = "";       // -d 具体设备编号（空=不传）
     int     blockSize   = 32;         // -c 32（hashcat --help 的默认值，勿调大）
+    /// PoCL CPU 计算单元数 → 子进程环境变量 POCL_CPU_MAX_CU_COUNT；仅设备类型含 CPU 时注入。
+    /// 语义（面板上手动输入，0 一律当"自动"）：
+    ///    0 = 自动，取本机逻辑核心数（std::thread::hardware_concurrency）
+    ///   >0 = 固定 CU 数
+    /// 为什么需要它：PoCL 默认只开 4 个 CU，hashcat 的 CPU 后端只发 1 个内核（Thr:1），
+    /// 4 个 CU 恰好等于 4 个工作线程并行 → 本机 6 核 12 线程上只用到约 30% CPU。
+    /// 实测 -m 22000：4 CU = 13.8 kH/s（3.6 核 / 30%），12 CU = 23.5 kH/s（10 核 / 82%）。
+    /// 历史值 -1 仍按"自动"处理，配置文件无需迁移。
+    int     poclCpuMaxCu = 0;
 
     bool    force       = true;       // --force
     bool    status      = true;       // --status

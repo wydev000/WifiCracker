@@ -34,6 +34,7 @@ WifiTools/
 │   由打包脚本从 app/clang/release/tools 暂存进安装包，根目录没有 tools/）
 ├── dist/                   # 打包产物（staging/、*.setup.exe；整目录被 .gitignore 忽略）
 ├── dev_tools/              # 开发/打包脚本 (build-package.ps1 一键打包, installer.nsi 安装器脚本)
+├── third_party/vcredist/  # MSVC 运行库 x64 三件套（PoCL 依赖，见该目录 README.md）
 ├── src/                    # C++ 源码
 │   ├── crypto/             # 密码学原语 (HMAC-SHA1, PRF-512, PMKID, PTK)
 │   ├── model/              # 数据模型 (Hc22000Record)
@@ -130,7 +131,7 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 **打包偏好（用户约定，勿改动）：**
 1. 只打包 **Clang Release**（`build/clang-release` → `app/clang/release`），不打包 mingw 版本；测试 exe（`test_*.exe`、`WifiToolsTest.exe`）一律不打包。
 2. 安装器用 **NSIS**（`C:\Program Files (x86)\NSIS\makensis.exe`；脚本 `dev_tools/installer.nsi`，与打包脚本同放、纳入版本控制 —— `dist/` 整目录被忽略，源文件不能放那儿）。脚本必须 **UTF-8 带 BOM**，否则 makensis 按 GBK 解析中文报 "Bad text encoding"。安装位置 `$LOCALAPPDATA\Programs\WifiTools`（免管理员）。
-3. **打包内容**：应用本体（WifiTools.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools）+ 图标。
+3. **打包内容**：应用本体（WifiTools.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools、PoCL + 其 MSVC 运行库）+ 图标。
 4. **不要打包**：`config/`（含本机路径/字典信息）、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`（示例抓包数据目录）。NSIS 从暂存目录 `dist/staging/WifiTools` 打 `/r`，所以暂存时就要排除干净。
 5. exe 必须 **GUI 子系统（无控制台黑窗口）**：CMakeLists 已设 `WIN32_EXECUTABLE TRUE`；用 `llvm-objdump -p <exe> | Select-String Subsystem` 验证应为 `Windows GUI`。
 6. 图标三处齐全：exe PE 资源（`assets/app.rc`，windres 需 `-IX:/.../assets` 才能找到 ico）、窗口（`main.cpp` `setWindowIcon` 读 `:/app.ico`，靠 `qt_add_resources(BASE assets)` 把资源路径钉死）、NSIS 安装器/卸载器（`Icon`/`UninstallIcon`，路径由脚本 `/DAPPICON=` 传入）。图标来自 icons8 免费版，需在应用"关于"页署名 `https://icons8.com`。
@@ -151,6 +152,10 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
   脚本挪位置产物就会静默落到别处；兜底默认值只供手工从项目根跑 makensis）。
 - ⚠️ **输出 exe 被占用时 makensis 报 "Can't open output file"**：若本机有开着的安装程序窗口/正在运行的旧 setup.exe，会锁住 `dist\WifiTools-*-setup.exe`，先关掉再打。
 - 暂存目录 `dist/staging/WifiTools` 每次打包前整体重建（robocopy 排除 config、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`）。
+- ⚠️ **VC++ 运行库是从 `third_party/vcredist/` 拷进 `app/*/tools/pocl/bin/` 的，不在 `app/` 里预先放好**：
+  脚本在 robocopy **之前**拷贝（让开发树与安装版一致，robocopy 自然带进 staging），
+  暂存后再逐个自检三个 DLL 都在，缺任一个就 `throw` 中止打包。
+  漏掉它们不会让打包报错，只会让"干净系统上的 CPU 后端"静默消失（见内置 PoCL 一节）。
 - 工具目录 `app/clang/release/tools` 的 hashcat 已人工精简（仅 Windows 所需：`modules/*.dll`、hashcat.exe、OpenCL、kernels、rules、masks、charsets、layouts、hashcat.hcstat2 等；已删 Linux `.so`/ELF `hashcat.bin`/docs/示例/运行残留）。
 
 ---
@@ -160,7 +165,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | 模块 | 文件 | 职责 |
 |------|------|------|
 | `CryptoUtils` | `src/crypto/CryptoUtils.h/.cpp` | HMAC-SHA1、PRF-512、PMKID、PTK、EAPOL MIC 验证 |
-| `Hc22000Record` | `src/model/Hc22000Record.h/.cpp` | hc22000 单条记录模型 |
+| `Hc22000Record` | `src/model/Hc22000Record.h/.cpp` | hc22000 单条记录模型（`parse` 接受 type 01 空 msgpair 的规范 PMKID 形态） |
 | `Hc22000Parser` | `src/parser/Hc22000Parser.h/.cpp` | hc22000 文件解析 |
 | `PotfileParser` | `src/parser/PotfileParser.h/.cpp` | hashcat potfile 解析 |
 | `EssidDecoder` | `src/decoder/EssidDecoder.h` | hex ESSID ↔ UTF-8 |
@@ -172,7 +177,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `AppConfig` | `src/config/AppConfig.h/.cpp` | 全局配置读写 (app_config.json) |
 | `PcapConverter` | `src/tools/PcapConverter.h/.cpp` | hcxpcapngtool 封装 |
 | `HashcatRunner` | `src/tools/HashcatRunner.h/.cpp` | hashcat 封装 |
-| `HashcatConfig` | `src/tools/HashcatConfig.h` | 跑包参数结构体（**默认值唯一真源**，独立成头避免 ui→tools 层边） |
+| `HashcatConfig` | `src/tools/HashcatConfig.h` | 跑包参数结构体（**默认值唯一真源**，独立成头避免 ui→tools 层边）；`poclCpuMaxCu` = PoCL CPU 负载（非命令行参数，走子进程环境） |
 | `HashcatConfigKeys` | `src/tools/HashcatConfigKeys.h` | 参数面板 QVariantMap 键名常量（模型产出/跑包消费共用） |
 | `OutputFramer` | `src/utils/OutputFramer.h` | hashcat 字节流分帧（`\n`/`\r`/缓存前缀），扫描水位 + 百分比解析 |
 | `EncodingUtils` | `src/utils/Encoding.h` | StreamDecoder：跨块 UTF-8 逐记录自愈解码 |
@@ -210,6 +215,132 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
   `Menu` 子项，而 `QObject.actions()` 在 QML 不可见（`menus[i].actions` 会 Type error）。
 
 ---
+
+### 内置 PoCL CPU 后端（hashcat 无原生 CPU 支持）
+hashcat 5.0 起**没有原生 CPU 后端**，CPU 必须由一个 OpenCL CPU 运行时提供，否则参数面板勾选
+「设备类型=CPU」时 hashcat 枚举不到任何 CPU 设备、直接退出。随安装包分发 **PoCL 7.2**（MIT，
+唯一可再分发的 CPU OpenCL）解决，用户无需自行安装任何东西。
+- **注册方式（Windows 关键坑）**：Khronos ICD loader 规定，**Windows 上 `OCL_ICD_VENDORS` 与
+  `OPENCL_VENDOR_PATH` 只对 Linux/Android 生效**（那是「改环境变量指目录、改目录扫描」的机制），
+  Windows 唯一有效变量是 **`OCL_ICD_FILENAMES`**，值为**显式 DLL 路径**（多个用 `;` 分隔）。
+  它的语义是**追加** ICD 列表、**枚举排最前、不替换注册表默认机制**——所以系统已装的
+  NVIDIA/AMD 驱动照常枚举，PoCL 只是排在前面（实测 `hashcat -I` 同时出现 PoCL CPU + NVIDIA）。
+- `HashcatRunner::prepareChildEnvironment`（`src/tools/HashcatRunner.cpp`）在**存在
+  `<hashcat 同级>/pocl/bin/pocl.dll`** 时，把它注入 hashcat 子进程的 `OCL_ICD_FILENAMES`；
+  否则不注入（行为与从前完全一致）。这也是 CPU 选项能真正生效的唯一开关。
+  ⚠️ 该变量语义是「**追加**」，所以父进程已有值时必须 `;` 拼接并把 PoCL 排最前，
+  **不能 `insert` 直接覆盖**（否则用户自己配的第三方 ICD 如 Intel 核显凭空消失）。
+- **目录布局必须原样保持官方安装器的 `bin`/`share` 结构**（`pocl.dll` 按自身位置解析
+  `../share/pocl`）：`tools/pocl/bin/pocl.dll`（+ 同目录依赖 DLL：`zlib`/`zstd`/`libxml2`/
+  `iconv`/`charset`/`icu*`）与 `tools/pocl/share/pocl/*`。
+  ⚠️ **`share/pocl/include/*.h` 头文件必须随包**——PoCL JIT 编译 hashcat 内核时按该相对路径找
+  `pocl_types.h`，缺失会报 `...share/pocl/include/pocl_types.h' file not found` → 内核编译失败。
+  顶层 `include/CL/*.h`（OpenCL 开发头）和 `lib/`（`pocl.lib`）运行时用不到，可裁掉。
+- **VC++ 运行库必须 app-local 内置**（`third_party/vcredist/`，见该目录 README.md）：
+  `pocl.dll` 由 MSVC 编译，导入 `MSVCP140`/`VCRUNTIME140`/`VCRUNTIME140_1`。
+  - 🚨 **只有 UCRT（`api-ms-win-crt-*`）是 Win10+ 自带的系统组件**；上面三个来自
+    「VC++ 2015-2022 可再发行组件包」，**干净系统上不一定有**（曾在本文件里被错写成
+    "Win10+ 自带"，已更正）。
+  - 🚨 **缺失时的失败是完全静默的**：`pocl.dll` 加载失败不会让 hashcat 报错，只是 PoCL
+    平台从 `hashcat -I` 里消失、只剩 GPU，**一行错误都没有**。复现方式：往
+    `pocl/bin/` 放一个内容是垃圾的 `msvcp140.dll`（已实测）。
+  - 放 `tools/pocl/bin/` 即可，**不用装 redistributable、不用管理员权限、不动用户 PATH**：
+    加载器解析 `pocl.dll` 依赖时**先搜它自身所在目录**，且同目录同名文件会**顶掉**
+    System32 那份（同一实验已证明，否则垃圾文件不会导致平台消失）。
+  - 依赖闭包经 `llvm-objdump -p` 验证就是这三个（**不含** `concrt140`/
+    `msvcp140_atomic_wait`/`msvcp140_codecvt_ids`），`api-ms-win-crt-*` 不要附带。
+  - `dev_tools/build-package.ps1` 每次打包把它们从 `third_party/vcredist/` 复制进
+    `app/*/tools/pocl/bin/`（robocopy 之前），并在暂存后**自检三个文件都在**，缺则中止打包。
+- **CPU 速度参考（本机 i7-8700K 6核12线程 + GTX 1060 实测，2026-09-27）**：
+  `hashcat -m 22000` PoCL CPU **14–24 kH/s**、GPU **225 kH/s**（CPU 约为 GPU 的 1/10）。
+  CPU 后端主要用于「无可用 GPU / 验证 hashcat 正常」的兜底，不是性能选项。
+  首次运行 JIT 编译内核较慢（数十秒），之后走 PoCL 缓存。
+  - ⚠️ **别再拿「1 H/s」当 CPU 速度基准**：那是用 1 词字典测出来的假数字
+    （`hashcat` 用极小 keyspace 报的 Speed 毫无意义）。真实吞吐看上面的 kH/s。
+
+### ⚠️ PoCL 只用 4 个核心 / 30% CPU 的原因与「CPU 负载」参数（2026-09-27）
+
+PoCL 默认 `POCL_CPU_MAX_CU_COUNT=4`（**与 CPU 核数无关，恒为 4**），而 hashcat 的 CPU
+后端只发 1 个内核（状态行 `Thr:1` 恒不变），于是 4 个 CU 恰好等于 4 个工作线程并行 →
+6 核 12 线程的机器上只用到约 30% CPU、任务管理器看着像"只用了一半机器"。
+
+实测（`-m 22000`，其余参数相同）：
+
+| 配置 | 速度 | 占用 |
+|------|------|------|
+| PoCL 默认（4 CU） | 13.8 kH/s | 3.6 核 / 30% |
+| `POCL_CPU_MAX_CU_COUNT=6`（物理核） | 18.6 kH/s | 5.3 核 / 44% |
+| `POCL_CPU_MAX_CU_COUNT=12`（逻辑核） | **23.5 kH/s** | ~10 核 / 82% |
+| NVIDIA GPU | 225 kH/s | — |
+
+- 结论：**主旋钮是 `POCL_CPU_MAX_CU_COUNT`**（1.7x，远大于其它）。
+  ⚠️ 但**别把 `-w` 当成 GPU 专属**：它是 hashcat 的内核启动档位，对**所有**被选中的
+  OpenCL/CUDA 设备都生效，PoCL CPU 也不例外 —— 实测 CPU 设备上的
+  `Accel` 随档位变化（1/2/3/4 → 67/100/790/1024），吞吐 21.0 → 23.7 kH/s（**+13%**）。
+  `3` 与 `4` 之间几乎无差（23.6 vs 23.7），`POCL_MAX_PTHREAD_COUNT` 完全无效果。
+  逻辑核数比物理核数快（PBKDF2 仍能填满执行单元）。
+- 参数面板新增 **「CPU 线程数」**（`HashcatConfig::poclCpuMaxCu`，键 `poclCpuMaxCu`；用户把标签
+  从「CPU 负载」改名为「CPU 线程数」，代码里的 `poclCpuMaxCu` 保持不变）：
+  **`0` = 自动（用满全部逻辑核心线程，默认）**/`>0` = 固定 CU 数。
+  由 `HashcatRunner::resolvePoclCpuMaxCu` 解析后注入子进程环境；
+  **设备类型不含 CPU（`-D 2`）时不注入**（PoCL 压根不会被加载），面板同时把该微调框置灰。
+  历史遗留的 `-1` 一律按"自动"处理，旧 `app_config.json` 无需迁移。
+- ⚠️ **这一项是手动输入的 `ModernSpinBox`，不是下拉框**（写过一版档位下拉
+  `[-1,2,4,6,8,12,16,0]`，两个毛病：32 线程机器上手动选不到 20/24 以上，
+  而 4 线程机器上却冒出 6/8/12/16 这些**超过核心数**的档位）。改成动态生成阶梯也不理想，
+  用户要的就是能随便填。微调框 `from: 0`、`to: 1024`（刻意不设成逻辑核心数：
+  超额值是合法的压测用法，且 C++ 侧对任意正值原样透传）。
+  用 `onValueChanged` 回写而**不是** `onValueModified`——后者只由用户交互触发，
+  程序化改 value（外部改配置、「恢复默认」）就回写不去了。
+- 面板里两项**相邻**（`设备类型 → 工作负载 → CPU 线程数`）：`工作负载` 是 hashcat
+  命令行参数、对 GPU/CPU 都生效，`CPU 线程数` 只走 PoCL 环境变量、只对 CPU 后端生效，
+  提示文案必须说清这个区别，否则用户会以为二者二选一。
+  ⚠️ 更新日志是**用户可见**文案（`:/CHANGELOG.md`，由「帮助 → 更新日志」渲染），
+  **不要在里面写 PoCL / CU / Accel 这类内部实现名**（基准细节留在本文档里），
+  标签名也要与面板一致（已从「CPU 负载」改名「CPU 线程数」）。
+- ⚠️ **`SpinBox` 不是 `TextField`/`ComboBox`**：没有 `color`/`selectionColor`/
+  `selectedTextColor`/`indicator` 这些属性，赋到不存在的属性是**硬编译错误**，整个类型
+  变成 `Type ModernSpinBox unavailable`（表现为该组件所在文件加载失败，一挂就是 20 个
+  QML 测试全红，**不是**某一个用例失败，很容易误判成别的问题）。Qt 6.11 也没有
+  `TextField.onTextColor` 这类 attached property（实测 `Qt6QuickControls2.dll` 里没有）。
+  唯一能给数字上色的办法是**自己覆写 `contentItem`**（模板里它就是 `TextInput`，
+  绑 `control.displayText`），参考 `qml/QtQuick/Controls/Basic/SpinBox.qml`；
+  箭头分别覆写 `up.indicator` / `down.indicator`。
+  ⚠️ **画 chevron 千万别写"两根整宽条各转 ±45°"**——那两条会在中心交叉成 ✕ 而不是箭头
+  （已踩过一次）。要照 `ModernCombo` 的几何：条长只取 `0.62w`、第二根横向错开 `0.38w`，
+  让两条的**端点**相交成顶点；上箭头再用 `rotation: 180` 翻指向下的版本，比算两套坐标可靠。
+  ⚠️ **光靠肉眼验不了 UI 就把像素画成 ASCII**：无头环境下 `grabToImage()` 存 PNG，
+  用 .NET `System.Drawing` 读像素、按亮度/与背景色差打印 `#`/`+`/空格即可看出形状
+  （本机解析出的是**浅色**主题，`textPrimary=#1C1B1F` 亮度只有 27，用固定亮度阈值会漏掉文字）。
+  排查手段：`qmllint --bare -I C:\Qt\6.11.2\llvm-mingw_64\qml <file>`（少给 `-I` 会报
+  一堆"import 失败"的假警告，掩盖真正的 `missing-property`）。
+- 回归测试：`tests/test_hashcat_run.cpp::testResolvePoclCpuMaxCu`（三条规则：不含 CPU 不注入、
+  0 与 -1 都 = 逻辑核心数且绝不为 0、正值原样透传）+ `tst_QmlComponents.qml::test_poclCpuCuSpinUpdatesConfig`。
+- 测试：`tests/test_hashcat_run.cpp::testCpuBackend` 用 `-D 1` 强制只跑 CPU，验证 PoCL 设备
+  被枚举 + 官方 example hash 被破解；未部署 `tools/pocl` 时 QSKIP。
+- 下载：官方 GitHub 直连被限速，可用镜像
+  `https://gh.llkk.cc/https://github.com/pocl/pocl/releases/download/v7.2/PoCL-7.2.0-win64.exe`
+  （官方包只做 GPG 签名、无微软签名，SmartScreen 会提示，**免安装运行不需执行它**，
+  按 bin/share 结构解压即可）。
+
+### ⚠️ hc22000 记录解析的形态陷阱（2026-09-27 修）
+
+hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 22000` 自证）：
+
+| 形态 | 字段数 | 例 |
+|------|--------|-----|
+| 纯 PMKID（type 01） | **9**（末三段 nonce/eapol/msgpair **全空**） | `WPA*01*<pmkid>*<ap>*<sta>*<essid>***` |
+| 握手（type 02） | 9（全填） | `WPA*02*<mic>*<ap>*<sta>*<essid>*<nonce>*<eapol>*<01>` |
+
+- 9 段是 `splitStar` 保留空字段切出来的：`WPA*01*x*y*z*w***` = 9 段（不是 6 段）。
+  自造「9 段但 msgpair 填值」的形态（`*<mic>*00*<nonce>*00`）**两边都不认**：hashcat 报
+  `Token length exception`，app 旧版 `parse` 虽过但整包被 hashcat 拒。
+- `Hc22000Record::parse` 原先要求 `parts[8]`（msgpair）非空 → **纯 PMKID 规范行被整条丢弃**，
+  合并出 **0 字节** hc22000，hashcat 直接 `hashfile is empty or corrupt`，一个都跑不了。
+  已修：type 01 允许空 msgpair（按 0），type 02 仍强制要求（`testEapolStillRequiresMessagePair` 钉住）。
+- 教训：合成测试记录**必须照抄 `hashcat --example-hashes -m 22000` 的真实形态**，
+  且断言前先手工跑一次 CLI 确认 hashcat 真的能破，否则「0 字节 / Token length exception」
+  这类失败要靠翻管线日志才看得见（`PipelineRunner` 写合并文件→`[信息] 已写入 … (0 字节)` 是明确信号）。
 
 ## 🗂 已破解文件格式（v0.2 设计决策 2026-09-22）
 

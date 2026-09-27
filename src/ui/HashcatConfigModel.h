@@ -19,6 +19,9 @@ class HashcatConfigModel : public QObject {
     Q_PROPERTY(QString devices READ devices WRITE setDevices NOTIFY devicesChanged)
     Q_PROPERTY(QString deviceIds READ deviceIds WRITE setDeviceIds NOTIFY deviceIdsChanged)
     Q_PROPERTY(int blockSize READ blockSize WRITE setBlockSize NOTIFY blockSizeChanged)
+    Q_PROPERTY(int poclCpuMaxCu READ poclCpuMaxCu WRITE setPoclCpuMaxCu NOTIFY poclCpuMaxCuChanged)
+    /// 本机逻辑核心数（PoCL「自动」档的取值来源），只读
+    Q_PROPERTY(int logicalCpuCount READ logicalCpuCount CONSTANT)
     Q_PROPERTY(bool force READ force WRITE setForce NOTIFY forceChanged)
     Q_PROPERTY(bool status READ status WRITE setStatus NOTIFY statusChanged)
     Q_PROPERTY(int statusTimer READ statusTimer WRITE setStatusTimer NOTIFY statusTimerChanged)
@@ -43,6 +46,9 @@ public:
     void setDeviceIds(const QString& v);
     int blockSize() const { return m_blockSize; }
     void setBlockSize(int v);
+    int poclCpuMaxCu() const { return m_poclCpuMaxCu; }
+    void setPoclCpuMaxCu(int v);
+    int logicalCpuCount() const;
     bool force() const { return m_force; }
     void setForce(bool v);
     bool status() const { return m_status; }
@@ -84,6 +90,7 @@ signals:
     void devicesChanged();
     void deviceIdsChanged();
     void blockSizeChanged();
+    void poclCpuMaxCuChanged();
     void forceChanged();
     void statusChanged();
     void statusTimerChanged();
@@ -102,6 +109,7 @@ private:
     QString m_devices     = QStringLiteral("1,2,3");
     QString m_deviceIds;
     int     m_blockSize   = 32;
+    int     m_poclCpuMaxCu = 0;         // 0=自动(全部逻辑核心)，>0=固定 CU 数
     bool    m_force       = true;
     bool    m_status      = true;
     int     m_statusTimer = 10;

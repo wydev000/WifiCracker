@@ -13,6 +13,7 @@
 #include <QStringList>
 
 #include <filesystem>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -124,21 +125,76 @@ QString findCudaBinDir()
     return {};
 }
 
-/// 为子进程准备环境：把 CUDA Toolkit bin 前置到 PATH，
-/// 使 hashcat 能加载 NVRTC，行为与原始控制台脚本一致。
-void prepareChildEnvironment(QProcess& proc)
+/// 定位随包分发的便携 PoCL CPU 后端（hashcat 同级 tools/pocl/bin/pocl.dll）。
+/// PoCL 是唯一可再分发的 CPU OpenCL 实现（MIT 开源，随软件整目录打包，免安装）；
+/// hashcat 5.0 起移除了原生 CPU 后端，CPU 必须经 OpenCL CPU 运行时提供。
+/// 目录布局保持官方安装器的 bin/share 结构（pocl.dll 按自身位置解析 ../share/pocl），
+/// 缺 include/ 头文件时 PoCL JIT 编译 hashcat 内核会报 "file not found"。
+std::filesystem::path bundledPoclDll()
 {
-    const QString cudaBin = findCudaBinDir();
-    if (cudaBin.isEmpty())
-        return;
+    if (g_toolPath.empty())
+        return {};
+    return g_toolPath.parent_path().parent_path()
+        / QStringLiteral("pocl").toStdWString()
+        / QStringLiteral("bin").toStdWString()
+        / QStringLiteral("pocl.dll").toStdWString();
+}
+
+/// 为子进程准备环境：
+///   1. CUDA Toolkit bin 前置到 PATH，使 hashcat 能加载 NVRTC（行为与原始控制台脚本一致）
+///   2. 注入内置 PoCL —— 仅当 OCL_ICD_FILENAMES 已配好才 setProcessEnvironment
+///      （否则 env 为空时 QProcess 会用默认环境，行为不变）
+///   3. 按参数面板的「CPU 负载」注入 POCL_CPU_MAX_CU_COUNT
+///
+/// ICD 注册方式：Khronos ICD loader 的 README 明文规定，**Windows 上 OCL_ICD_VENDORS
+/// 与 OPENCL_VENDOR_PATH 只对 Linux/Android 生效**（改环境变量目录扫描那套在 Windows 上
+/// 不读），唯一跨平台有效的变量是 OCL_ICD_FILENAMES。它的语义是"**追加**的 ICD 列表、枚举
+/// 排在最前、不替换默认机制"，因此系统已装驱动（NVIDIA/AMD 注册表项）照常枚举，只是 PoCL
+/// 排第一。实测：仅设 OCL_ICD_FILENAMES，hashcat -I 同时看到 PoCL CPU 与 NVIDIA GPU。
+/// 既然是"追加"语义，父进程已有的 ICD 项必须**保留**（用 ';' 拼接），
+/// 直接 insert 覆盖会让用户自己配的第三方 ICD（如 Intel 核显）凭空消失。
+void prepareChildEnvironment(QProcess& proc, const HashcatConfig& config)
+{
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    QStringList path = env.value(QStringLiteral("Path"))
-                           .split(QLatin1Char(';'), Qt::SkipEmptyParts);
-    if (path.contains(cudaBin, Qt::CaseInsensitive))
-        return;
-    path.prepend(cudaBin);
-    env.insert(QStringLiteral("Path"), path.join(QLatin1Char(';')));
-    proc.setProcessEnvironment(env);
+    bool changed = false;
+
+    const QString cudaBin = findCudaBinDir();
+    if (!cudaBin.isEmpty()) {
+        QStringList path = env.value(QStringLiteral("Path"))
+                               .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        if (!path.contains(cudaBin, Qt::CaseInsensitive)) {
+            path.prepend(cudaBin);
+            env.insert(QStringLiteral("Path"), path.join(QLatin1Char(';')));
+            changed = true;
+        }
+    }
+
+    const auto poclDll = bundledPoclDll();
+    if (!poclDll.empty() && std::filesystem::exists(poclDll)) {
+        const QString pocl = PathUtils::toQString(poclDll);
+        const QString key = QStringLiteral("OCL_ICD_FILENAMES");
+        const QString prev = env.value(key);
+        if (prev.isEmpty()) {
+            env.insert(key, pocl);
+            changed = true;
+        } else if (!prev.split(QLatin1Char(';'), Qt::SkipEmptyParts)
+                        .contains(pocl, Qt::CaseInsensitive)) {
+            // 排最前：PoCL 平台在 hashcat -I 里排在 NVIDIA 之前
+            env.insert(key, pocl + QLatin1Char(';') + prev);
+            changed = true;
+        }
+        // 父进程已指向同一个 DLL 时什么都不改（不白算一次 changed）
+    }
+
+    // PoCL 计算单元数（0 = 自动全部逻辑核心；仅设备类型含 CPU 时才非 0）
+    const int cu = HashcatRunner::resolvePoclCpuMaxCu(config);
+    if (cu > 0) {
+        env.insert(QStringLiteral("POCL_CPU_MAX_CU_COUNT"), QString::number(cu));
+        changed = true;
+    }
+
+    if (changed)
+        proc.setProcessEnvironment(env);
 }
 #endif
 
@@ -297,6 +353,23 @@ QStringList HashcatRunner::buildArgs(const HashcatConfig& config,
     return args;
 }
 
+int HashcatRunner::resolvePoclCpuMaxCu(const HashcatConfig& config)
+{
+    // 设备类型不含 CPU（-D 2 纯 GPU）时 PoCL 根本不会被 ICD loader 加载，
+    // 注入环境变量没有任何作用，反而让行为难以推断。
+    if (config.devices.find('1') == std::string::npos)
+        return 0;
+    // 正值 = 固定 CU 数（面板手动输入，任意正值原样透传，不设上限）
+    if (config.poclCpuMaxCu > 0)
+        return config.poclCpuMaxCu;
+    // <= 0（含 0 与历史遗留的 -1）= 自动：取本机逻辑核心数。实测逻辑核比物理核更快
+    // （6C/12T：6 CU = 18.6 kH/s，12 CU = 23.5 kH/s），超线程对 PBKDF2 这类
+    // 整数流水线计算仍能填满执行单元。hardware_concurrency 返回 0 时不注入，
+    // 宁可沿用 PoCL 默认，也不要注入非法的 0。
+    const unsigned n = std::thread::hardware_concurrency();
+    return n > 0 ? static_cast<int>(n) : 0;
+}
+
 HashcatConfig HashcatRunner::configFromMap(const QVariantMap& map,
                                            const std::filesystem::path& potfilePath)
 {
@@ -317,6 +390,8 @@ HashcatConfig HashcatRunner::configFromMap(const QVariantMap& map,
         cfg.deviceIds = map.value(keys::kDeviceIds).toString().toStdString();
     if (map.contains(keys::kBlockSize))
         cfg.blockSize = map.value(keys::kBlockSize).toInt();
+    if (map.contains(keys::kPoclCpuMaxCu))
+        cfg.poclCpuMaxCu = map.value(keys::kPoclCpuMaxCu).toInt();
     if (map.contains(keys::kForce))
         cfg.force = map.value(keys::kForce).toBool();
     if (map.contains(keys::kStatus))
@@ -379,7 +454,7 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
     // hashcat 按相对路径 ./OpenCL/ 等查找内核目录，必须以其安装目录为工作目录
     proc.setWorkingDirectory(PathUtils::toQString(g_toolPath.parent_path()));
     // 子进程 PATH 补上 CUDA Toolkit bin，避免 NVRTC 加载失败退回 OpenCL
-    prepareChildEnvironment(proc);
+    prepareChildEnvironment(proc, config);
     // 合并 stdout/stderr：hashcat 的启动横幅/警告走 stderr，状态块走 stdout，
     // 合并后逐块回调，保证所有输出都进入日志视图
     proc.setProcessChannelMode(QProcess::MergedChannels);
@@ -489,10 +564,12 @@ std::vector<std::string> HashcatRunner::showCracked(const std::filesystem::path&
     proc.setArguments({
         QStringLiteral("-m"), QString::number(mode),
         QStringLiteral("--show"),
-        PathUtils::toQString(hashFile),
+        QString::fromStdWString(hashFile.wstring()),
     });
     proc.setWorkingDirectory(PathUtils::toQString(g_toolPath.parent_path()));
-    prepareChildEnvironment(proc);
+    // --show / --left 不编译内核，PoCL 负载设置对结果无影响；
+    // 这里传默认配置只为让 ICD 注册（OCL_ICD_FILENAMES）照旧生效
+    prepareChildEnvironment(proc, HashcatConfig{});
     proc.start();
     if (!proc.waitForStarted(10000))
         return lines;
@@ -521,10 +598,11 @@ std::vector<std::string> HashcatRunner::showLeft(const std::filesystem::path& ha
     proc.setArguments({
         QStringLiteral("-m"), QString::number(mode),
         QStringLiteral("--left"),
-        PathUtils::toQString(hashFile),
+        QString::fromStdWString(hashFile.wstring()),
     });
     proc.setWorkingDirectory(PathUtils::toQString(g_toolPath.parent_path()));
-    prepareChildEnvironment(proc);
+    // 同 --show：不编译内核，传默认配置只为保留 ICD 注册
+    prepareChildEnvironment(proc, HashcatConfig{});
     proc.start();
     if (!proc.waitForStarted(10000))
         return lines;

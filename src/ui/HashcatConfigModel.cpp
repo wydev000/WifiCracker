@@ -6,6 +6,8 @@
 
 #include <QVariantMap>
 
+#include <thread>
+
 namespace wifitools {
 
 namespace {
@@ -71,6 +73,23 @@ void HashcatConfigModel::setBlockSize(int v)
     m_blockSize = v;
     emit blockSizeChanged();
     emit paramsChanged();
+}
+
+void HashcatConfigModel::setPoclCpuMaxCu(int v)
+{
+    if (m_poclCpuMaxCu == v)
+        return;
+    m_poclCpuMaxCu = v;
+    emit poclCpuMaxCuChanged();
+    emit paramsChanged();
+}
+
+int HashcatConfigModel::logicalCpuCount() const
+{
+    // hardware_concurrency() 理论上可能返回 0（实现拒绝查询），
+    // 此时退回 1：0 会让 POCL_CPU_MAX_CU_COUNT=0 变成"不注入"，静默退回 PoCL 默认 4 CU
+    const unsigned n = std::thread::hardware_concurrency();
+    return n > 0 ? static_cast<int>(n) : 1;
 }
 
 void HashcatConfigModel::setForce(bool v)
@@ -154,6 +173,7 @@ QVariantMap HashcatConfigModel::toMap() const
     m[keys::kDevices]    = m_devices;
     m[keys::kDeviceIds]  = m_deviceIds;
     m[keys::kBlockSize]  = m_blockSize;
+    m[keys::kPoclCpuMaxCu] = m_poclCpuMaxCu;
     m[keys::kForce]      = m_force;
     m[keys::kStatus]     = m_status;
     m[keys::kStatusTimer] = m_statusTimer;
@@ -179,6 +199,8 @@ void HashcatConfigModel::applyFromMap(const QVariantMap& map)
         setDeviceIds(map.value(keys::kDeviceIds).toString());
     if (map.contains(keys::kBlockSize))
         setBlockSize(map.value(keys::kBlockSize).toInt());
+    if (map.contains(keys::kPoclCpuMaxCu))
+        setPoclCpuMaxCu(map.value(keys::kPoclCpuMaxCu).toInt());
     if (map.contains(keys::kForce))
         setForce(map.value(keys::kForce).toBool());
     if (map.contains(keys::kStatus))
@@ -210,6 +232,7 @@ void HashcatConfigModel::resetDefaults()
     setDevices(QString::fromStdString(d.devices));
     setDeviceIds(QString::fromStdString(d.deviceIds));
     setBlockSize(d.blockSize);
+    setPoclCpuMaxCu(d.poclCpuMaxCu);
     setForce(d.force);
     setStatus(d.status);
     setStatusTimer(d.statusTimer);
@@ -229,6 +252,7 @@ HashcatConfig HashcatConfigModel::toConfig() const
     cfg.devices = m_devices.toStdString();
     cfg.deviceIds = m_deviceIds.toStdString();
     cfg.blockSize = m_blockSize;
+    cfg.poclCpuMaxCu = m_poclCpuMaxCu;
     cfg.force = m_force;
     cfg.status = m_status;
     cfg.statusTimer = m_statusTimer;

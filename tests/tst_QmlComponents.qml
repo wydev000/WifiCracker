@@ -1717,6 +1717,46 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.dictModel.destroy()
         }
 
+        function test_poclCpuCuSpinUpdatesConfig() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let spin = root.findByName(ctx.panel, "poclCpuCuSpin")
+            verify(!!spin, "poclCpuCuSpin exists")
+            const n = ctx.config.logicalCpuCount
+            // 手动输入，所以只有下限 0（= 自动）；上界刻意留得比本机核心数宽，
+            // 用户可以自己填超线程/压测值，PoCL 自己会去调度
+            compare(spin.from, 0, "SpinBox allows 0 (auto)")
+            verify(spin.to >= n, "SpinBox upper bound >= logical cores")
+            verify(spin.to >= 64, "SpinBox upper bound leaves room for oversubscription")
+            // 默认 0 = 自动
+            compare(ctx.config.poclCpuMaxCu, 0, "Default poclCpuMaxCu is 0 (auto)")
+            compare(spin.value, 0, "SpinBox shows 0 (auto)")
+            // 任意值都能进（不再有写死的档位阶梯）
+            spin.value = 4
+            compare(ctx.config.poclCpuMaxCu, 4, "CPU load set to 4 cores")
+            spin.value = n
+            compare(ctx.config.poclCpuMaxCu, n, "CPU load set to all cores")
+            spin.value = 32
+            compare(ctx.config.poclCpuMaxCu, 32, "CPU load accepts 32 (32-thread machines)")
+            spin.value = 0
+            compare(ctx.config.poclCpuMaxCu, 0, "CPU load back to 0 (auto)")
+            // 设备类型不含 CPU 时本项无意义 → 置灰（enabled 是绑定，同步生效）
+            compare(spin.enabled, true, "Enabled when devices include CPU")
+            ctx.config.devices = "2"
+            compare(spin.enabled, false, "Disabled when devices are GPU-only")
+            ctx.config.devices = "1,2,3"
+            compare(spin.enabled, true, "Re-enabled when CPU selected again")
+            // 「恢复默认」要能把它退回 0（自动）
+            ctx.config.poclCpuMaxCu = 6
+            ctx.config.resetDefaults()
+            compare(ctx.config.poclCpuMaxCu, 0, "resetDefaults restores auto")
+            compare(spin.value, 0, "SpinBox back to 0 after reset")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.config.destroy()
+            ctx.dictModel.destroy()
+        }
+
         function test_maskFieldUpdatesConfig() {
             let ctx = makePanel()
             verify(!!ctx.panel, "ParametersPanel loads")

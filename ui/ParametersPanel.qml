@@ -81,6 +81,11 @@ Rectangle {
         const w = root.hashcatConfig.workload
         return (w >= 1 && w <= 4) ? w - 1 : -1
     }
+    /// 设备类型是否含 CPU（-D 里的 "1"）。纯 GPU 时 PoCL 不会被加载，
+    /// 「CPU 负载」无意义 → 置灰。
+    function cpuDeviceSelected() {
+        return root.hashcatConfig.devices.indexOf("1") >= 0
+    }
 
     radius: root.themeManager.radiusLarge
     color: root.themeManager.surfaceAlt
@@ -226,8 +231,38 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
+                        Label { text: qsTr("设备类型"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
+                        Label { text: qsTr("选择用于破解的硬件，多设备可并行加速"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        ModernCombo {
+                            themeManager: root.themeManager
+                            objectName: "deviceCombo"
+                            Layout.fillWidth: true
+                            model: ["CPU (1)", "GPU (2)", "CPU+GPU (1,2)", "CPU+GPU+FPGA (1,2,3)"]
+                            currentIndex: root.deviceIndex()
+                            onCurrentIndexChanged: {
+                                if (currentIndex === root.deviceIndex())
+                                    return
+                                root.hashcatConfig.devices = currentIndex === 0 ? "1" : (currentIndex === 1 ? "2" : (currentIndex === 2 ? "1,2" : "1,2,3"))
+                                currentIndex = Qt.binding(() => root.deviceIndex())
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
                         Label { text: qsTr("工作负载"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("越高越快但会影响系统响应，建议选\"疯狂\""); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label {
+                            // 说清它对谁生效：-w 是 hashcat 的内核启动档位，对**所有**被选中的
+                            // OpenCL/CUDA 设备都生效（含 CPU 后端，实测 Accel 随之变化），
+                            // 不是 GPU 专属；别让它和下面的「CPU 线程数」看起来像二选一。
+                            text: qsTr("hashcat 内核启动档位，GPU 与 CPU 后端都生效。越高越快但更影响系统响应")
+                            color: root.themeManager.textSecondary
+                            font.pixelSize: 10
+                            opacity: 0.7
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                         ModernCombo {
                             themeManager: root.themeManager
                             objectName: "workloadCombo"
@@ -252,20 +287,36 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("设备类型"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("选择用于破解的硬件，多设备可并行加速"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
-                        ModernCombo {
-                            themeManager: root.themeManager
-                            objectName: "deviceCombo"
+                        Label { text: qsTr("CPU 线程数"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
+                        Label {
+                            // 0 = 自动（用满全部逻辑线程）。写成手动输入而不是档位下拉：
+                            // 写死过 [-1,2,4,6,8,12,16,0]，32 线程机器选不到 20/24 以上，
+                            // 4 线程机器上又冒出 6/8/12/16 这些超核心数的档位。
+                            text: root.cpuDeviceSelected()
+                                  ? qsTr("CPU占用的核心数。0 = 自动（用满全部逻辑核心线程，本机 %1）。并不是所有情况开了CPU都会快，请自行测试！若速度变慢，请调整上面设备类型禁用CPU！").arg(root.hashcatConfig.logicalCpuCount)
+                                  : qsTr("当前设备类型不含 CPU，本项不生效")
+                            color: root.themeManager.textSecondary
+                            font.pixelSize: 10
+                            opacity: 0.7
+                            wrapMode: Text.WordWrap
                             Layout.fillWidth: true
-                            model: ["CPU (1)", "GPU (2)", "CPU+GPU (1,2)", "CPU+GPU+FPGA (1,2,3)"]
-                            currentIndex: root.deviceIndex()
-                            onCurrentIndexChanged: {
-                                if (currentIndex === root.deviceIndex())
-                                    return
-                                root.hashcatConfig.devices = currentIndex === 0 ? "1" : (currentIndex === 1 ? "2" : (currentIndex === 2 ? "1,2" : "1,2,3"))
-                                currentIndex = Qt.binding(() => root.deviceIndex())
-                            }
+                        }
+                        ModernSpinBox {
+                            themeManager: root.themeManager
+                            objectName: "poclCpuCuSpin"
+                            Layout.fillWidth: true
+                            enabled: root.cpuDeviceSelected()
+                            from: 0
+                            // 手动输入没有"档位"概念，只给个宽松上界防手滑/溢出。
+                            // 刻意不设成逻辑核心数：超线程/压测填超额值是合法用法，
+                            // PoCL 自己会调度，且 C++ 侧对任意正值原样透传。
+                            to: 1024
+                            stepSize: 1
+                            // 用 onValueChanged 而非 onValueModified：后者只由用户交互触发，
+                            // 程序化改 value（外部改配置、「恢复默认」）就回写不去了。
+                            // 写回后 model 变化会让本绑定重算成同一个值，不会成环。
+                            value: root.hashcatConfig.poclCpuMaxCu
+                            onValueChanged: root.hashcatConfig.poclCpuMaxCu = value
                         }
                     }
 

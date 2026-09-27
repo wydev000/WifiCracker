@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <unordered_set>
 
 #include "../src/crypto/CryptoUtils.h"
@@ -355,6 +356,75 @@ private slots:
         }
     }
 
+    /// 内置 PoCL CPU 后端集成验证。
+    ///
+    /// hashcat 5.0 起不存在原生 CPU 后端，CPU 必须经 OpenCL CPU 运行时提供。随包分发
+    /// 的便携 PoCL（tools/pocl）经 HashcatRunner::prepareChildEnvironment 注入子进程环境
+    /// 变量 OCL_ICD_FILENAMES 注册（Windows 上 OCL_ICD_VENDORS / OPENCL_VENDOR_PATH 只对
+    /// Linux/Android 生效，Khronos ICD loader 只认 OCL_ICD_FILENAMES；其语义是"追加"的
+    /// ICD 列表，不替换注册表默认枚举）。本测试用 -D 1 强制只用 CPU：若注入生效 hashcat
+    /// 枚举到 PoCL 的 cpu 设备并破出官方 example hash；若不生效直接报无设备、退出码非 0。
+    /// 依赖：已部署的 tools/hashcat 与 tools/pocl（hashcat 同级的便携 PoCL）；缺则 QSKIP。
+    void testCpuBackend()
+    {
+        const auto appRoot = PathUtils::toPath(QCoreApplication::applicationDirPath());
+        const auto srcRoot = appRoot.parent_path().parent_path().parent_path();
+        const auto hashcatTool = firstExisting({
+            appRoot / "tools" / "hashcat" / "hashcat.exe",
+            srcRoot / "tools" / "hashcat" / "hashcat.exe",
+        });
+        const auto poclDll = firstExisting({
+            appRoot / "tools" / "pocl" / "bin" / "pocl.dll",
+            srcRoot / "tools" / "pocl" / "bin" / "pocl.dll",
+        });
+        if (hashcatTool.empty() || poclDll.empty())
+            QSKIP("未找到已部署的 hashcat 或 tools/pocl，跳过 CPU 后端集成测试");
+        HashcatRunner::setToolPath(hashcatTool);
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto tmpPath = PathUtils::toPath(tmp.path());
+
+        // hashcat 官方 example hash（--example-hashes -m 22000），密码 hashcat!
+        const auto hashFile = tmpPath / "HB_test.hc22000";
+        {
+            std::ofstream f(hashFile, std::ios::binary);
+            f << "WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*fc690c158264*f4747f87f9f4*686173686361742d6573736964***\n";
+        }
+        const auto dictFile = tmpPath / "tiny.dict";
+        {
+            std::ofstream f(dictFile, std::ios::binary);
+            f << "hashcat!\n";
+        }
+        const auto outFile = tmpPath / "password.txt";
+        const auto potfile = tmpPath / "test.potfile";
+
+        HashcatConfig cfg;
+        cfg.mode = 22000;     // 固定，避免 example hash 扩展名触发的自动识别
+        cfg.attackMode = 0;   // 字典攻击
+        cfg.devices = "1";    // 只允许 CPU：注入不生效时 hashcat 直接报"No devices"
+        cfg.extraArgs = "--potfile-path " + PathUtils::toQString(potfile).toStdString() +
+                        " --restore-disable";
+
+        QString logText;
+        const int exitCode = HashcatRunner::runCrack(
+            cfg, hashFile, dictFile, outFile,
+            [&logText](const std::string& line) {
+                logText += QString::fromStdString(line) + QLatin1Char('\n');
+            });
+        qInfo() << "CPU 后端 hashcat 退出码:" << exitCode;
+        qInfo().noquote() << "CPU 后端日志尾部:\n"
+                          << logText.right(logText.size() > 800 ? 800 : logText.size());
+
+        QVERIFY2(exitCode == 0,
+                 "hashcat -D 1 运行失败：OCL_ICD_FILENAMES 未注入内置 PoCL（没有 CPU 设备可跑）");
+        const QRegularExpression cpuDevice(QStringLiteral("Device #\\d+: cpu,"));
+        QVERIFY2(logText.contains(cpuDevice),
+                 "hashcat 未枚举到 PoCL 的 cpu 设备（OCL_ICD_FILENAMES 注入未生效）");
+        QVERIFY2(logText.contains(QStringLiteral("Status...........: Cracked")),
+                 "官方 example hash 未在 CPU 设备上被破解");
+    }
+
     /// 回归：构建字典缓存期的进度必须拆成独立日志行 + 状态栏「构建字典缓存」+ 百分比。
     ///
     /// hashcat v7.1.2 读词表建缓存时，把每个进度点直接追加到上一个后面，整段既无
@@ -527,8 +597,7 @@ private slots:
         rec.essidHex = essidHex;
         rec.rawLine =
             "WPA*01*" + pmkidHex + "*" + macAp + "*" + macSta + "*" + essidHex
-            + "*0000000000000000000000000000000000000000000000000000000000000000*"
-              "00*00000000000000000000000000000000*00";
+            + "***";
 
         // password.txt 同款 5 字段行（field1 = pmkid，hashcat -o 会这样写）
         const auto entry = CrackedListParser::fromHcRecord(rec, "hello123");
@@ -830,8 +899,7 @@ private slots:
         rec.essidHex = essidHex;
         rec.rawLine =
             "WPA*01*" + pmkidHex + "*" + macAp + "*" + macSta + "*" + essidHex
-            + "*0000000000000000000000000000000000000000000000000000000000000000*"
-              "00*00000000000000000000000000000000*00";
+            + "***";
 
         // 小字典：唯一候选 = 密码，hashcat 必中
         const auto dictFile = tmpPath / "tiny.dict";
@@ -1060,6 +1128,7 @@ private slots:
             { QStringLiteral("devices"),     QStringLiteral("2") },
             { QStringLiteral("deviceIds"),   QStringLiteral("1,2") },
             { QStringLiteral("blockSize"),   64 },
+            { QStringLiteral("poclCpuMaxCu"), 8 },
             { QStringLiteral("force"),       false },
             { QStringLiteral("statusTimer"), 5 },
             { QStringLiteral("rules"),       QStringList{ QStringLiteral("r1"),
@@ -1076,6 +1145,7 @@ private slots:
         QCOMPARE(cfg.devices, std::string("2"));
         QCOMPARE(cfg.deviceIds, std::string("1,2"));
         QCOMPARE(cfg.blockSize, 64);
+        QCOMPARE(cfg.poclCpuMaxCu, 8);
         QCOMPARE(cfg.force, false);
         QCOMPARE(cfg.statusTimer, 5);
         QCOMPARE(cfg.rules.size(), size_t(2));
@@ -1096,6 +1166,7 @@ private slots:
         QCOMPARE(empty.attackMode, def.attackMode);
         QCOMPARE(empty.devices, def.devices);
         QCOMPARE(empty.blockSize, def.blockSize);
+        QCOMPARE(empty.poclCpuMaxCu, def.poclCpuMaxCu);
         QCOMPARE(empty.force, def.force);
         QCOMPARE(empty.status, def.status);
         QVERIFY(empty.rules.empty());
@@ -1150,6 +1221,7 @@ private slots:
         m.setDevices(QStringLiteral("2"));
         m.setDeviceIds(QStringLiteral("7"));
         m.setBlockSize(1024);
+        m.setPoclCpuMaxCu(8);
         m.setForce(false);
         m.setStatus(false);
         m.setStatusTimer(3);
@@ -1167,6 +1239,7 @@ private slots:
         QCOMPARE(m.devices(), QString::fromStdString(d.devices));
         QCOMPARE(m.deviceIds(), QString::fromStdString(d.deviceIds));
         QCOMPARE(m.blockSize(), d.blockSize);
+        QCOMPARE(m.poclCpuMaxCu(), d.poclCpuMaxCu);
         QCOMPARE(m.force(), d.force);
         QCOMPARE(m.status(), d.status);
         QCOMPARE(m.statusTimer(), d.statusTimer);
@@ -1189,6 +1262,50 @@ private slots:
                  qPrintable(QStringLiteral("恢复默认后的预览不应含 -c 1024，实际: ") + cmd));
     }
 
+    /// 回归：「CPU 负载」(POCL_CPU_MAX_CU_COUNT) 的取值解析。
+    /// PoCL 默认只开 4 个 CU，而 hashcat 的 CPU 后端只发 1 个内核（Thr:1），
+    /// 4 CU 恰好等于 4 个工作线程并行 → 6 核 12 线程的机器上只用到约 30% CPU
+    /// （实测 -m 22000：4 CU=13.8 kH/s、12 CU=23.5 kH/s）。
+    /// 三条必须钉死的规则：设备不含 CPU 不注入、0（及历史 -1）= 全部逻辑核心、
+    /// 正值原样透传。
+    void testResolvePoclCpuMaxCu()
+    {
+        const unsigned n = std::thread::hardware_concurrency();
+
+        // 默认配置（devices="1,2,3" 含 CPU、poclCpuMaxCu=0）→ 全部逻辑核心
+        const HashcatConfig def;
+        QCOMPARE(def.poclCpuMaxCu, 0);
+        const int autoCu = HashcatRunner::resolvePoclCpuMaxCu(def);
+        if (n > 0)
+            QCOMPARE(autoCu, int(n));
+        else
+            QCOMPARE(autoCu, 0); // 查不到核心数时宁可不注入
+
+        // 历史配置里的 -1 仍按"自动"处理（面板改成手动输入后 0 才是自动），
+        // 旧 app_config.json 不必迁移
+        HashcatConfig legacyAuto;
+        legacyAuto.poclCpuMaxCu = -1;
+        if (n > 0)
+            QCOMPARE(HashcatRunner::resolvePoclCpuMaxCu(legacyAuto), int(n));
+
+        // 设备类型不含 CPU（-D 2 纯 GPU）→ PoCL 根本不会被加载，不注入
+        HashcatConfig gpuOnly;
+        gpuOnly.devices = "2";
+        gpuOnly.poclCpuMaxCu = 8;
+        QCOMPARE(HashcatRunner::resolvePoclCpuMaxCu(gpuOnly), 0);
+
+        // 固定值原样透传（含超过逻辑核心数的值，让用户能自己压测）
+        HashcatConfig fixedCu;
+        fixedCu.poclCpuMaxCu = 4;
+        QCOMPARE(HashcatRunner::resolvePoclCpuMaxCu(fixedCu), 4);
+        fixedCu.poclCpuMaxCu = 64;
+        QCOMPARE(HashcatRunner::resolvePoclCpuMaxCu(fixedCu), 64);
+
+        // 逻辑核心数绝不能是 0：那会让 POCL_CPU_MAX_CU_COUNT=0 静默退回 PoCL 默认
+        if (n > 0)
+            QVERIFY(HashcatRunner::resolvePoclCpuMaxCu(def) > 0);
+    }
+
     /// 回归：参数面板快照的键名必须在「模型产出」与「跑包消费」两侧完全一致。
     /// configFromMap 的语义是「缺键即默认」，所以键名写错/拼错不会报错也不会崩，
     /// 只会静默变成默认 workload 4 / statusTimer 10（表现为"参数改了没用"）。
@@ -1202,6 +1319,7 @@ private slots:
         m.setDevices(QStringLiteral("1,2"));
         m.setDeviceIds(QStringLiteral("7"));
         m.setBlockSize(64);
+        m.setPoclCpuMaxCu(8);
         m.setForce(false);
         m.setStatus(false);
         m.setStatusTimer(7);
@@ -1212,10 +1330,11 @@ private slots:
         m.setExtraArgs(QStringLiteral("--foo --bar"));
 
         const QVariantMap map = m.toMap();
-        // 键数必须正好是 14：多一个键就是"某个字段忘了接线"，少一个就是"白写了"
-        QCOMPARE(map.size(), 14);
+        // 键数必须正好是 15：多一个键就是"某个字段忘了接线"，少一个就是"白写了"
+        QCOMPARE(map.size(), 15);
         for (const QString& k : { keys::kMode, keys::kAttackMode, keys::kWorkload,
                                   keys::kDevices, keys::kDeviceIds, keys::kBlockSize,
+                                  keys::kPoclCpuMaxCu,
                                   keys::kForce, keys::kStatus, keys::kStatusTimer,
                                   keys::kRules, keys::kMask, keys::kSession,
                                   keys::kRestore, keys::kExtraArgs })
@@ -1230,6 +1349,7 @@ private slots:
         QCOMPARE(c.devices, std::string("1,2"));
         QCOMPARE(c.deviceIds, std::string("7"));
         QCOMPARE(c.blockSize, 64);
+        QCOMPARE(c.poclCpuMaxCu, 8);
         QCOMPARE(c.force, false);
         QCOMPARE(c.status, false);
         QCOMPARE(c.statusTimer, 7);

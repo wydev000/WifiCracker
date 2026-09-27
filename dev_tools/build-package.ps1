@@ -76,6 +76,32 @@ $xdExclude = @(
 
 if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
+
+# --- 2b. VC++ 运行库 app-local 部署到 PoCL 旁（必须在 robocopy 之前）---
+# pocl.dll 由 MSVC 编译，导入 MSVCP140 / VCRUNTIME140 / VCRUNTIME140_1。
+# 这三个**不是 Windows 组件**（只有 UCRT 才是 Win10+ 自带），干净系统上缺失时
+# pocl.dll 加载失败，且失败**完全静默**：hashcat -I 里 PoCL 平台直接消失、无任何
+# 报错（实测：pocl\bin\msvcp140.dll 换成垃圾文件即复现）。
+# 加载器先搜 pocl.dll 自身目录（同一实验证明同目录同名文件会顶掉 System32 的），
+# 所以放 tools\pocl\bin\ 即可：免安装、免管理员、不动用户 PATH。
+# DLL 来源见 third_party\vcredist\README.md（许可 + 版本 + 升级方法）。
+# 先拷进 app 目录，让开发树与安装版一致，robocopy 自然带进 staging。
+$vcRedist = Join-Path $root 'third_party\vcredist'
+$vcDlls   = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+if (-not (Test-Path -LiteralPath $vcRedist)) {
+    throw "未找到 $vcRedist（PoCL 依赖的 VC++ 运行库来源，见该目录 README.md）"
+}
+$poclBin = Join-Path $appDir 'tools\pocl\bin'
+if (-not (Test-Path -LiteralPath $poclBin)) {
+    throw "未找到 $poclBin（先把 PoCL 部署到 app 目录再打包）"
+}
+foreach ($dll in $vcDlls) {
+    $src = Join-Path $vcRedist $dll
+    if (-not (Test-Path -LiteralPath $src)) { throw "third_party\vcredist 缺少 $dll" }
+    Copy-Item -LiteralPath $src -Destination $poclBin -Force
+}
+Write-Host "  VC++ 运行库 → tools\pocl\bin（$($vcDlls.Count) 个 DLL）"
+
 $robo = robocopy $appDir $staging /E /XD $exclDir $xdExclude /XF $xfExclude /NFL /NDL /NJH /NJS /NP
 if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit=$LASTEXITCODE）" }
 $LASTEXITCODE = 0
@@ -87,6 +113,13 @@ foreach ($junk in $xfExclude) {
 }
 foreach ($junk in @('qmltooling', 'qml\QtQuick\tooling', 'qml\QtTest', 'tools\hashcat\Rust\target\release')) {
     Remove-Item -LiteralPath "$staging\$junk" -Recurse -Force -EA SilentlyContinue
+}
+# VC 运行库必须真的进了包：漏了不会报错，只会让"干净机器上的 CPU 后端"静默消失，
+# 装到用户机器上要等到对方报"CPU 设备列表是空的"才发现（见 third_party\vcredist\README.md）
+foreach ($dll in $vcDlls) {
+    if (-not (Test-Path -LiteralPath "$staging\tools\pocl\bin\$dll")) {
+        throw "暂存目录缺少 tools\pocl\bin\$dll —— 干净系统上 PoCL 会静默加载失败"
+    }
 }
 
 # --- 3. 确保 installer.nsi 为 UTF-8 带 BOM（否则 makensis 按 GBK 解析中文报错） ---

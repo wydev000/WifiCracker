@@ -66,6 +66,7 @@ qt_add_qml_module(wifitools_lib
         ui/StatusBar.qml
         ui/ModernField.qml
         ui/ModernCombo.qml
+        ui/ModernSpinBox.qml
         ui/ModernProgress.qml
         ui/ModernCheck.qml
     SOURCES

@@ -78,11 +78,16 @@ public:
     static HashcatConfig configFromMap(const QVariantMap& map,
                                        const std::filesystem::path& potfilePath = {});
 
-    /// 按引号/空白规则拆分「附加参数」文本为一个参数列表：
-    /// 空白分隔，双引号可包裹含空格的参数（如 --potfile-path "C:\my dir\x.potfile"）。
+    /// 按引号/空白规则拆分「附加参数」文本为一个参数列表：    /// 空白分隔，双引号可包裹含空格的参数（如 --potfile-path "C:\my dir\x.potfile"）。
     /// **不支持反斜杠转义**（没有 \" 也没有 \\ ：反斜杠只当普通字符，按 Windows 路径
     /// 原样保留）—— 与 joinCommand() 的引号规则不是一对，别把它们当互逆运算用。
     static QStringList splitExtraArgs(const QString& text);
+
+    /// 计算要注入子进程的 POCL_CPU_MAX_CU_COUNT 值（PoCL CPU 计算单元数）。
+    /// @return >0 = 注入该值；0 = **不注入**（沿用 PoCL 自身默认值）。
+    /// 不注入的三种情况：参数为 0（用户显式选「PoCL 默认」）、设备类型不含 CPU
+    /// （-D 2 纯 GPU 时 PoCL 根本不会加载，注入无意义）、hardware_concurrency 异常返回 0。
+    static int resolvePoclCpuMaxCu(const HashcatConfig& config);
 
     /// 获取已破解的条目 (hashcat --show)
     /// @param mode 0=自动识别

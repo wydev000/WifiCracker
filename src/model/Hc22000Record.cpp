@@ -86,8 +86,19 @@ std::optional<Hc22000Record> Hc22000Record::parse(std::string_view line)
     rec.nonce      = std::string(parts[6]);
     rec.eapol      = std::string(parts[7]);
 
-    if (!parseHexU32(parts[8], rec.messagePair))
+    // MESSAGEPAIR（末字段）。type 01 = 纯 PMKID 记录，hcxpcapngtool/hashcat 产出的
+    // 规范形态就是 WPA*01*<pmkid>*<ap>*<sta>*<essid>*** —— 末三段（nonce/eapol/
+    // msgpair）全空（见 hashcat --example-hashes -m 22000）。故此处允许 type 01 的
+    // msgpair 为空按 0 处理；否则这种合法行会被整条丢弃，跑包时合并出 0 字节的
+    // hc22000，hashcat 直接报 "hashfile is empty or corrupt" 一个都跑不了。
+    // type 02（握手）必须带 msgpair。
+    if (parts[8].empty()) {
+        if (rec.type != 1)
+            return std::nullopt;
+        rec.messagePair = 0;
+    } else if (!parseHexU32(parts[8], rec.messagePair)) {
         return std::nullopt;
+    }
 
     return rec;
 }
