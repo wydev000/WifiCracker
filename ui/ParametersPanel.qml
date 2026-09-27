@@ -25,16 +25,19 @@ Rectangle {
     function buildPreview() {
         const config = root.hashcatConfig
         // commandPreview() 读的是 C++ 成员变量，QML 无法追踪；这里显式读取
-        // 全部影响预览的属性来注册绑定依赖，任一变化即重算预览
-        const deps = [
-            config.mode, config.attackMode, config.workload, config.devices,
-            config.deviceIds, config.blockSize, config.force, config.status,
-            config.statusTimer, config.rules.join("\u0001"), config.mask,
-            config.session, config.restore, config.extraArgs, root.dictStamp
-        ]
+        // 全部影响预览的属性来注册绑定依赖，任一变化即重算预览。
+        // 用逗号表达式强制求值（不新建数组、不做 join 字符串拼接）——
+        // 依赖是靠"求值期间真的读过该属性"记录的，不靠数组本身。
+        // 顺带：数组/字符串的中间产物会让每次按键都多几次堆分配。
         const dicts = root.dictionaryModel.enabledPaths()
         const dict = dicts.length > 0 ? dicts[0] : "<字典>"
-        return deps && config.commandPreview(AppConfig.convertOutput, dict)
+        return (config.mode, config.attackMode, config.workload, config.devices,
+                config.deviceIds, config.blockSize, config.force, config.status,
+                config.statusTimer, config.rules, config.mask, config.session,
+                config.restore, config.extraArgs, root.dictStamp,
+                AppConfig.convertOutput, AppConfig.outFile, AppConfig.potfilePath,
+                config.commandPreview(AppConfig.convertOutput, dict,
+                                       AppConfig.outFile, AppConfig.potfilePath))
     }
 
     /// 设置工作目录并持久化（派生路径由 AppConfig.setWorkDir 自动跟随）
@@ -46,16 +49,37 @@ Rectangle {
         AppConfig.saveDefault()
     }
 
-    /// 配置值 → 下拉索引（供 currentIndex 绑定，随配置恢复自动回位）
+    /// 下拉框 ↔ 模型 双向同步说明（见各 ComboBox 内的 currentIndex 绑定）
+    /// 模型（HashcatConfigModel）是唯一真相源：currentIndex 由配置值绑定，下拉框变化
+    /// 时写回模型。QML 的规则是「任何对属性的命令式赋值都会销毁其声明式绑定」，
+    /// 而 ComboBox 打开弹层选中会命令式改写 currentIndex —— 绑定一旦丢失，
+    /// 「恢复默认」/启动 applyFromMap 改了模型，下拉框显示值却停在旧值，
+    /// 与实际传给 hashcat 的参数不一致（表现为下拉框"改了没用"）。
+    /// 对策：currentIndex 变化时立刻用 Qt.binding() 重建绑定，绑定永不丢失。
+    /// 写回模型前先过守卫 `currentIndex === root.xxxIndex()`：相等说明本次变化来自
+    /// 模型→视图方向（绑定重算 / applyFromMap / 恢复默认），此时写回就会把模型里
+    /// 下拉框表达不了的合法值静默改掉，并经 paramsChanged → saveDefault() 落盘。
+
+    /// 配置值 → 下拉索引（供 currentIndex 绑定使用）
     function modeIndex() {
         return root.hashcatConfig.mode === 22000 ? 1 : root.hashcatConfig.mode === 2500 ? 2 : 0
     }
+    /// 配置值 → 下拉索引（供 currentIndex 绑定使用）。
+    /// 模型支持但下拉框表达不了的合法值（attackMode 6/7、devices="1,3" 等）
+    /// 一律返回 -1（显示空白）而不是用 catch-all 映射到某个已有项：
+    /// 显示成"字典 (0)"会让用户以为参数被改过了，实际命令行却是 -a 6。
     function attackIndex() {
-        return root.hashcatConfig.attackMode === 3 ? 1 : 0
+        const a = root.hashcatConfig.attackMode
+        return a === 0 ? 0 : a === 3 ? 1 : -1
     }
     function deviceIndex() {
         const d = root.hashcatConfig.devices
-        return d === "1" ? 0 : d === "2" ? 1 : d === "1,2" ? 2 : 3
+        return d === "1" ? 0 : d === "2" ? 1 : d === "1,2" ? 2 : d === "1,2,3" ? 3 : -1
+    }
+    /// 工作负载 → 下拉索引（-1 = 配置值越界，显示空白且不回写）
+    function workloadIndex() {
+        const w = root.hashcatConfig.workload
+        return (w >= 1 && w <= 4) ? w - 1 : -1
     }
 
     radius: root.themeManager.radiusLarge
@@ -165,7 +189,17 @@ Rectangle {
                             Layout.fillWidth: true
                             model: ["自动识别", "22000 (WPA-PBKDF2)", "2500 (WPA-EAPOL)"]
                             currentIndex: root.modeIndex()
-                            onCurrentIndexChanged: root.hashcatConfig.mode = currentIndex === 0 ? 0 : (currentIndex === 1 ? 22000 : 2500)
+                            onCurrentIndexChanged: {
+                                // 守卫：索引已等于「模型值映射出的索引」→ 本次变化来自
+                                // 模型→视图方向（绑定重算 / applyFromMap），不能再写模型。
+                                // 否则模型里合法但下拉框表达不了的 mode 会被静默改写，
+                                // 并经 paramsChanged → saveDefault() 落盘覆盖用户配置。
+                                if (currentIndex === root.modeIndex())
+                                    return
+                                root.hashcatConfig.mode = currentIndex === 0 ? 0 : (currentIndex === 1 ? 22000 : 2500)
+                                // 重建被本次赋值销毁的绑定（见文件头双向同步说明）
+                                currentIndex = Qt.binding(() => root.modeIndex())
+                            }
                         }
                     }
 
@@ -180,7 +214,12 @@ Rectangle {
                             Layout.fillWidth: true
                             model: ["字典 (0)", "掩码 (3)"]
                             currentIndex: root.attackIndex()
-                            onCurrentIndexChanged: root.hashcatConfig.attackMode = currentIndex === 0 ? 0 : 3
+                            onCurrentIndexChanged: {
+                                if (currentIndex === root.attackIndex())
+                                    return
+                                root.hashcatConfig.attackMode = currentIndex === 0 ? 0 : 3
+                                currentIndex = Qt.binding(() => root.attackIndex())
+                            }
                         }
                     }
 
@@ -194,8 +233,19 @@ Rectangle {
                             objectName: "workloadCombo"
                             Layout.fillWidth: true
                             model: ["低 (1)", "默认 (2)", "高 (3)", "疯狂 (4)"]
-                            currentIndex: root.hashcatConfig.workload - 1
-                            onCurrentIndexChanged: root.hashcatConfig.workload = currentIndex + 1
+                            // 必须 clamp：配置里越界的 workload（如 5）会算出越界
+                            // currentIndex → ComboBox 置 -1 → 若在下面写回就得到
+                            // workload=0，绑定重算仍是 -1，于是稳定在 "-w 0"
+                            // （hashcat 非法值）且下拉框空白。越界只影响显示，不改配置。
+                            currentIndex: root.workloadIndex()
+                            onCurrentIndexChanged: {
+                                if (currentIndex === root.workloadIndex())
+                                    return
+                                if (currentIndex < 0)
+                                    return
+                                root.hashcatConfig.workload = currentIndex + 1
+                                currentIndex = Qt.binding(() => root.workloadIndex())
+                            }
                         }
                     }
 
@@ -210,7 +260,12 @@ Rectangle {
                             Layout.fillWidth: true
                             model: ["CPU (1)", "GPU (2)", "CPU+GPU (1,2)", "CPU+GPU+FPGA (1,2,3)"]
                             currentIndex: root.deviceIndex()
-                            onCurrentIndexChanged: root.hashcatConfig.devices = currentIndex === 0 ? "1" : (currentIndex === 1 ? "2" : (currentIndex === 2 ? "1,2" : "1,2,3"))
+                            onCurrentIndexChanged: {
+                                if (currentIndex === root.deviceIndex())
+                                    return
+                                root.hashcatConfig.devices = currentIndex === 0 ? "1" : (currentIndex === 1 ? "2" : (currentIndex === 2 ? "1,2" : "1,2,3"))
+                                currentIndex = Qt.binding(() => root.deviceIndex())
+                            }
                         }
                     }
 
@@ -278,8 +333,9 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             // 预览面板不随容器拉伸：ColumnLayout 默认每子项都纵向延伸（fillHeight
-            // 默认 true），此前被拉到最大高度上限（140）撑出一片空档；锁为非填充
-            // 后贴着内容高度排布（额外空间全给上方参数滚动区）
+            // 默认 true），不锁成非填充就会吃掉剩余高度，把上方参数滚动区挤没。
+            // 缺这一行时预览块会一路撑到面板高度上限，命令越长挤得越狠。
+            Layout.fillHeight: false
             spacing: 2
             Label {
                 text: qsTr("命令行预览")
@@ -289,7 +345,10 @@ Rectangle {
             }
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: cmdPreview.implicitHeight + 12
+                // 高度只跟内容走（不再被 fillHeight 拉伸），并给一个上限，
+                // 命令特别长时不至于把上方参数区顶没
+                implicitHeight: Math.min(cmdPreview.implicitHeight + 12, 140)
+                Layout.maximumHeight: 140
                 radius: root.themeManager.radiusLarge
                 color: root.themeManager.surface
                 clip: true
@@ -303,6 +362,12 @@ Rectangle {
                     font.family: root.themeManager.monoFont
                     font.pixelSize: 11
                     wrapMode: Text.Wrap
+                    // 超出上限时省略号收尾（clip 只是裁掉，不能让用户以为命令就这么长）。
+                    // 行数上限只由**常量**上限与字号决定，绝不能读 height/implicitHeight：
+                    // 那会让「行数 ← 高度 ← 内容高度 ← 行数」形成几何环（Qt 报
+                    // "possible QQuickItem::polish() loop"）。
+                    maximumLineCount: Math.floor((140 - 12) / (font.pixelSize * 1.4))
+                    elide: Text.ElideRight
                 }
             }
         }

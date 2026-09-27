@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 
+# 版本号唯一真源：main.cpp 用它设置 QCoreApplication::applicationVersion，
+# QML 侧经 Qt.application.version 读取（主窗口标题、关于对话框、更新日志对话框），
+# dev_tools/build-package.ps1 也从这里解析后传给 makensis（installer.nsi 的 VERSION）。
 project(WifiTools
-    VERSION 0.1.0
+    VERSION 0.3.0
     LANGUAGES CXX RC
 )
 
@@ -38,6 +41,7 @@ set(WIFITOOLS_LIB_SOURCES
     src/ui/LogListModel.cpp
     src/ui/HashcatConfigModel.cpp
     src/ui/RanApListModel.cpp
+    src/ui/AppInfo.cpp
 )
 
 # 核心库（供主程序与测试共用）
@@ -74,6 +78,7 @@ qt_add_qml_module(wifitools_lib
         src/ui/LogListModel.h
         src/ui/HashcatConfigModel.h
         src/ui/RanApListModel.h
+        src/ui/AppInfo.h
 )
 
 # 让生成的 QML 类型注册代码能通过 __has_include(<Xxx.h>) 找到头文件
@@ -85,8 +90,27 @@ target_include_directories(wifitools_lib PUBLIC
 
 target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
 
+# 更新日志：随程序打包，"帮助 → 更新日志"对话框直接渲染这份 md。
+#
+# 资源要注册进**每个**可执行文件，不能挂在 wifitools_lib 上：资源初始化靠的是目标内
+# 的全局构造函数，静态库里的资源不会自动被链接进最终 exe（实测主程序与 QML 测试
+# 进程都读不到 :/CHANGELOG.md）。所以主程序（此处）与测试程序（tests/CMakeLists.txt）
+# 各自注册一次，BASE 相同 → 两边都是 :/CHANGELOG.md，QML 侧无需区分。
+# 三个容易踩的细节：
+#   1. FILES 里的路径必须**相对当前目录**（绝对路径 Qt 直接报错，除非另设
+#      QT_RESOURCE_ALIAS），所以 tests/ 下那份写的是 ../doc/CHANGELOG.md。
+#   2. 别用 ALIAS：ALIAS 只替换**文件名**，源目录层级仍会保留（FILES doc/x.md
+#      + ALIAS x.md → 实际是 :/doc/x.md）。想让路径与源目录无关要用 BASE。
+#   3. 输出名要区分：Qt 按输出名生成 qrc_<name>.cpp，同名会撞同一条生成路径。
+set(WIFITOOLS_CHANGELOG_RES PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/doc")
+
 qt_add_executable(WifiTools main.cpp assets/app.rc)
+qt_add_resources(WifiTools "wifitools_changelog_app"
+    ${WIFITOOLS_CHANGELOG_RES}
+    FILES doc/CHANGELOG.md
+)
 target_link_libraries(WifiTools PRIVATE wifitools_lib wifitools_libplugin)
+target_compile_definitions(WifiTools PRIVATE WIFITOOLS_VERSION="${PROJECT_VERSION}")
 
 # 强制 GUI 子系统（无控制台黑窗口）
 set_target_properties(WifiTools PROPERTIES WIN32_EXECUTABLE TRUE)

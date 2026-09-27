@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
+#include "../tools/HashcatConfig.h"
+
 namespace wifitools {
 
 /// hashcat 参数面板绑定（QObject）
@@ -60,9 +62,16 @@ public:
 
     /// 恢复默认值
     Q_INVOKABLE void resetDefaults();
-    /// 生成 hashcat 命令行预览
+    /// 导出为 HashcatConfig（跑包时真正使用的配置结构）
+    HashcatConfig toConfig() const;
+    /// 生成 hashcat 命令行预览。
+    /// 与实际执行共用 HashcatRunner::buildArgs，因此预览 = 真正会跑的命令行。
+    /// @param outFile     密码输出文件（对应实际执行的 -o）
+    /// @param potfilePath potfile 位置（对应实际执行的 --potfile-path，可为空则不显示）
     Q_INVOKABLE QString commandPreview(const QString& hashFile,
-                                       const QString& dictFile) const;
+                                       const QString& dictFile,
+                                       const QString& outFile = QString(),
+                                       const QString& potfilePath = QString()) const;
     /// 导出全部参数为 map（与 PipelineConfig.hashcatParams / AppConfig.hashcatParams 同构）
     Q_INVOKABLE QVariantMap toMap() const;
     /// 从 map 恢复参数（仅覆盖 map 中出现、且值不同的字段）
@@ -92,7 +101,7 @@ private:
     int     m_workload    = 4;          // 4=疯狂
     QString m_devices     = QStringLiteral("1,2,3");
     QString m_deviceIds;
-    int     m_blockSize   = 1024;
+    int     m_blockSize   = 32;
     bool    m_force       = true;
     bool    m_status      = true;
     int     m_statusTimer = 10;

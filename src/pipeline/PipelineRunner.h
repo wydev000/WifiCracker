@@ -74,7 +74,10 @@ public:
     /// 设置配置
     void setConfig(const PipelineConfig& config);
 
-    /// 从 QML JavaScript 对象设置配置
+    /// 读取当前配置快照（线程安全；诊断与测试用）
+    PipelineConfig config() const;
+
+    /// 从 QML JavaScript 对象设置配置（逐键合并进现有配置，map 中未出现的键保持原值）
     Q_INVOKABLE void setConfigMap(const QVariantMap& map);
 
     /// 设置进度回调（内部转发到信号）
@@ -141,13 +144,27 @@ private:
     void runPipeline(bool crack);
     /// 管线收尾：复位运行标志；若有排队中的跑包请求则立即启动（转换→跑包串联）
     void finalize(int exitCode);
+    /// 发一条日志。主路径是 QStringView（免拷贝接收，省掉 QString→UTF-8→QString
+    /// 的往返：每条 hashcat 记录本来就已经是 QString，转 std::string 再解回来
+    /// 是纯浪费）。用 QStringView 而非 QString 重载是为了让 `emitLog("字面量")`
+    /// 仍能无歧义地匹配 std::string 版。
+    void emitLog(QStringView line);
     void emitLog(const std::string& line);
     void emitProgress(PipelineStage stage, const std::string& msg);
     /// 解析 hashcat 状态行，状态块收尾时发射 crackStatusChanged
     void parseCrackLine(const std::string& line, const std::filesystem::path& dict,
                         const PipelineConfig& cfg);
-    /// 把当前 m_status* 缓存组包发射 crackStatusChanged（跑包启动/暂停/恢复/状态块共用）
+    /// 同上，但入参已是 QString（分帧器产出的记录），省掉一次 UTF-8 编解码往返
+    void parseCrackLine(const QString& line, const std::filesystem::path& dict,
+                        const PipelineConfig& cfg);
+    /// 把当前 m_status* 缓存组包发射 crackStatusChanged（跑包启动/暂停/恢复/状态块共用）。
+    /// 自行取 m_statusMutex 快照，两个线程都能安全调用
     void emitStatusInfo();
+    /// 同上，但**调用者已持有 m_statusMutex**（供 worker 持锁更新后立即补发）
+    void emitStatusInfoLocked();
+    /// 在 m_statusMutex 保护下把 m_status* 拷进 QVariantMap（调用者持锁）
+    QVariantMap statusSnapshotLocked() const;
+
     /// 重置状态缓存为“开始跑某字典”的初始值并立即发射（切换字典时进度/状态即时刷新，
     /// 不必等 hashcat 加载完字典吐出首个状态块）
     void resetStatusForDict(const std::filesystem::path& dict,
@@ -182,7 +199,7 @@ private:
     /// 保护 m_config（B5）：主线程 setConfig/setConfigMap 与 worker 启动快照互斥。
     /// worker 只在 runPipeline 入口经锁快照一次局部 cfg，之后全部用局部 cfg，
     /// 不再把 m_config 写成跨线程共享的漂移数据
-    std::mutex m_configMutex;
+    mutable std::mutex m_configMutex;
     std::thread m_worker;   // 后台执行线程（一次一个管线）
 
     // 拖入阶段的转换结果缓存（仅内存，跑包时直接复用，不必重新转换）
@@ -192,7 +209,14 @@ private:
     /// 当前输入包列表与缓存是否一致（决定能否复用缓存）
     bool cacheMatchesInputs(const PipelineConfig& cfg) const;
 
-    // hashcat 状态解析缓存（仅后台线程访问）
+    // ── 状态栏共享状态 ──
+    // 整组状态由 m_statusMutex 统一保护：worker 在 parseCrackLine /
+    // resetStatusForDict 里写，主线程 setPaused 也会写并读（补发状态），
+    // 而 emitStatusInfo() 在两个线程里都会被调用。整组一把锁、一次快照，
+    // 避免 QString 的读侧与 worker 的 clear() 构成 UAF。
+    // m_statusBlockStart / m_statusCachePct 是纯 worker 内部的解析节流状态，
+    // 不参与对外发射，仍只在 worker 线程访问，无需进锁。
+    std::mutex m_statusMutex;
     bool    m_statusBlockStart{false};
     double  m_statusSpeedHs{0.0};
     QString m_statusProgressText;
@@ -200,8 +224,9 @@ private:
     int     m_statusCracked{0};
     int     m_statusTotal{0};
     QString m_statusDict;
-    /// m_statusStatus 会被主线程 setPaused 与 worker 的状态块并发写读，用此锁保护
-    std::mutex m_statusStatusMutex;
+    /// hashcat「构建字典缓存」阶段已上报的整数百分比（-1=本轮还没上报过），
+    /// 进度点很密，用它做整数百分比节流，避免刷屏 + 信号风暴
+    int m_statusCachePct{-1};
     QString m_statusStatus;
     QString m_statusEta;
 

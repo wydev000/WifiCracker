@@ -17,6 +17,14 @@ get_filename_component(_qt_plugins_dir "${_qt_bin_dir}/../plugins" ABSOLUTE)
 # 否则 PATH 会被拆成多个参数导致 DLL 找不到 (0xC0000135)。
 set(_test_path "${_compiler_bin_dir};${_qt_bin_dir};$ENV{PATH}")
 string(REPLACE ";" "\\;" _test_path_escaped "${_test_path}")
+# 防护：若上面的命令被误注释掉（例如源码文件编码损坏导致丢行），
+# CTest 不会报错，只会让所有测试在空 PATH 下静默崩溃，必须在这里响亮失败。
+if(NOT _test_path_escaped)
+    message(FATAL_ERROR "tests/CMakeLists.txt: test env PATH is empty - the PATH setup commands were lost")
+endif()
+if(NOT _qt_plugins_dir)
+    message(FATAL_ERROR "tests/CMakeLists.txt: QT_PLUGIN_PATH is empty - the plugin dir setup commands were lost")
+endif()
 set(_test_env
     "PATH=${_test_path_escaped}"
     "QT_PLUGIN_PATH=${_qt_plugins_dir}"
@@ -52,19 +60,32 @@ wifitools_add_test(test_ranap_excluder  test_ranap_excluder.cpp)
 wifitools_add_test(test_ranap_list_model test_ranap_list_model.cpp)
 wifitools_add_test(test_wifi_list_model  test_wifi_list_model.cpp)
 wifitools_add_test(test_dictionary_loader test_dictionary_loader.cpp)
+wifitools_add_test(test_dictionary_list_model test_dictionary_list_model.cpp)
 wifitools_add_test(test_app_config      test_app_config.cpp)
 wifitools_add_test(test_hashcat_run     test_hashcat_run.cpp)
 wifitools_add_test(test_encoding        test_encoding.cpp)
+wifitools_add_test(test_output_framer   test_output_framer.cpp)
 
 # ---------------------------------------------------------------------------
 # QML 测试（Qt Quick Test — C++ harness）
 # ---------------------------------------------------------------------------
+# 同主程序：更新日志资源必须注册进测试进程，否则 QML 用例读不到 :/CHANGELOG.md
+# （静态库里的资源不会自动链接进 exe，见根 CMakeLists.txt 的说明）。
+# 策略变量 WIFITOOLS_CHANGELOG_RES（PREFIX + BASE）与主程序那份一致，故进程内资源
+# 路径相同；只有 FILES 要按本目录写成 ../doc/CHANGELOG.md。输出名要区分（撞同名生成文件）。
 qt_add_executable(WifiToolsTest main.cpp)
+qt_add_resources(WifiToolsTest "wifitools_changelog_test"
+    ${WIFITOOLS_CHANGELOG_RES}
+    FILES ../doc/CHANGELOG.md
+)
 
 target_compile_definitions(WifiToolsTest PRIVATE
     QUICK_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     # 测试临时文件统一放在构建目录下，避免污染源码目录
     QUICK_TEST_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}/tmp"
+    # 与主程序同源：QML 侧读 Qt.application.version，主窗口标题/关于/更新日志对话框
+    # 都依赖它，测试里也必须是真实版本号而不是空串
+    WIFITOOLS_VERSION="${PROJECT_VERSION}"
 )
 
 target_link_libraries(WifiToolsTest PRIVATE

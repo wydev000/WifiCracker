@@ -201,6 +201,32 @@ Item {
             model.destroy()
         }
 
+        function test_directoryEntryIsAccepted() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; DictionaryListModel {}',
+                root)
+            // hashcat 原生支持把文件夹当词表（逐个跑目录下的文件），所以目录
+            // 必须是合法条目，不能按 QFileInfo::isFile() 拦掉
+            let dirUrl = Qt.resolvedUrl(".").toString().replace(/\/+$/, "")
+            model.addPaths([dirUrl])
+            compare(model.rowCount(), 1, "目录条目保留在列表中")
+            compare(model.enabledPaths().length, 1,
+                "目录必须出现在 enabledPaths（hashcat 支持文件夹词表）")
+            compare(model.enabledBadPaths().length, 0,
+                "存在的目录不算无效路径")
+            model.destroy()
+        }
+
+        function test_missingFileIsInvalid() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; DictionaryListModel {}',
+                root)
+            model.addPaths(["file:///X:/definitely-not-here-12345.txt"])
+            compare(model.enabledPaths().length, 0, "不存在的路径不得进入 enabledPaths")
+            compare(model.enabledBadPaths().length, 1, "不存在的路径应被报出")
+            model.destroy()
+        }
+
         function test_clearResetsToZero() {
             let model = Qt.createQmlObject(
                 'import WifiTools; DictionaryListModel {}',
@@ -407,6 +433,39 @@ Item {
             verify(!!config, "HashcatConfig exists")
             let preview = config.commandPreview("/path/to/hash.hc22000", "/path/to/dict.txt")
             verify(preview.length > 0, "Command preview is not empty")
+
+            // 回归：预览必须与实际执行同源（HashcatRunner::buildArgs）——
+            // -o / --potfile-path 齐全、mode=0 解析为真实 -m，不能出现占位符
+            let full = config.commandPreview("/path/to/hash.hc22000",
+                                             "/path/to/dict.txt",
+                                             "/out/password.txt",
+                                             "/out/hashcat.potfile")
+            verify(full.indexOf("-o /out/password.txt") >= 0,
+                   "Preview includes -o: " + full)
+            verify(full.indexOf("--potfile-path /out/hashcat.potfile") >= 0,
+                   "Preview includes --potfile-path: " + full)
+            verify(full.indexOf("-m 22000") >= 0,
+                   "Preview resolves auto mode to 22000: " + full)
+            verify(full.indexOf("<自动") < 0, "Preview has no placeholder: " + full)
+
+            // 回归：路径含中文时不得抛 filesystem_error。
+            // std::filesystem::path 的窄串构造函数按系统 ANSI 代码页(GBK)解释字节，
+            // 而 QString::toStdString() 给的是 UTF-8；"典 (" 这类
+            // "多字节末字节 + ASCII" 组合在 GBK 下非法 → libc++ 抛 code 42，
+            // 异常逃逸 QML 绑定即启动崩溃（MinGW/libstdc++ 不校验，故只有 clang 崩）。
+            const cnDict = "J:/跑包/字典/经验最新华字典 (最后更新+).txt"
+            const cn = config.commandPreview("C:/Users/WY/Documents/WifiTools/转换/HB.hc22000",
+                                             cnDict,
+                                             "C:/Users/WY/Documents/WifiTools/输出/password.txt",
+                                             "C:/Users/WY/Documents/WifiTools/输出/hashcat.potfile")
+            // 字典参数会归一化成原生反斜杠（命中 hashcat 字典索引的关键，
+            // 见 PathUtils::toNativeSeparators），所以这里按归一化后的形式断言；
+            // 本用例真正要守的是「非 ASCII 路径不被 GBK 代码页搞坏」。
+            const cnDictNative = cnDict.replace(/\//g, "\\")
+            verify(cn.indexOf(cnDictNative) >= 0,
+                   "Preview keeps non-ASCII dict path: " + cn)
+            verify(cn.indexOf("转换") >= 0 && cn.indexOf("输出") >= 0,
+                   "Preview keeps non-ASCII hash/potfile path: " + cn)
             config.destroy()
         }
 
@@ -1737,36 +1796,118 @@ function test_crackedRowFilteredByFilterSkipped() {
 
         function test_previewPanelNotStretchedIntoGap() {
             let ctx = makePanel()
-            verify(!!ctx.panel, "ParametersPanel loads")
-            let preview = root.findByName(ctx.panel, "cmdPreview")
-            verify(!!preview, "cmdPreview exists")
-            let previewRect = preview.parent
-            let previewCol = previewRect.parent
-            // 高窗口下预览列也不得被纵向拉伸出大片空档：应贴内容高度排布。
-            // 回归：ColumnLayout 默认 fillHeight=true，加上 maximumHeight:140 后
-            // 预览被拉到上限、内容下方空出一大截
-            tryVerify(function() {
-                return previewCol.height > 0
-                    && previewCol.height <= previewCol.implicitHeight + 2
-            }, 2000, "preview column hugs its content (not stretched)")
-            console.log("DEBUG gap: col.h=" + previewCol.height + " col.implH=" + previewCol.implicitHeight +
-                        " rect.h=" + previewRect.height + " rect.implH=" + previewRect.implicitHeight +
-                        " label.h=" + preview.height + " label.implH=" + preview.implicitHeight +
-                        " text=\"" + preview.text + "\"")
-            verify(previewCol.height <= 120,
-                   "preview stays compact (stretch would cap it near 140)")
-            ctx.panel.destroy()
-            ctx.theme.destroy()
-            ctx.config.destroy()
-            ctx.dictModel.destroy()
+            try {
+                verify(!!ctx.panel, "ParametersPanel loads")
+                let preview = root.findByName(ctx.panel, "cmdPreview")
+                verify(!!preview, "cmdPreview exists")
+                let previewRect = preview.parent
+                let previewCol = previewRect.parent
+                // 断言全部用**关系式**而非魔数：命令文本长度依赖字体度量、真实工作
+                // 目录路径长度、DPI 和面板宽度，跨机器必 flaky。此前用 120 这个魔数，
+                // 连合法内容（约 133px）都容不下。
+                // 回归：ColumnLayout 默认 fillHeight=true，预览列会吃掉剩余高度，
+                // 把上方参数滚动区挤没（实测 617px > 面板可用 588px）。
+                tryVerify(function() {
+                    return previewCol.height > 0
+                        && previewCol.height <= previewCol.implicitHeight + 2
+                }, 2000, "preview column hugs its content (not stretched)")
+                tryVerify(function() {
+                    return previewRect.height <= previewRect.implicitHeight + 2
+                        && preview.height <= preview.implicitHeight + 2
+                }, 2000, "preview rect/label hug their content")
+                // 粗界：预览区最多占面板一半，剩下的一半以上必须留给上方参数滚动区
+                tryVerify(function() {
+                    return previewCol.height < ctx.panel.height / 2
+                }, 2000, "preview takes less than half the panel")
+                console.log("DEBUG gap: col.h=" + previewCol.height + " col.implH=" + previewCol.implicitHeight +
+                            " rect.h=" + previewRect.height + " rect.implH=" + previewRect.implicitHeight +
+                            " label.h=" + preview.height + " label.implH=" + preview.implicitHeight +
+                            " panel.h=" + ctx.panel.height +
+                            " text=\"" + preview.text + "\"")
+            } finally {
+                ctx.panel.destroy()
+                ctx.theme.destroy()
+                ctx.config.destroy()
+                ctx.dictModel.destroy()
+            }
 
             // 矮窗口也不挤压预览：非填充列固定贴内容，剩余空间全给上方滚动区
             ctx = makePanel()
-            ctx.panel.height = 240
-            tryVerify(function() {
-                let p = root.findByName(ctx.panel, "cmdPreview")
-                return p && p.parent.parent.height >= 30
-            }, 2000, "preview survives in short window")
+            try {
+                ctx.panel.height = 240
+                tryVerify(function() {
+                    let p = root.findByName(ctx.panel, "cmdPreview")
+                    return p && p.parent.parent.height >= 30
+                }, 2000, "preview survives in short window")
+            } finally {
+                ctx.panel.destroy()
+                ctx.theme.destroy()
+                ctx.config.destroy()
+                ctx.dictModel.destroy()
+            }
+        }
+
+        /// 回归：预览命令过长时必须有省略号，不能被静默截断。
+        /// 预览 Label 靠 clip 裁切，缺 elide 时用户看不出命令被砍了多少。
+        function test_previewElidesLongCommand() {
+            let ctx = makePanel()
+            try {
+                verify(!!ctx.panel, "ParametersPanel loads")
+                // 塞一条超长 extraArgs，把命令行撑到多行上限之外
+                ctx.config.extraArgs = Array(60).fill("--some-long-option=abcdefghijklmnop").join(" ")
+                let preview = root.findByName(ctx.panel, "cmdPreview")
+                tryVerify(function() {
+                    let r = preview.parent
+                    // 上限 140 + 一点余量：内容被 elide 成省略号，不会无限撑高
+                    return preview.text.length > 200 && r.height <= 145
+                }, 2000, "long preview is capped and elided")
+            } finally {
+                ctx.panel.destroy()
+                ctx.theme.destroy()
+                ctx.config.destroy()
+                ctx.dictModel.destroy()
+            }
+        }
+
+        /// 回归：参数面板 4 个下拉框必须跟随 C++ 模型变化。
+        /// 原实现用声明式 `currentIndex: <绑定>` + `onCurrentIndexChanged` 写回模型，
+        /// 用户第一次手动选择后绑定被销毁 → 「恢复默认」/applyFromMap 改了模型，
+        /// 下拉框显示值却停在旧值，与实际传给 hashcat 的参数不一致。
+        function test_combosFollowModelAfterResetDefaults() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "ParametersPanel loads")
+            let workload = root.findByName(ctx.panel, "workloadCombo")
+            let devices = root.findByName(ctx.panel, "deviceCombo")
+            let mode = root.findByName(ctx.panel, "modeCombo")
+            verify(!!workload && !!devices && !!mode, "Combos exist")
+
+            // 用户手动选择（会破坏声明式绑定的那一步）
+            workload.currentIndex = 0
+            devices.currentIndex = 1
+            mode.currentIndex = 1
+            compare(ctx.config.workload, 1, "workload=1")
+            compare(ctx.config.devices, "2", "devices=2")
+            compare(ctx.config.mode, 22000, "mode=22000")
+
+            // 恢复默认 → 模型回 4/1,2,3/0，下拉框必须同步回位
+            ctx.config.resetDefaults()
+            tryCompare(workload, "currentIndex", 3, 2000, "恢复默认后工作负载下拉框回位")
+            tryCompare(devices, "currentIndex", 3, 2000, "恢复默认后设备下拉框回位")
+            tryCompare(mode, "currentIndex", 0, 2000, "恢复默认后模式下拉框回位")
+
+            // 启动恢复路径（applyFromMap）同样必须驱动下拉框
+            ctx.config.applyFromMap({
+                "workload": 2,
+                "devices": "1,2",
+                "mode": 2500,
+                "attackMode": 3
+            })
+            tryCompare(workload, "currentIndex", 1, 2000, "applyFromMap 后工作负载下拉框回位")
+            tryCompare(devices, "currentIndex", 2, 2000, "applyFromMap 后设备下拉框回位")
+            tryCompare(mode, "currentIndex", 2, 2000, "applyFromMap 后模式下拉框回位")
+            let attack = root.findByName(ctx.panel, "attackCombo")
+            tryCompare(attack, "currentIndex", 1, 2000, "applyFromMap 后攻击模式下拉框回位")
+
             ctx.panel.destroy()
             ctx.theme.destroy()
             ctx.config.destroy()

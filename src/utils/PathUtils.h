@@ -38,6 +38,21 @@ inline QString toQString(const std::filesystem::path& path)
 #endif
 }
 
+/// 交给外部进程（hashcat）的路径参数：统一成 Windows 原生反斜杠形式。
+///
+/// hashcat 7.x 的字典索引缓存 hashcat.dictstat2 以「字面路径串」为键，
+/// `J:/dict/a` 与 `J:\dict\a` 是两条互不匹配的记录。传正斜杠形式时
+/// hashcat 永远命中不了已有索引，每次都要把整个字典从头分词一遍建索引
+/// 才启动 GPU（实测 21 GiB 字典 = 3~9 分钟白等，传反斜杠则是 12 秒开跑）。
+/// Qt 的 QUrl 天然产出正斜杠，配置里存下来的也都是正斜杠，所以凡是要拼进
+/// hashcat 命令行的路径都必须过这里。
+inline QString toNativeSeparators(const QString& path)
+{
+    QString native = path;
+    native.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    return native;
+}
+
 /// URL 字符串 → 本地文件路径（去掉 file:/// 前缀 + 解码百分号编码）
 /// 如果传入的已经是本地路径则原样返回
 inline QString urlToLocalPath(const QString& urlOrPath)

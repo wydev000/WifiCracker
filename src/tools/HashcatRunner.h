@@ -1,33 +1,27 @@
 #pragma once
+#include "HashcatConfig.h"
+
+#include <QString>
+#include <QStringList>
+#include <QVariantMap>
+
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <string>
-#include <vector>
 
 namespace wifitools {
 
-/// hashcat 运行参数（对应 UI 参数面板，全部字段）
-struct HashcatConfig {
-    int     mode        = 0;          // -m 0 = 自动识别（见 detectMode）
-    int     attackMode  = 0;          // -a 0=字典 / 3=掩码 / 6=混合字典+掩码 / 7=混合掩码+字典
-    int     workload    = 4;          // -w 4
-    std::string devices = "1,2,3";    // -D 1,2,3 (设备类型)
-    std::string deviceIds = "";       // -d 具体设备编号（空=不传）
-    int     blockSize   = 1024;       // -c 1024
-    bool    force       = true;       // --force
-    bool    status      = true;       // --status
-    int     statusTimer = 3;         // --status-timer 3（秒）
-    std::vector<std::string> rules;   // -r 规则文件（可多个）
-    std::string mask;                 // -a 3 时的掩码，如 ?d?d?d?d?d?d?d?d
-    std::string session;              // --session 会话名（空=不传）
-    bool    restore     = false;      // --restore 恢复会话
-    std::filesystem::path potfilePath; // --potfile-path 输出文件（空=hashcat 默认位置）
-    std::string extraArgs;            // 额外参数（原样追加到命令行）
-};
+/// runCrack() 的「进程压根没起来」返回值。
+/// 必须与「起来了但退出码就是 -1」区分开：否则启动失败会被误报成"hashcat 崩了"。
+inline constexpr int kHashcatNotStarted = std::numeric_limits<int>::min();
 
-/// hashcat 输出回调（实时日志）
-using HashcatLogCallback = std::function<void(const std::string& line)>;
+/// hashcat 输出回调（实时日志）。
+/// **参数是一段"块"，不是一行** —— 一次回调可能带半条记录、几十条记录，或者一条都
+/// 没有（管道块边界与 '\n' 毫无关系）。分行请交给调用方（OutputFramer 按 '\n'/'\r'
+/// 切），本回调保证的只有：文本已按 EncodingUtils::StreamDecoder 解码、分隔符原样透传。
+using HashcatLogCallback = std::function<void(const std::string& chunk)>;
 
 /// hashcat 执行封装（对应源脚本 00-hashcat_run_7.1.2.ps1 调用部分）
 class HashcatRunner {
@@ -42,12 +36,16 @@ public:
     ///   其他     → 0     (无法识别，需用户手动指定)
     static int detectMode(const std::filesystem::path& hashFile);
 
-    /// 运行 hashcat 字典攻击
+    /// 运行 hashcat 字典攻击（阻塞直到进程退出/被取消）
     /// @param config.mode 为 0 时自动调用 detectMode 识别
-    /// @param cancelFlag  非空时，每行输出检查一次；置 true 则终止进程
+    /// @param log         可空；非空时按"块"回调（不是按行！见 HashcatLogCallback）。
+    ///                    进程退出前会先把管道里剩下的字节全部读干净并回调（含 flush）
+    /// @param cancelFlag  非空时，每轮输出泵检查一次；置 true 则终止进程
     /// @param pauseFlag   非空时，值变化触发进程挂起/恢复（Windows SuspendThread/ResumeThread）
     /// @param finishFlag  非空时，置 true 请求正常结束（模拟 Ctrl+C，hashcat 保存 restore 后退出）
-    /// @return exit code
+    /// @param startError  可空；非空时若进程压根没起来，这里写入原因（errorString）
+    /// @return 进程退出码；**没起来时返回 kHashcatNotStarted**（不是 -1，
+    ///         否则"启动失败"与"退出码 -1"分不开）
     static int runCrack(const HashcatConfig& config,
                         const std::filesystem::path& hashFile,
                         const std::filesystem::path& dictFile,
@@ -55,7 +53,36 @@ public:
                         HashcatLogCallback log = nullptr,
                         std::atomic<bool>* cancelFlag = nullptr,
                         std::atomic<bool>* pauseFlag = nullptr,
-                        std::atomic<bool>* finishFlag = nullptr);
+                        std::atomic<bool>* finishFlag = nullptr,
+                        std::string* startError = nullptr);
+
+    /// 组装 hashcat 命令行参数（不含可执行文件路径）。
+    /// **实际执行与参数面板「命令行预览」共用的唯一实现** —— 两边各写一份必然漂移
+    /// （历史上预览就漏了 -o/--potfile-path、-m 0 显示为占位符，看起来"参数没生效"）。
+    /// @param config.mode 为 0 时自动调用 detectMode(hashFile) 解析成真实 mode
+    static QStringList buildArgs(const HashcatConfig& config,
+                                 const std::filesystem::path& hashFile,
+                                 const std::filesystem::path& dictFile,
+                                 const std::filesystem::path& outFile);
+
+    /// 把参数列表拼成可读命令行（也用于实际执行的命令行展示）。
+    /// 引号规则 = **Windows CreateProcess/CommandLineToArgvW 的反解析规则**（不是
+    /// "看着像就加引号"）：含空格/Tab/引号或为空的参数整体加引号；参数内成对出现的
+    /// `"` 写成 `\"`，参数末尾的 `\` 翻倍（否则会把收尾引号吃掉）。
+    /// 无需转义的参数不加引号，输出与参数一一对应。
+    static QString joinCommand(const QStringList& args);
+
+    /// QVariantMap（参数面板 toMap 快照）→ HashcatConfig。
+    /// map 中缺失的字段保持 HashcatConfig 默认值。
+    /// @param potfilePath 单独指定 potfile 输出位置（不在参数面板里，强制传给 hashcat）
+    static HashcatConfig configFromMap(const QVariantMap& map,
+                                       const std::filesystem::path& potfilePath = {});
+
+    /// 按引号/空白规则拆分「附加参数」文本为一个参数列表：
+    /// 空白分隔，双引号可包裹含空格的参数（如 --potfile-path "C:\my dir\x.potfile"）。
+    /// **不支持反斜杠转义**（没有 \" 也没有 \\ ：反斜杠只当普通字符，按 Windows 路径
+    /// 原样保留）—— 与 joinCommand() 的引号规则不是一对，别把它们当互逆运算用。
+    static QStringList splitExtraArgs(const QString& text);
 
     /// 获取已破解的条目 (hashcat --show)
     /// @param mode 0=自动识别

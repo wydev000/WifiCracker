@@ -6,6 +6,10 @@
 #include <QFile>
 #include <QDir>
 
+#ifndef WIFITOOLS_VERSION
+#define WIFITOOLS_VERSION "0.0.0-dev"
+#endif
+
 class Setup : public QObject
 {
     Q_OBJECT
@@ -18,6 +22,10 @@ public slots:
         QCoreApplication::setOrganizationName(QStringLiteral("WifiTools"));
         QCoreApplication::setOrganizationDomain(QStringLiteral("wifitools.local"));
         QCoreApplication::setApplicationName(QStringLiteral("qmltests"));
+        // 与主程序一致：QML 侧读 Qt.application.version（窗口标题/关于/更新日志对话框），
+        // 不设置的话这些位置的版本号会是空串
+        QCoreApplication::setApplicationVersion(
+            QString::fromLatin1(WIFITOOLS_VERSION));
 
         // QML 类型（HandshakeListModel/WifiListModel/DictionaryListModel/
         // LogListModel/HashcatConfig/PipelineRunner/AppConfig）由

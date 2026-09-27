@@ -1,26 +1,17 @@
 #include "HashcatConfigModel.h"
 
-#include <QFileInfo>
-#include <QRegularExpression>
+#include "../tools/HashcatConfigKeys.h"
+#include "../tools/HashcatRunner.h"
+#include "../utils/PathUtils.h"
+
 #include <QVariantMap>
 
 namespace wifitools {
 
 namespace {
-constexpr const char* kMode       = "mode";
-constexpr const char* kAttackMode = "attackMode";
-constexpr const char* kWorkload   = "workload";
-constexpr const char* kDevices    = "devices";
-constexpr const char* kDeviceIds  = "deviceIds";
-constexpr const char* kBlockSize  = "blockSize";
-constexpr const char* kForce      = "force";
-constexpr const char* kStatus     = "status";
-constexpr const char* kStatusTimer= "statusTimer";
-constexpr const char* kRules      = "rules";
-constexpr const char* kMask       = "mask";
-constexpr const char* kSession    = "session";
-constexpr const char* kRestore    = "restore";
-constexpr const char* kExtraArgs  = "extraArgs";
+// 键名统一在 tools/HashcatConfigKeys.h（跑包侧的 configFromMap 用同一批常量），
+// 这里不再各写一份——缺键即默认的语义下，写错键名只会静默变默认值。
+namespace keys = wifitools::keys;
 }
 
 HashcatConfigModel::HashcatConfigModel(QObject* parent)
@@ -157,120 +148,123 @@ void HashcatConfigModel::setExtraArgs(const QString& v)
 QVariantMap HashcatConfigModel::toMap() const
 {
     QVariantMap m;
-    m[QLatin1String(kMode)]       = m_mode;
-    m[QLatin1String(kAttackMode)] = m_attackMode;
-    m[QLatin1String(kWorkload)]   = m_workload;
-    m[QLatin1String(kDevices)]    = m_devices;
-    m[QLatin1String(kDeviceIds)]  = m_deviceIds;
-    m[QLatin1String(kBlockSize)]  = m_blockSize;
-    m[QLatin1String(kForce)]      = m_force;
-    m[QLatin1String(kStatus)]     = m_status;
-    m[QLatin1String(kStatusTimer)] = m_statusTimer;
-    m[QLatin1String(kRules)]      = m_rules;
-    m[QLatin1String(kMask)]       = m_mask;
-    m[QLatin1String(kSession)]    = m_session;
-    m[QLatin1String(kRestore)]    = m_restore;
-    m[QLatin1String(kExtraArgs)]  = m_extraArgs;
+    m[keys::kMode]       = m_mode;
+    m[keys::kAttackMode] = m_attackMode;
+    m[keys::kWorkload]   = m_workload;
+    m[keys::kDevices]    = m_devices;
+    m[keys::kDeviceIds]  = m_deviceIds;
+    m[keys::kBlockSize]  = m_blockSize;
+    m[keys::kForce]      = m_force;
+    m[keys::kStatus]     = m_status;
+    m[keys::kStatusTimer] = m_statusTimer;
+    m[keys::kRules]      = m_rules;
+    m[keys::kMask]       = m_mask;
+    m[keys::kSession]    = m_session;
+    m[keys::kRestore]    = m_restore;
+    m[keys::kExtraArgs]  = m_extraArgs;
     return m;
 }
 
 void HashcatConfigModel::applyFromMap(const QVariantMap& map)
 {
-    if (map.contains(QLatin1String(kMode)))
-        setMode(map.value(QLatin1String(kMode)).toInt());
-    if (map.contains(QLatin1String(kAttackMode)))
-        setAttackMode(map.value(QLatin1String(kAttackMode)).toInt());
-    if (map.contains(QLatin1String(kWorkload)))
-        setWorkload(map.value(QLatin1String(kWorkload)).toInt());
-    if (map.contains(QLatin1String(kDevices)))
-        setDevices(map.value(QLatin1String(kDevices)).toString());
-    if (map.contains(QLatin1String(kDeviceIds)))
-        setDeviceIds(map.value(QLatin1String(kDeviceIds)).toString());
-    if (map.contains(QLatin1String(kBlockSize)))
-        setBlockSize(map.value(QLatin1String(kBlockSize)).toInt());
-    if (map.contains(QLatin1String(kForce)))
-        setForce(map.value(QLatin1String(kForce)).toBool());
-    if (map.contains(QLatin1String(kStatus)))
-        setStatus(map.value(QLatin1String(kStatus)).toBool());
-    if (map.contains(QLatin1String(kStatusTimer)))
-        setStatusTimer(map.value(QLatin1String(kStatusTimer)).toInt());
-    if (map.contains(QLatin1String(kRules)))
-        setRules(map.value(QLatin1String(kRules)).toStringList());
-    if (map.contains(QLatin1String(kMask)))
-        setMask(map.value(QLatin1String(kMask)).toString());
-    if (map.contains(QLatin1String(kSession)))
-        setSession(map.value(QLatin1String(kSession)).toString());
-    if (map.contains(QLatin1String(kRestore)))
-        setRestore(map.value(QLatin1String(kRestore)).toBool());
-    if (map.contains(QLatin1String(kExtraArgs)))
-        setExtraArgs(map.value(QLatin1String(kExtraArgs)).toString());
+    if (map.contains(keys::kMode))
+        setMode(map.value(keys::kMode).toInt());
+    if (map.contains(keys::kAttackMode))
+        setAttackMode(map.value(keys::kAttackMode).toInt());
+    if (map.contains(keys::kWorkload))
+        setWorkload(map.value(keys::kWorkload).toInt());
+    if (map.contains(keys::kDevices))
+        setDevices(map.value(keys::kDevices).toString());
+    if (map.contains(keys::kDeviceIds))
+        setDeviceIds(map.value(keys::kDeviceIds).toString());
+    if (map.contains(keys::kBlockSize))
+        setBlockSize(map.value(keys::kBlockSize).toInt());
+    if (map.contains(keys::kForce))
+        setForce(map.value(keys::kForce).toBool());
+    if (map.contains(keys::kStatus))
+        setStatus(map.value(keys::kStatus).toBool());
+    if (map.contains(keys::kStatusTimer))
+        setStatusTimer(map.value(keys::kStatusTimer).toInt());
+    if (map.contains(keys::kRules))
+        setRules(map.value(keys::kRules).toStringList());
+    if (map.contains(keys::kMask))
+        setMask(map.value(keys::kMask).toString());
+    if (map.contains(keys::kSession))
+        setSession(map.value(keys::kSession).toString());
+    if (map.contains(keys::kRestore))
+        setRestore(map.value(keys::kRestore).toBool());
+    if (map.contains(keys::kExtraArgs))
+        setExtraArgs(map.value(keys::kExtraArgs).toString());
 }
 
 void HashcatConfigModel::resetDefaults()
 {
-    setMode(0);
-    setAttackMode(0);
-    setWorkload(4);
-    setDevices(QStringLiteral("1,2,3"));
-    setDeviceIds(QString());
-    setBlockSize(1024);
-    setForce(true);
-    setStatus(true);
-    setStatusTimer(10);
+    // 默认值只在 HashcatConfig（跑包时真正使用的结构体）里存一处，
+    // 避免"结构体默认值改了、恢复默认按钮还写着旧值"这种漂移
+    // （曾因此把 blockSize 1024 写回模型，经 buildArgs 变成真实的 -c 1024，
+    //   让 hashcat 开跑前先建 1GB 缓存）。
+    const HashcatConfig d;
+    setMode(d.mode);
+    setAttackMode(d.attackMode);
+    setWorkload(d.workload);
+    setDevices(QString::fromStdString(d.devices));
+    setDeviceIds(QString::fromStdString(d.deviceIds));
+    setBlockSize(d.blockSize);
+    setForce(d.force);
+    setStatus(d.status);
+    setStatusTimer(d.statusTimer);
     setRules(QStringList());
-    setMask(QString());
-    setSession(QString());
-    setRestore(false);
-    setExtraArgs(QString());
+    setMask(QString::fromStdString(d.mask));
+    setSession(QString::fromStdString(d.session));
+    setRestore(d.restore);
+    setExtraArgs(QString::fromStdString(d.extraArgs));
+}
+
+HashcatConfig HashcatConfigModel::toConfig() const
+{
+    HashcatConfig cfg;
+    cfg.mode = m_mode;
+    cfg.attackMode = m_attackMode;
+    cfg.workload = m_workload;
+    cfg.devices = m_devices.toStdString();
+    cfg.deviceIds = m_deviceIds.toStdString();
+    cfg.blockSize = m_blockSize;
+    cfg.force = m_force;
+    cfg.status = m_status;
+    cfg.statusTimer = m_statusTimer;
+    cfg.rules.reserve(m_rules.size());
+    for (const QString& r : m_rules)
+        cfg.rules.push_back(r.toStdString());
+    cfg.mask = m_mask.toStdString();
+    cfg.session = m_session.toStdString();
+    cfg.restore = m_restore;
+    cfg.extraArgs = m_extraArgs.toStdString();
+    return cfg;
 }
 
 QString HashcatConfigModel::commandPreview(const QString& hashFile,
-                                           const QString& dictFile) const
+                                           const QString& dictFile,
+                                           const QString& outFile,
+                                           const QString& potfilePath) const
 {
-    QStringList args;
-    args << QStringLiteral("hashcat");
-
-    // 自动模式显示为 -m <自动:22000>
-    if (m_mode == 0) {
-        const QString ext = QFileInfo(hashFile).suffix().toLower();
-        const QString autoMode = (ext == QStringLiteral("hc22000"))
-                                     ? QStringLiteral("22000")
-                                     : (ext == QStringLiteral("hccapx"))
-                                           ? QStringLiteral("2500")
-                                           : QStringLiteral("?");
-        args << QStringLiteral("-m") << QStringLiteral("<自动:%1>").arg(autoMode);
-    } else {
-        args << QStringLiteral("-m") << QString::number(m_mode);
-    }
-
-    args << QStringLiteral("-a") << QString::number(m_attackMode);
-    args << QStringLiteral("-w") << QString::number(m_workload);
-    args << QStringLiteral("-D") << m_devices;
-    if (!m_deviceIds.isEmpty())
-        args << QStringLiteral("-d") << m_deviceIds;
-    args << QStringLiteral("-c") << QString::number(m_blockSize);
-    if (m_force)
-        args << QStringLiteral("--force");
-    if (m_status)
-        args << QStringLiteral("--status");
-    args << QStringLiteral("--status-timer") << QString::number(m_statusTimer);
-    for (const auto& rule : m_rules)
-        args << QStringLiteral("-r") << rule;
-    if (!m_session.isEmpty())
-        args << QStringLiteral("--session") << m_session;
-    if (m_restore)
-        args << QStringLiteral("--restore");
-    if (!m_extraArgs.isEmpty())
-        args << m_extraArgs.split(QRegularExpression(QStringLiteral("\\s+")),
-                                  Qt::SkipEmptyParts);
-
-    args << hashFile;
-    if (m_attackMode == 3)
-        args << m_mask;
-    else
-        args << dictFile;
-
-    return args.join(QLatin1Char(' '));
+    // 与实际执行走同一条构建路径（HashcatRunner::buildArgs），
+    // 预览因此就是真正会跑的命令行：-o / --potfile-path 齐全，
+    // mode=0 也已解析成真实 -m 值，不会再出现"预览和实际不一致"。
+    //
+    // 路径必须经 PathUtils::toPath（Windows 走 wstring）转换：
+    // std::filesystem::path 的窄串构造函数按**系统 ANSI 代码页**解释字节
+    // （本机 GBK/936），而 QString::toStdString() 给的是 UTF-8。
+    // 含中文的路径一旦出现"多字节末字节 + ASCII"（如 字典名里的 "典 ("），
+    // UTF-8 序列在 GBK 下非法，libc++ 直接抛 filesystem_error(code 42)
+    // 且异常逃逸出 QML 绑定 → 启动即崩（libstdc++ 不校验，MinGW 看不出来）。
+    HashcatConfig cfg = toConfig();
+    cfg.potfilePath = PathUtils::toPath(potfilePath);
+    QStringList full = {QStringLiteral("hashcat")};
+    full += HashcatRunner::buildArgs(cfg, PathUtils::toPath(hashFile),
+                                     PathUtils::toPath(dictFile),
+                                     PathUtils::toPath(outFile));
+    return HashcatRunner::joinCommand(full);
 }
+
 
 } // namespace wifitools

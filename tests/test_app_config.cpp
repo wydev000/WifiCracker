@@ -1,6 +1,9 @@
 #include <QTest>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include "../src/config/AppConfig.h"
 #include "../src/utils/PathUtils.h"
@@ -165,6 +168,89 @@ private slots:
         QCOMPARE(loadedParams.value("mask").toString(), QString("?d?d?d?d"));
         QCOMPARE(loadedParams.value("extraArgs").toString(),
                  QString("--opencl-device-types 1"));
+    }
+
+    /// v1 配置（无 schemaVersion，hashcatParams 带旧默认值）升级到 v2。
+    /// 旧默认 blockSize=1024 会让 hashcat 开跑前先建 1GB 缓存（2GB 字典跑
+    /// 100s 仍未开跑），statusTimer=3 则让状态刷新过密，两者都必须换成新默认。
+    void testMigratesV1HashcatDefaults() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString jsonFile = dir.filePath("app_config.json");
+
+        // 手写一份 v1 配置：没有 schemaVersion 字段 = v1
+        QVariantMap v1;
+        v1["mode"] = QVariant(22000);
+        v1["blockSize"] = QVariant(1024);   // 旧默认
+        v1["statusTimer"] = QVariant(3);    // 旧默认
+        v1["workload"] = QVariant(2);       // 用户自己改的，必须原样保留
+        {
+            QFile f(jsonFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QJsonObject o;
+            o["workDir"] = dir.path();
+            o["hashcatParams"] = QJsonObject::fromVariantMap(v1);
+            f.write(QJsonDocument(o).toJson());
+        }
+
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        const auto p = loaded.hashcatParams();
+        QCOMPARE(p.value("blockSize").toInt(), 32);
+        QCOMPARE(p.value("statusTimer").toInt(), 10);
+        QCOMPARE(p.value("workload").toInt(), 2);   // 非旧默认值 → 不动
+        QCOMPARE(p.value("mode").toInt(), 22000);
+
+        // 存盘后应写成 v2
+        QVERIFY(loaded.save(jsonFile));
+        QFile f(jsonFile);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        QCOMPARE(o.value("schemaVersion").toInt(), 2);
+    }
+
+    /// 迁移只在 v1→v2 发生一次：v2 里的 32/10 是新默认，不该被再次当成旧默认改掉。
+    /// 特别地 blockSize=32 绝不能被升回 1024。
+    void testDoesNotRemigrateV2() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString jsonFile = dir.filePath("app_config.json");
+
+        AppConfig config;
+        QVariantMap p;
+        p["blockSize"] = 32;
+        p["statusTimer"] = 10;
+        config.setHashcatParams(p);
+        QVERIFY(config.save(jsonFile));
+
+        AppConfig reloaded;
+        QVERIFY(reloaded.load(jsonFile));
+        QCOMPARE(reloaded.hashcatParams().value("blockSize").toInt(), 32);
+        QCOMPARE(reloaded.hashcatParams().value("statusTimer").toInt(), 10);
+    }
+
+    /// 用户主动把 blockSize 设成 1024（非旧默认语义）时，v1 迁移不得动它。
+    void testMigrationKeepsNonLegacyValues() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString jsonFile = dir.filePath("app_config.json");
+
+        QVariantMap v1;
+        v1["blockSize"] = QVariant(256);    // 用户自己选的，不是旧默认
+        v1["statusTimer"] = QVariant(30);   // 同上
+        {
+            QFile f(jsonFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QJsonObject o;
+            o["workDir"] = dir.path();
+            o["hashcatParams"] = QJsonObject::fromVariantMap(v1);
+            f.write(QJsonDocument(o).toJson());
+        }
+
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        QCOMPARE(loaded.hashcatParams().value("blockSize").toInt(), 256);
+        QCOMPARE(loaded.hashcatParams().value("statusTimer").toInt(), 30);
     }
 
     void testLastDialogDirsPersist() {

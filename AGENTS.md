@@ -1,7 +1,7 @@
 # WifiTools — 项目主文档
 
 > WiFi 握手包批量破解工具（hashcat 前端），基于 Qt 6.11 + C++23 + QML。
-> 从 `hashcat-7.1.2` 目录下的 PowerShell 脚本链移植而来。
+> 从 `J:\跑包\hashcat-7.1.2` 目录下的 PowerShell 脚本链移植而来。
 
 ---
 
@@ -11,6 +11,7 @@
 |------|------|------|
 | **模块设计文档** | [doc/DESIGN.md](doc/DESIGN.md) | C++23 模块架构、15+ 个模块的接口设计、依赖关系、数据流、异步执行模型、开发顺序 |
 | **UI 设计文档** | [doc/UI-DESIGN.md](doc/UI-DESIGN.md) | QML 界面布局、握手包/字典管理、参数面板、日志面板、状态机 |
+| **更新日志** | [doc/CHANGELOG.md](doc/CHANGELOG.md) | 正式发行说明（用户可见文案）。**同时被打包进程序**（资源 `:/CHANGELOG.md`），由「帮助 → 更新日志」对话框渲染；改这份文档等于改应用内的更新日志 |
 
 ---
 
@@ -26,7 +27,8 @@ WifiTools/
 ├── assets/                 # 应用图标 (app.ico, app.rc)
 ├── doc/
 │   ├── DESIGN.md           # C++23 模块设计文档
-│   └── UI-DESIGN.md        # UI 设计文档
+│   ├── UI-DESIGN.md        # UI 设计文档
+│   └── CHANGELOG.md        # 正式发行说明（= 应用内「帮助 → 更新日志」内容）
 ├── config/                 # 运行时配置 (app_config.json；默认工作目录写入 我的文档/WifiTools)
 ├── tools/                  # 外部工具 (hashcat.exe, hcxpcapngtool.exe)
 ├── dist/                   # 打包发布 (installer.nsi, staging/, *.setup.exe)
@@ -43,10 +45,10 @@ WifiTools/
 │   ├── export/             # 已破解导出
 │   ├── loader/             # 字典列表加载
 │   ├── config/             # 应用配置 (AppConfig, app_config.json)
-│   ├── tools/              # 外部工具封装 (hcxpcapngtool, hashcat)
+│   ├── tools/              # 外部工具封装 (hcxpcapngtool, hashcat) + HashcatConfig/HashcatConfigKeys
 │   ├── pipeline/           # 流程编排 (PipelineRunner, 后台线程)
-│   └── ui/                 # QML 数据模型 (5 个 QAbstractListModel/QObject)
-└── tests/                  # 所有测试用例统一放在此文件夹 (15 个测试文件)
+│   └── ui/                 # QML 数据模型 (5 个 QAbstractListModel + HashcatConfigModel + AppInfo)
+└── tests/                  # 所有测试用例统一放在此文件夹 (17 个测试文件 + 1 个 QML)
 ```
 
 ---
@@ -68,6 +70,18 @@ WifiTools/
 > ⚠️ 踩坑：本机 ninja 默认并行编译（多文件改动触发重编时）可能让**所有** g++ 子进程
 > 瞬间失败且零诊断输出（像是 cc1plus spawn 被拒）。遇此情况加 `-j1` 串行重编即可：
 > `& "C:\Qt\Tools\Ninja\ninja.exe" -j1 -C "X:\Code\WifiTools\build\debug" WifiToolsTest`
+>
+> 🚨 2026-09-26：`-j1` 也救不回来了 —— `C:\Qt\Tools\mingw1310_64\bin\g++.exe`
+> 连 `int main(){return 0;}` 都编译失败（退出码 1、零输出），整个 MinGW 工具链当前不可用。
+> **直接用 Clang 工具链**（也是唯一打包用的工具链，且并行 `-j4` 正常）：
+> ```powershell
+> & "C:\Program Files\CMake\bin\cmake.exe" --preset qt-clang-release -S "X:\Code\WifiTools"
+> & "C:\Qt\Tools\Ninja\ninja.exe" -j4 -C "X:\Code\WifiTools\build\clang-release"
+> & "C:\Program Files\CMake\bin\ctest.exe" --test-dir "X:\Code\WifiTools\build\clang-release"
+> ```
+> ⚠️ 别用 PowerShell 的 `Get-Content -Raw` + `WriteAllText` 改含中文的源码：
+> PS 5.1 按 GBK 读无 BOM 文件再按 UTF-8 写回 → 中文注释全变乱码（有损，不可逆）。
+> 要程序化改文件必须 `[System.IO.File]::ReadAllBytes` + `UTF8.GetString` 显式按 UTF-8 读写。
 ```
 
 ### 运行
@@ -87,11 +101,11 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 **可靠配方**：让 QtTest 自己写报告文件（`-o <文件>,txt`），stdout 重定向丢给 `$null`：
 
 ```powershell
-# 已验证可用（mingw debug，16/16 CTest）
+# 已验证可用（clang release，18/18 CTest；MinGW 工具链已失效，见上方"构建"一节）
 & "C:\Program Files\CMake\bin\cmake.exe" -E env `
-  "PATH=C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.11.2\mingw_64\bin;$env:PATH;C:\Program Files\CMake\bin" `
-  "QT_PLUGIN_PATH=C:\Qt\6.11.2\mingw_64\plugins" `
-  "X:\Code\WifiTools\app\mingw\debug\WifiToolsTest.exe" `
+  "PATH=C:\Qt\Tools\llvm-mingw2217_64\bin;C:\Qt\6.11.2\llvm-mingw_64\bin;$env:PATH;C:\Program Files\CMake\bin" `
+  "QT_PLUGIN_PATH=C:\Qt\6.11.2\llvm-mingw_64\plugins" `
+  "X:\Code\WifiTools\app\clang\release\WifiToolsTest.exe" `
   -platform offscreen -o "C:\Users\WY\AppData\Local\Temp\opencode\report.txt,txt" *> $null
 
 # 然后读报告
@@ -101,6 +115,10 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 要点：
 - PATH **编译器 bin 目录在前、Qt bin 在后**（Qt 自带 libc++ 与 LLVM-MinGW 版本不匹配，顺序反了会 0xC0000139）。
 - `QT_PLUGIN_PATH` 指向 `C:\Qt\6.11.2\mingw_64\plugins`，漏了报"找不到 Qt 平台插件"。但 `app\mingw\debug\` 已 windeployqt 部署齐全，只跑打包掉的所有 QML 测试、没设变量也常能过。
+- ⚠️ **Qt 路径按工具链不同，不能混用**（clang 版最易踩）：权威值见 `.vscode/launch.json` 的 `environment.PATH`。
+  - MinGW：`C:\Qt\6.11.2\mingw_64\bin` + `QT_PLUGIN_PATH=C:\Qt\6.11.2\mingw_64\plugins`
+  - Clang：`C:\Qt\6.11.2\llvm-mingw_64\bin` + `QT_PLUGIN_PATH=C:\Qt\6.11.2\llvm-mingw_64\plugins`
+  - 用 MinGW 的 Qt 去跑 clang 编的 exe（或反之）→ 插件加载失败、进程直接 `0xC0000409` 退出且**不产生任何报告文件**，看起来像"测试全崩"，其实只是 DLL/插件错配。ctest 自己会用对应工具链的 Qt（`tests/CMakeLists.txt` 从 `Qt6::Core` 推导），所以命令行手跑时必须自己配对。
 - **QML 测试从源码目录 `tests/tst_QmlComponents.qml` 运行时加载，改它不用重新编译**——直接重跑 exe 即可。
 - 报告文件是唯一可信输出；qt 平台插件 / 崩溃类问题优先看 `-1073741515`/`-1073740286` 这类非 0 退出码。
 - QML 测试里 `findByName` 不能穿透 ListView 的虚代理（delegate），必须用 `list.itemAtIndex(i)` 先取到 delegate 再在其中查找子项；且查找要在 `waitUntil` 轮询 *内部* 每次重新求值，不能先算好再轮询。
@@ -151,6 +169,10 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `AppConfig` | `src/config/AppConfig.h/.cpp` | 全局配置读写 (app_config.json) |
 | `PcapConverter` | `src/tools/PcapConverter.h/.cpp` | hcxpcapngtool 封装 |
 | `HashcatRunner` | `src/tools/HashcatRunner.h/.cpp` | hashcat 封装 |
+| `HashcatConfig` | `src/tools/HashcatConfig.h` | 跑包参数结构体（**默认值唯一真源**，独立成头避免 ui→tools 层边） |
+| `HashcatConfigKeys` | `src/tools/HashcatConfigKeys.h` | 参数面板 QVariantMap 键名常量（模型产出/跑包消费共用） |
+| `OutputFramer` | `src/utils/OutputFramer.h` | hashcat 字节流分帧（`\n`/`\r`/缓存前缀），扫描水位 + 百分比解析 |
+| `EncodingUtils` | `src/utils/Encoding.h` | StreamDecoder：跨块 UTF-8 逐记录自愈解码 |
 | `PipelineRunner` | `src/pipeline/PipelineRunner.h/.cpp` | 流程编排 (后台线程 + 信号) |
 | `HandshakeListModel` | `src/ui/HandshakeListModel.h/.cpp` | 抓包文件列表 (QAbstractListModel) |
 | `WifiListModel` | `src/ui/WifiListModel.h/.cpp` | WIFI 列表 + 破解状态 (绿色=已破解) |
@@ -159,6 +181,25 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `HashcatConfigModel` | `src/ui/HashcatConfigModel.h/.cpp` | 参数面板绑定 (QObject) |
 | `RanApListModel` | `src/ui/RanApListModel.h/.cpp` | 跑过/已破解文件列表 (QAbstractListModel，追加去重) |
 | `CrackedListParser` | `src/parser/CrackedListParser.h/.cpp` | 已破解清单 5 字段格式解析/序列化（含 $HEX ESSID） |
+| `AppInfo` | `src/ui/AppInfo.h/.cpp` | QML 单例：读 `:/CHANGELOG.md` 供「帮助 → 更新日志」渲染（裁掉文档一级标题） |
+
+### 版本号与更新日志（v0.3 起）
+
+- **版本号唯一真源** = `CMakeLists.txt` 的 `project(WifiTools VERSION x.y.z)`；经 `WIFITOOLS_VERSION`
+  编译宏注入主程序与 `WifiToolsTest`（各自 `QCoreApplication::setApplicationVersion`），
+  QML 侧一律读 `Qt.application.version`。`dev_tools/build-package.ps1` 从同一行解析后
+  传给 `makensis /DVERSION=`（`dist/installer.nsi` 不再硬编码版本）。
+- `doc/CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
+  测试程序（两边路径相同）。
+- ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wifitools_lib` 上**：资源初始化靠目标内的
+  全局构造函数，静态库里的资源不会自动被链接进 exe（两个可执行文件都读不到）。
+  另注意 `qt_add_resources` 的两个坑：① `FILES` 只接受**相对当前目录**的路径（绝对路径直接
+  报错）；② `ALIAS` 只替换**文件名**、保留源目录层级（想与源目录解耦要用 `BASE`）；
+  ③ 两个目标的输出名不能同名（Qt 按输出名生成 `qrc_<name>.cpp`，会撞同一条路径）。
+- QML 测试里 `Dialog` 的 `contentItem` 是**懒创建**的：未 `open()` 前根本不存在正文，
+  测试必须先 `open()` 再查找子项。
+- QML 测试里找菜单动作要用 `menuBar.menus[i].contentData`：`MenuBar.data` 里**没有**那些
+  `Menu` 子项，而 `QObject.actions()` 在 QML 不可见（`menus[i].actions` 会 Type error）。
 
 ---
 
@@ -220,7 +261,9 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 - [x] Phase 4: 外部工具层（PcapConverter, HashcatRunner）
 - [x] Phase 5: 编排 + 配置（AppConfig, PipelineRunner 后台线程 + 信号）
 - [x] Phase 6: UI 模型层 + QML 界面（src/ui/ 5 个模型 + Main.qml）
-- [x] Phase 7: 单元测试（15 个测试文件，16/16 CTest + QML 123/123 通过）
+- [x] Phase 7: 单元测试（17 个测试文件，18/18 CTest + QML 143/143 通过）
+- [x] Phase 8: 代码审查修复（`doc/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
+- [x] v0.3: 正式发行说明（`doc/CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
 
 ---
 

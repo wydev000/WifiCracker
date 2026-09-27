@@ -41,13 +41,52 @@ if (-not (Test-Path -LiteralPath "$appDir\WifiTools.exe")) { throw "未找到 $a
 # --- 2. 暂存（排除 config / 测试 exe / 非 ASCII 使用说明目录） ---
 Step "暂存到 $staging"
 $exclDir = @(Get-ChildItem -LiteralPath $appDir -Directory | Where-Object { $_.Name -notmatch '^[\x20-\x7E]+$' }).FullName
+
+# ---- 排除清单（安全网：app 目录被重新填充时也不会流进包里）----
+# 一、非 Windows 死重：Windows 版 hashcat 只加载 .dll，.so 永远读不到。
+#     实测 589 个 .so = 175.4 MB，占 tools/ 的 43%。hashcat.bin 同为 ELF。
+#     ⚠️ 绝不要按"没被代码引用"来删 Windows 二进制：hcxtools 里 10 个 exe 只有
+#        hcxpcapngtool 被调用，但其余 9 个是官方 Windows 工具，保留。
+# 二、运行时状态/日志：hashcat.restore 是**明文**含完整命令行 + 本机绝对路径
+#     （用户名/盘符/目录结构），装到别人机器上等于泄露打包机信息。
+#     dictstat2 的条目键是路径哈希，换机器必然全失效 = 死条目。
+# 三、仅本地开发/测试用：Qt6Test + Qt6QuickTest + qml/QtTest + qmltooling +
+#     qml/QtQuick/tooling（QML 调试器/性能分析器），发布版用不到。
+#     保留在 app 目录里，本地跑 ctest / QML 调试不受影响。
+# ⚠️ hashcat.hcstat2 务必保留：官方发行包自带的空框架（各副本时间戳一致），排掉可能影响后端初始化。
+# ⚠️ 运行期 hashcat 仍会往安装目录写 dictstat2/potfile/restore/log，那是必须的
+#    （cwd 必须是安装目录才能加载 ./OpenCL/，索引也只能落在那里），与打包排除不冲突。
+$xfExclude = @(
+    'test_*.exe', 'WifiToolsTest.exe', 'temp_verify.exe'   # 测试产物（temp_verify 不匹配 test_*）
+    'Qt6Test.dll', 'Qt6QuickTest.dll'                     # 仅测试 exe 使用
+    '*.so'                                               # Linux 共享库，Windows 永不加载
+    'hashcat.bin'                                        # ELF，magic 7f 45 4c 46
+    'example*'                                           # 官方示例字典/哈希/脚本
+    'hashcat.dictstat2', 'hashcat.restore', 'hashcat.potfile'  # 运行时状态
+    'hashcat.pid', 'stdout.pid'                          # 失效 pid
+    'hashcat.log', 'show.log', 'left.log'                # 本机日志
+)
+$xdExclude = @(
+    'qmltooling'                                         # QML 调试器
+    'qml\QtQuick\tooling'                                # QML 调试器
+    'qml\QtTest'                                         # 仅测试使用
+    'tools\hashcat\Rust\target\release'                  # Rust Linux 构建产物
+)
+
 if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
-$robo = robocopy $appDir $staging /E /XD $exclDir /XF test_*.exe WifiToolsTest.exe /NFL /NDL /NJH /NJS /NP
+$robo = robocopy $appDir $staging /E /XD $exclDir $xdExclude /XF $xfExclude /NFL /NDL /NJH /NJS /NP
 if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit=$LASTEXITCODE）" }
 $LASTEXITCODE = 0
 Remove-Item -LiteralPath "$staging\config"            -Recurse -Force -EA SilentlyContinue
 Remove-Item -LiteralPath "$staging\WifiToolsTest.exe" -Force       -EA SilentlyContinue
+# 双保险：robocopy /XF 按文件名匹配、/XD 按目录名匹配，漏网的再删一次（发布前自检）
+foreach ($junk in $xfExclude) {
+    Remove-Item -Path "$staging\*\hashcat\$junk", "$staging\tools\hashcat\$junk", "$staging\$junk" -Force -EA SilentlyContinue
+}
+foreach ($junk in @('qmltooling', 'qml\QtQuick\tooling', 'qml\QtTest', 'tools\hashcat\Rust\target\release')) {
+    Remove-Item -LiteralPath "$staging\$junk" -Recurse -Force -EA SilentlyContinue
+}
 
 # --- 3. 确保 installer.nsi 为 UTF-8 带 BOM（否则 makensis 按 GBK 解析中文报错） ---
 Step "检查 installer.nsi 编码"
@@ -58,14 +97,27 @@ if (-not $text.StartsWith([char]0xFEFF)) {
 }
 
 # --- 4. NSIS 打包 ---
+# 版本号从 CMakeLists.txt 的 project(VERSION) 解析（唯一真源，main.cpp/QML 也用它），
+# 以 /DVERSION= 传给 makensis。刻意不读构建目录的 CMakeCache：改了 CMakeLists
+# 但没重新 configure 时，缓存里的版本是旧的，会静默打出错版本号的安装包。
+Step "解析版本号"
+$cmakeTxtPath = Join-Path $root 'CMakeLists.txt'
+$cmakeTxt = [IO.File]::ReadAllText($cmakeTxtPath, [Text.Encoding]::UTF8)
+if ($cmakeTxt -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') {
+    throw "无法从 $cmakeTxtPath 解析 project(VERSION)"
+}
+$version = $Matches[1]
+Write-Host "  版本: $version"
+
 Step "makensis 打包"
 if (-not (Test-Path -LiteralPath $makensis)) { throw "未找到 $makensis（NSIS 未安装）" }
 Push-Location $dist
-try { & $makensis $nsi; if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit=$LASTEXITCODE）" } }
+try { & $makensis "/DVERSION=$version" $nsi; if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit=$LASTEXITCODE）" } }
 finally { Pop-Location }
 
 # --- 5. 完成 ---
-$setup = Get-ChildItem -LiteralPath $dist -Filter 'WifiTools-*-setup.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$setup = Join-Path $dist "WifiTools-$version-clang-release-setup.exe"
+if (-not (Test-Path -LiteralPath $setup)) { throw "未产出预期的安装包：$setup" }
 $stagingMB = [math]::Round((Get-ChildItem -LiteralPath $staging -Recurse -File | Measure-Object Length -Sum).Sum/1MB,1)
 Write-Host "`n+--------------------------------------------------------------"
 Write-Host "  打包完成: $($setup.FullName)"

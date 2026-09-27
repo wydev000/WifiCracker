@@ -11,6 +11,10 @@
 
 using namespace wifitools;
 
+#ifndef WIFITOOLS_VERSION
+#define WIFITOOLS_VERSION "0.0.0-dev"
+#endif
+
 int main(int argc, char* argv[])
 {
     // 强制使用 Fusion 样式（支持亮/暗主题切换）
@@ -19,6 +23,8 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("WifiTools"));
     app.setApplicationName(QStringLiteral("WifiTools"));
+    // 版本号来自 CMake 的 project(VERSION)（唯一真源）；QML 侧读 Qt.application.version
+    app.setApplicationVersion(QString::fromLatin1(WIFITOOLS_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));;
 
     QQmlApplicationEngine engine;

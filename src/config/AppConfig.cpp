@@ -26,6 +26,22 @@ QString defaultDocumentsDir()
                QStringLiteral("/Documents");
     return docs;
 }
+
+/// app_config.json 结构版本
+/// v2：hashcatParams 默认值迁移（blockSize 1024→32、statusTimer 3→10）
+constexpr int kSchemaVersion = 2;
+
+/// v1 → v2 迁移：把"旧默认值"换成新默认值。
+/// 只替换与旧默认值**完全相等**的值，用户自己设成别的值一律不动。
+/// （旧默认 blockSize=1024 会让 hashcat 开跑前先建 1GB 缓存，2GB 字典跑 100s 仍未开跑）
+QVariantMap migrateHashcatParams(QVariantMap params)
+{
+    if (params.value(QStringLiteral("blockSize")).toInt() == 1024)
+        params[QStringLiteral("blockSize")] = 32;
+    if (params.value(QStringLiteral("statusTimer")).toInt() == 3)
+        params[QStringLiteral("statusTimer")] = 10;
+    return params;
+}
 }
 
 AppConfig::AppConfig(QObject* parent)
@@ -256,8 +272,14 @@ bool AppConfig::load(const QString& jsonFile)
         setAutoExportCracked(obj[QStringLiteral("autoExportCracked")].toBool(true));
     if (obj.contains(QStringLiteral("themeMode")))
         setThemeMode(obj[QStringLiteral("themeMode")].toInt(0));
-    if (obj.contains(QStringLiteral("hashcatParams")))
-        setHashcatParams(obj[QStringLiteral("hashcatParams")].toObject().toVariantMap());
+    if (obj.contains(QStringLiteral("hashcatParams"))) {
+        // 缺 schemaVersion 视为 v1（旧版从未写过该字段）
+        const int schema = obj.value(QStringLiteral("schemaVersion")).toInt(1);
+        QVariantMap params = obj[QStringLiteral("hashcatParams")].toObject().toVariantMap();
+        if (schema < kSchemaVersion)
+            params = migrateHashcatParams(params);
+        setHashcatParams(params);
+    }
     if (obj.contains(QStringLiteral("lastDialogDirs")))
         setLastDialogDirs(obj[QStringLiteral("lastDialogDirs")].toObject().toVariantMap());
 
@@ -279,6 +301,8 @@ bool AppConfig::load(const QString& jsonFile)
 bool AppConfig::save(const QString& jsonFile) const
 {
     QJsonObject obj;
+    // 结构版本：load() 依此做一次性迁移（缺字段按 v1 处理）
+    obj[QStringLiteral("schemaVersion")] = kSchemaVersion;
     // 路径只写工作目录；其余路径均运行时按工作目录动态派生
     obj[QStringLiteral("workDir")]       = m_workDir;
     obj[QStringLiteral("filterSkipped")] = m_filterSkipped;

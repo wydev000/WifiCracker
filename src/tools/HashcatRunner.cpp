@@ -1,5 +1,6 @@
 #include "HashcatRunner.h"
 
+#include "HashcatConfigKeys.h"
 #include "../utils/Encoding.h"
 #include "../utils/PathUtils.h"
 
@@ -8,7 +9,6 @@
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFileInfo>
-#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
@@ -169,18 +169,90 @@ bool HashcatRunner::isAvailable()
     return !g_toolPath.empty() && std::filesystem::exists(g_toolPath);
 }
 
-int HashcatRunner::runCrack(const HashcatConfig& config,
-                            const std::filesystem::path& hashFile,
-                            const std::filesystem::path& dictFile,
-                            const std::filesystem::path& outFile,
-                            HashcatLogCallback log,
-                            std::atomic<bool>* cancelFlag,
-                            std::atomic<bool>* pauseFlag,
-                            std::atomic<bool>* finishFlag)
+QStringList HashcatRunner::splitExtraArgs(const QString& text)
 {
-    if (g_toolPath.empty())
-        return -1;
+    QStringList out;
+    QString cur;
+    bool inQuotes = false;
+    bool has = false;
+    // 直接走 QString 底层的 char16_t 码元，不用 QChar 包一层：QChar 只是个
+    // char16_t 的薄壳（它的 operator char16_t 是 explicit，循环变量拿不到），
+    // 而这里只需要比大小/判空白。
+    // 反斜杠**不**参与解析：Windows 路径里的 \ 一律原样保留（故不支持 \" 这种转义）。
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const char16_t c = text.at(i).unicode();
+        if (c == u'"') {
+            inQuotes = !inQuotes;
+            has = true; // 空引号 "" 也算一个显式空参数
+        } else if (!inQuotes && QChar::isSpace(c)) {
+            if (has) {
+                out << cur;
+                cur.clear();
+                has = false;
+            }
+        } else {
+            cur += QChar(c);
+            has = true;
+        }
+    }
+    if (has)
+        out << cur;
+    return out;
+}
 
+QString HashcatRunner::joinCommand(const QStringList& args)
+{
+    // 引号规则照 Windows 的反解析规则（CommandLineToArgvW）写，不是"看着像就加引号"：
+    //   * 含空白/引号或为空的参数 → 整体加引号；
+    //   * 参数内的 "            → 写成 \"；
+    //   * 参数末尾的 \          → 翻倍（否则末尾的 \ 会把收尾引号吃掉，变成转义）；
+    //   * 其它参数原样输出。
+    // 这样预览里的命令行复制到 cmd/PowerShell 就是 hashcat 真正收到的那一条。
+    QStringList quoted;
+    quoted.reserve(args.size());
+    for (const QString& a : args) {
+        const bool needQuote = a.isEmpty()
+                               || a.contains(QLatin1Char(' '))
+                               || a.contains(QLatin1Char('\t'))
+                               || a.contains(QLatin1Char('"'));
+        if (!needQuote) {
+            quoted << a;
+            continue;
+        }
+        QString out;
+        out.reserve(a.size() + 2);
+        out += QLatin1Char('"');
+        for (qsizetype i = 0; i < a.size(); ++i) {
+            const QChar c = a.at(i);
+            if (c == QLatin1Char('\\')) {
+                // 整段连续反斜杠一起处理：反解析规则是「2n 个 \ + " → n 个 \ + 一个
+                // "」，而参数末尾的 \ 后面紧跟的是我们补上的收尾引号，也得成对写出
+                // （少写一个，收尾引号就被吃掉当转义，整条命令的引号全部错位）
+                qsizetype j = i;
+                while (j < a.size() && a.at(j) == QLatin1Char('\\'))
+                    ++j;
+                const qsizetype run = j - i;
+                const bool beforeQuote =
+                    (j < a.size() && a.at(j) == QLatin1Char('"')) || j == a.size();
+                out += QString(beforeQuote ? run * 2 : run, QLatin1Char('\\'));
+                i = j - 1; // 循环自增后落到 j
+                continue;
+            }
+            if (c == QLatin1Char('"'))
+                out += QLatin1Char('\\');
+            out += c;
+        }
+        out += QLatin1Char('"');
+        quoted << out;
+    }
+    return quoted.join(QLatin1Char(' '));
+}
+
+QStringList HashcatRunner::buildArgs(const HashcatConfig& config,
+                                     const std::filesystem::path& hashFile,
+                                     const std::filesystem::path& dictFile,
+                                     const std::filesystem::path& outFile)
+{
     int mode = config.mode;
     if (mode == 0)
         mode = detectMode(hashFile);
@@ -204,24 +276,101 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
         args << QStringLiteral("--session") << QString::fromStdString(config.session);
     if (config.restore)
         args << QStringLiteral("--restore");
-    args << QStringLiteral("-o") << PathUtils::toQString(outFile);
+    // outFile 为空就**整个 -o 都不传**：传 `-o ""` 会让 hashcat 把破解结果写进一个
+    // 空文件名（Windows 上直接创建失败），"只破解不导出"的用法根本没法用。
+    // potfile 同理（空值连参数名一起去掉，半个参数更糟）
+    if (!outFile.empty())
+        args << QStringLiteral("-o") << PathUtils::toQString(outFile);
     // 显式指定 potfile 输出路径，保证 UI 识别/导出读取与 hashcat 实际写入一致
     //（hashcat 默认把 potfile 写到自身工作目录，与配置的 AppConfig.potfilePath 不一致）
     if (!config.potfilePath.empty())
         args << QStringLiteral("--potfile-path")
              << PathUtils::toQString(config.potfilePath);
-    if (!config.extraArgs.empty()) {
-        // 附加参数按空白拆分（简单处理，支持引号）
-        const auto extra = QString::fromStdString(config.extraArgs);
-        args << extra.split(QRegularExpression(QStringLiteral("\\s+")),
-                            Qt::SkipEmptyParts);
-    }
+    args << splitExtraArgs(QString::fromStdString(config.extraArgs));
 
     args << PathUtils::toQString(hashFile);
-    if (config.attackMode == 3) {
-        args << QString::fromStdString(config.mask);
-    } else {
-        args << PathUtils::toQString(dictFile);
+    if (config.attackMode == 3)
+        args << QString::fromStdString(config.mask); // 掩码攻击：第三位置参数是掩码
+    else
+        // 原生反斜杠：命中 hashcat 既有字典索引的关键，详见 PathUtils::toNativeSeparators
+        args << PathUtils::toNativeSeparators(PathUtils::toQString(dictFile));
+    return args;
+}
+
+HashcatConfig HashcatRunner::configFromMap(const QVariantMap& map,
+                                           const std::filesystem::path& potfilePath)
+{
+    HashcatConfig cfg;
+    // 直接拷贝 path，不能 .string()：Windows 上 path 以 wchar_t 存储，
+    // .string() 会按 ANSI 代码页做有损窄化，中文路径在此被破坏
+    cfg.potfilePath = potfilePath;
+
+    if (map.contains(keys::kMode))
+        cfg.mode = map.value(keys::kMode).toInt();
+    if (map.contains(keys::kAttackMode))
+        cfg.attackMode = map.value(keys::kAttackMode).toInt();
+    if (map.contains(keys::kWorkload))
+        cfg.workload = map.value(keys::kWorkload).toInt();
+    if (map.contains(keys::kDevices))
+        cfg.devices = map.value(keys::kDevices).toString().toStdString();
+    if (map.contains(keys::kDeviceIds))
+        cfg.deviceIds = map.value(keys::kDeviceIds).toString().toStdString();
+    if (map.contains(keys::kBlockSize))
+        cfg.blockSize = map.value(keys::kBlockSize).toInt();
+    if (map.contains(keys::kForce))
+        cfg.force = map.value(keys::kForce).toBool();
+    if (map.contains(keys::kStatus))
+        cfg.status = map.value(keys::kStatus).toBool();
+    if (map.contains(keys::kStatusTimer))
+        cfg.statusTimer = map.value(keys::kStatusTimer).toInt();
+    if (map.contains(keys::kRules)) {
+        cfg.rules.clear();
+        for (const QVariant& v : map.value(keys::kRules).toList())
+            cfg.rules.push_back(v.toString().toStdString());
+    }
+    if (map.contains(keys::kMask))
+        cfg.mask = map.value(keys::kMask).toString().toStdString();
+    if (map.contains(keys::kSession))
+        cfg.session = map.value(keys::kSession).toString().toStdString();
+    if (map.contains(keys::kRestore))
+        cfg.restore = map.value(keys::kRestore).toBool();
+    if (map.contains(keys::kExtraArgs))
+        cfg.extraArgs = map.value(keys::kExtraArgs).toString().toStdString();
+    return cfg;
+}
+
+int HashcatRunner::runCrack(const HashcatConfig& config,
+                            const std::filesystem::path& hashFile,
+                            const std::filesystem::path& dictFile,
+                            const std::filesystem::path& outFile,
+                            HashcatLogCallback log,
+                            std::atomic<bool>* cancelFlag,
+                            std::atomic<bool>* pauseFlag,
+                            std::atomic<bool>* finishFlag,
+                            std::string* startError)
+{
+    if (g_toolPath.empty()) {
+        if (startError)
+            *startError = "未设置 hashcat 可执行文件路径";
+        if (log)
+            log("[错误] hashcat 启动失败: 未设置 hashcat 可执行文件路径\n");
+        return kHashcatNotStarted;
+    }
+
+    const QStringList args = buildArgs(config, hashFile, dictFile, outFile);
+
+    // 真实命令行回显：与参数面板「命令行预览」同源（都是 buildArgs 的输出），
+    // 排查参数是否真的生效看这一行即可。
+    // 必须以 \n 收尾：本回调交付的是"块"，这一条是我们自己造的记录，
+    // 不自带换行就会被下游 OutputFramer 的当前行缓冲一直扣着，末尾还可能
+    // 和子进程的第一行输出粘成一行。
+    if (log) {
+        QStringList full = {PathUtils::toQString(g_toolPath)};
+        full += args;
+        const QString cmdline =
+            QStringLiteral("[信息] hashcat 命令行: ") + joinCommand(full)
+            + QLatin1Char('\n');
+        log(cmdline.toStdString());
     }
 
     QProcess proc;
@@ -232,16 +381,47 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
     // 子进程 PATH 补上 CUDA Toolkit bin，避免 NVRTC 加载失败退回 OpenCL
     prepareChildEnvironment(proc);
     // 合并 stdout/stderr：hashcat 的启动横幅/警告走 stderr，状态块走 stdout，
-    // 合并后逐行回调，保证所有输出都进入日志视图
+    // 合并后逐块回调，保证所有输出都进入日志视图
     proc.setProcessChannelMode(QProcess::MergedChannels);
 
-    proc.start();
-    if (!proc.waitForStarted(10000))
-        return -1;
-
-    // 逐行读取输出（UTF-8 解码）
+    // 下面三个 lambda 刻意定义在 start() 之前：启动失败也是一条出口，
+    // 同样要走"读干净 + flush"的收尾（虽然此时管道里必然是空的），
+    // 这样"出口必须排空解码器"这件事只有一处实现，改一处就够。
     bool wasPaused = false;
     bool finishSent = false;
+    EncodingUtils::StreamDecoder decoder;
+    // 唯一的日志出口：空块不回调，免得上层 append 一个空行
+    auto emitText = [&log](const std::string& text) {
+        if (log && !text.empty())
+            log(text);
+    };
+    // 唯一的收尾出口：**先 decode 再 flush**。只 decode 不 flush 的话，管道里最后
+    // 那半条记录（尤其末尾还挂着半个多字节字符的）永远交不出去，日志尾部静默截断；
+    // flush 漏掉的字节就卡在解码器里，谁也看不见。四个出口（正常/取消/超时/启动
+    // 失败）都走它，别各写一份。
+    auto drain = [&proc, &decoder, &emitText]() {
+        if (const QByteArray rest = proc.readAll(); !rest.isEmpty())
+            emitText(decoder.decode(rest).toStdString());
+        emitText(decoder.flush().toStdString());
+    };
+    auto feed = [&decoder, &emitText](const QByteArray& chunk) {
+        if (!chunk.isEmpty())
+            emitText(decoder.decode(chunk).toStdString());
+    };
+
+    proc.start();
+    if (!proc.waitForStarted(10000)) {
+        // 启动失败与"退出码 -1"必须能分开：调用方要靠它提示"路径/权限有问题"，
+        // 而不是报"hashcat 崩溃"
+        drain();
+        const QString reason = proc.errorString();
+        if (startError)
+            *startError = reason.toStdString();
+        if (log)
+            log(("[错误] hashcat 启动失败: " + reason + QLatin1Char('\n')).toStdString());
+        return kHashcatNotStarted;
+    }
+
 #ifdef _WIN32
     const qint64 procId = proc.processId();
     QElapsedTimer finishTimer;
@@ -250,6 +430,8 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
         if (cancelFlag && cancelFlag->load()) {
             proc.kill();
             proc.waitForFinished(5000);
+            drain(); // 被 kill 掉也有残留输出（崩溃栈、最后一段状态块）
+            emitText("[信息] 已取消运行\n");
             return 1;
         }
 #ifdef _WIN32
@@ -263,13 +445,10 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
         }
         // 正常结束（同 hashcat 的 f/Ctrl+C）：发一次 Ctrl+C，hashcat 保存 restore 后退出
         if (finishFlag && finishFlag->load() && !finishSent) {
-            if (requestGracefulExit(procId)) {
-                if (log)
-                    log("已请求正常结束，等待 hashcat 保存进度...");
-            } else {
-                if (log)
-                    log("无法向 hashcat 发送 Ctrl+C，将直接结束");
-            }
+            if (requestGracefulExit(procId))
+                emitText("已请求正常结束，等待 hashcat 保存进度...\n");
+            else
+                emitText("无法向 hashcat 发送 Ctrl+C，将直接结束\n");
             finishSent = true; // 只尝试一次，走超时兜底
             finishTimer.start();
         }
@@ -277,22 +456,22 @@ int HashcatRunner::runCrack(const HashcatConfig& config,
             // 优雅退出超时，强制结束
             proc.kill();
             proc.waitForFinished(5000);
+            drain();
+            emitText("[警告] 正常结束超时，已强制结束 hashcat\n");
             return 1;
         }
 #endif
         proc.waitForReadyRead(200);
-        while (proc.canReadLine()) {
-            const QByteArray line = proc.readLine();
-            if (log)
-                log(EncodingUtils::decodeProcessBytes(line).toStdString());
-        }
+        // 按字节排空，**不**用 canReadLine()/readLine() 按换行分帧：
+        // hashcat 构建字典缓存的进度点之间既没有 \r 也没有 \n（实测整段读盘期的
+        // 进度全部粘成一条，只在阶段末尾跟一个 <CR><LF>）。QIODevice 的
+        // canReadLine() 在缓冲区没有 \n 时返回 false 且不消费任何字节，于是整段
+        // 读盘期一个字节都读不出来——日志与状态全程静默，直到该阶段结束才一次性
+        // 吐出一条超长文本（十几秒~数分钟，看起来像卡死）。分行交给上层做。
+        feed(proc.readAll());
     }
-    // 读取剩余输出
-    while (proc.canReadLine()) {
-        const QByteArray line = proc.readLine();
-        if (log)
-            log(EncodingUtils::decodeProcessBytes(line).toStdString());
-    }
+    // 正常退出：把管道里剩下的输出读干净并 flush（不 flush 的话最后一条记录会丢）
+    drain();
     return proc.exitCode();
 }
 

@@ -1,4 +1,5 @@
 #include <QTest>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QSet>
@@ -10,10 +11,12 @@
 #include "../src/crypto/CryptoUtils.h"
 #include "../src/filter/RanApExcluder.h"
 #include "../src/parser/CrackedListParser.h"
+#include "../src/tools/HashcatConfigKeys.h"
 #include "../src/tools/PcapConverter.h"
 #include "../src/tools/HashcatRunner.h"
 #include "../src/merger/HashMerger.h"
 #include "../src/pipeline/PipelineRunner.h"
+#include "../src/ui/HashcatConfigModel.h"
 #include "../src/ui/WifiListModel.h"
 #include "../src/utils/PathUtils.h"
 
@@ -350,6 +353,117 @@ private slots:
                           .isEmpty(),
                      "已破解项缺少密码显示");
         }
+    }
+
+    /// 回归：构建字典缓存期的进度必须拆成独立日志行 + 状态栏「构建字典缓存」+ 百分比。
+    ///
+    /// hashcat v7.1.2 读词表建缓存时，把每个进度点直接追加到上一个后面，整段既无
+    /// \r 也无 \n（实测 64MB 词表 33553920 bytes (50.00%) 与 67121536 bytes (100.00%)
+    /// 粘成一条，直到 "Dictionary cache built:" 前才吐一个 CRLF）。早期实现按换行
+    /// 交付子进程输出，于是整个读盘期一条日志都没有，UI 看着像卡死。
+    ///
+    /// 分帧逻辑本身由 tests/test_output_framer.cpp 确定性覆盖（用实测抓到的原始
+    /// 字节 + 穷举块长），这里只验证「真跑一遍 hashcat，UI 侧真的收到了」。
+    /// 词表要够大才有多个进度点（实测首个进度点在读取 32MB 处），故用 128MB；
+    /// 代价是本机约 12s，故与其它集成测试一样在缺 pcap 样本时 QSKIP。
+    void testDictionaryCacheProgressReachesUi()
+    {
+        const auto fx = buildFixture();
+        if (fx.hashcatTool.empty() || fx.hcxTool.empty())
+            QSKIP("未找到已部署的 hashcat/hcxpcapngtool 或 pcap 文件，跳过集成测试");
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto tmpPath = PathUtils::toPath(tmp.path());
+
+        const auto hashFile = tmpPath / "HB_test.hc22000";
+        HashMerger::writeHc22000(hashFile, fx.merged);
+
+        // 128MB 词表：每行 512 字节（含换行）→ 候选仅 26 万，跑包很快，
+        // 但 hashcat 仍要把整个文件读进缓存，读盘期正是本测试要观察的阶段
+        const auto dictFile = tmpPath / "big128.dict";
+        {
+            std::ofstream f(dictFile, std::ios::binary);
+            const std::string line(511, 'a');
+            for (int i = 0; i < 262144; ++i) // 128MB
+                f.write(line.data(), static_cast<std::streamsize>(line.size()));
+            f.put('\n');
+        }
+        QCOMPARE(std::filesystem::file_size(dictFile),
+                 std::filesystem::file_size(dictFile)); // 防御性：确认可 stat
+        QVERIFY(std::filesystem::file_size(dictFile) > 100u * 1024 * 1024);
+
+        QStringList records;
+        for (const auto& rec : fx.merged)
+            records << QString::fromStdString(rec.serialize());
+
+        PipelineRunner runner;
+        QList<QVariantMap> statusInfos;
+        QStringList logLines;
+        int pipelineFinished = 0;
+        QObject::connect(&runner, &PipelineRunner::logMessage, &runner,
+                         [&](const QString& line) { logLines << line; },
+                         Qt::QueuedConnection);
+        QObject::connect(&runner, &PipelineRunner::crackStatusChanged, &runner,
+                         [&](const QVariantMap& info) { statusInfos << info; },
+                         Qt::QueuedConnection);
+        QObject::connect(&runner, &PipelineRunner::finished, &runner,
+                         [&](int) { ++pipelineFinished; },
+                         Qt::QueuedConnection);
+
+        runner.setConfigMap({
+            { QStringLiteral("workDir"),         PathUtils::toQString(tmpPath) },
+            { QStringLiteral("mergedHashFile"),  PathUtils::toQString(hashFile) },
+            { QStringLiteral("dictPaths"),
+              QStringList{ PathUtils::toQString(dictFile) } },
+            { QStringLiteral("recordsLines"),    records },
+            { QStringLiteral("hashcatToolPath"), PathUtils::toQString(fx.hashcatTool) },
+            { QStringLiteral("hcxToolPath"),     PathUtils::toQString(fx.hcxTool) },
+            { QStringLiteral("historyFile"),     PathUtils::toQString(tmpPath / "ran.hc22000") },
+            { QStringLiteral("crackedFile"),     PathUtils::toQString(tmpPath / "cracked.txt") },
+            { QStringLiteral("potfilePath"),     PathUtils::toQString(tmpPath / "test.potfile") },
+            { QStringLiteral("outFile"),         PathUtils::toQString(tmpPath / "password.txt") },
+        });
+
+        runner.start();
+        for (int i = 0; i < 600 && pipelineFinished == 0; ++i)
+            QTest::qWait(100);
+        QVERIFY2(pipelineFinished >= 1, "管线未在 60s 内完成");
+
+        // 回归断言：缓存进度点必须各自成行（被粘成一条 = 分帧失效 = 读盘期无反馈）
+        int tickLines = 0;
+        for (const QString& line : std::as_const(logLines)) {
+            if (line.contains(QStringLiteral("Dictionary cache building")))
+                ++tickLines;
+        }
+        qInfo() << "日志行数:" << logLines.size() << " 缓存进度行数:" << tickLines;
+        for (const auto& info : statusInfos) {
+            if (info.value("status").toString() == QStringLiteral("构建字典缓存")) {
+                qInfo() << "捕获缓存状态:" << info.value("progressText").toString()
+                        << " progress=" << info.value("progress").toDouble();
+                break;
+            }
+        }
+        if (tickLines == 0) {
+            // 词表够大必出进度点；真没出说明 hashcat 行为变了，QSKIP 而非误报
+            QSKIP("本次 hashcat 未输出缓存进度点，无法验证读盘期反馈");
+        }
+        QVERIFY2(tickLines >= 2,
+                 "缓存进度点只落到一条日志（整段读盘期无反馈，UI 看着像卡死）");
+
+        // 回归断言：状态栏必须出现「构建字典缓存」+ 百分比进度
+        bool sawCacheStatus = false;
+        for (const auto& info : std::as_const(statusInfos)) {
+            if (info.value("status").toString() != QStringLiteral("构建字典缓存"))
+                continue;
+            sawCacheStatus = true;
+            QVERIFY2(info.value("progressText").toString().contains(QStringLiteral("字典缓存")),
+                     qPrintable(QStringLiteral("缓存状态进度文本异常: ")
+                                + info.value("progressText").toString()));
+            QVERIFY2(info.value("progress").toDouble() > 0.0,
+                     "缓存状态进度百分比未上报（进度条不会动）");
+        }
+        QVERIFY2(sawCacheStatus, "状态栏从未出现「构建字典缓存」（读盘期状态没接）");
     }
 
     /// 确定性数据流测试（不依赖 hashcat 本次是否破解）：
@@ -802,6 +916,457 @@ private slots:
         }
         QVERIFY2(foundPassword,
                  "crackedRecordsReady 未上报 password=hello123（关闭开关后绿标链路失效）");
+    }
+
+    /// 回归：setConfigMap 必须逐键合并，不能整体替换。
+    /// 转换路径（autoConvertMerge）不传 hashcatParams / recordsLines / auto* 开关；
+    /// 若整体替换会把参数面板快照清空，配合 runPipeline 的 if (contains) 守卫 →
+    /// 跑包静默回落到 HashcatConfig 结构体默认值（工作负载恒为 4）。
+    void testConfigMapMergesInsteadOfReplacing()
+    {
+        PipelineRunner runner;
+
+        // 第一次：跑包入口的完整键集
+        runner.setConfigMap({
+            { QStringLiteral("workDir"),        QStringLiteral("C:/wd") },
+            { QStringLiteral("mergedHashFile"), QStringLiteral("C:/wd/HB.hc22000") },
+            { QStringLiteral("inputFiles"),     QStringList{ QStringLiteral("C:/wd/a.pcapng"),
+                                                              QStringLiteral("C:/wd/b.pcapng") } },
+            { QStringLiteral("dictPaths"),      QStringList{ QStringLiteral("C:/wd/d1.txt"),
+                                                              QStringLiteral("C:/wd/d2.txt") } },
+            { QStringLiteral("recordsLines"),   QStringList{ QStringLiteral("WPA*01*rec1") } },
+            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoExportCracked"), false },
+            { QStringLiteral("hashcatParams"),  QVariantMap{
+                { QStringLiteral("workload"), 1 },
+                { QStringLiteral("devices"),  QStringLiteral("2") } } },
+        });
+
+        // 第二次：转换路径的键集（无 hashcatParams / recordsLines / auto* 开关）
+        runner.setConfigMap({
+            { QStringLiteral("workDir"),        QStringLiteral("C:/wd") },
+            { QStringLiteral("inputFiles"),     QStringList{ QStringLiteral("C:/wd/c.pcapng") } },
+            { QStringLiteral("dictPaths"),      QStringList{} },
+        });
+
+        const PipelineConfig cfg = runner.config();
+        // 1) 转换路径未传的键必须保持上一次的值（参数面板快照不能被清空）
+        QCOMPARE(cfg.hashcatParams.value(QStringLiteral("workload")).toInt(), 1);
+        QCOMPARE(cfg.hashcatParams.value(QStringLiteral("devices")).toString(),
+                 QStringLiteral("2"));
+        QCOMPARE(cfg.recordsLines.size(), size_t(1));
+        QCOMPARE(cfg.autoAppendRan, false);
+        QCOMPARE(cfg.autoExportCracked, false);
+        // 2) 传了的键必须真正替换（含列表：整体替换语义，不能变成累加）
+        QCOMPARE(cfg.inputFiles.size(), size_t(1));
+        QCOMPARE(PathUtils::toQString(cfg.inputFiles.front()),
+                 QStringLiteral("C:/wd/c.pcapng"));
+        QCOMPARE(cfg.dictPaths.size(), size_t(0));
+    }
+
+    /// 回归：实际执行与「命令行预览」必须共用 HashcatRunner::buildArgs。
+    /// 两边各写一份必然漂移 —— 历史上预览漏了 -o / --potfile-path、mode=0 显示为
+    /// 占位符 "<自动:22000>"，用户对照预览看不到真实命令，误以为参数没生效。
+    void testBuildArgsIsSingleSourceOfTruth()
+    {
+        HashcatConfig cfg;
+        cfg.mode = 0; // 自动：应解析成真实 -m，而不是占位符
+        cfg.attackMode = 0;
+        cfg.workload = 2;
+        cfg.devices = "1,2,3";
+        cfg.blockSize = 1024;
+        cfg.force = true;
+        cfg.status = true;
+        cfg.statusTimer = 7;
+        cfg.rules = { "best64.rule" };
+        cfg.potfilePath = "C:/wd/hashcat.potfile";
+
+        const QStringList args = HashcatRunner::buildArgs(
+            cfg, "C:/wd/HB.hc22000", "C:/wd/dict.txt", "C:/wd/output/password.txt");
+        const QString cmd = args.join(QLatin1Char(' '));
+
+        // 预览与日志共用的就是这份列表，两个关键参数必须在
+        QVERIFY2(cmd.contains(QStringLiteral("-o C:/wd/output/password.txt")),
+                 qPrintable(QStringLiteral("缺 -o: %1").arg(cmd)));
+        QVERIFY2(cmd.contains(QStringLiteral("--potfile-path C:/wd/hashcat.potfile")),
+                 qPrintable(QStringLiteral("缺 --potfile-path: %1").arg(cmd)));
+        // 自动 mode 解析为文件真实 mode（.hc22000 → 22000），不是占位符
+        QVERIFY2(args.contains(QStringLiteral("22000")),
+                 qPrintable(QStringLiteral("mode 未解析: %1").arg(cmd)));
+        QVERIFY2(!cmd.contains(QStringLiteral("<自动")), "不应出现占位符");
+        // 其余参数原样透传
+        QVERIFY2(cmd.contains(QStringLiteral("-w 2")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("-a 0")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("-D 1,2,3")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("-c 1024")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("--force")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("--status")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("--status-timer 7")), qPrintable(cmd));
+        QVERIFY2(cmd.contains(QStringLiteral("-r best64.rule")), qPrintable(cmd));
+        // hash 文件在前、字典在后（掩码攻击时第三位置参数换成掩码）
+        QVERIFY(args.indexOf(QStringLiteral("C:/wd/HB.hc22000")) > 0);
+        // 字典参数必须归一化成原生反斜杠：hashcat.dictstat2 按字面路径串做键，
+        // 正斜杠形式永远命中不了索引，每次都要重扫整个字典建完索引才开 GPU
+        QCOMPARE(args.last(), QStringLiteral("C:\\wd\\dict.txt"));
+
+        cfg.attackMode = 3; // 掩码攻击：第三位置参数是掩码而非字典
+        cfg.mask = "?d?d?d?d";
+        const QStringList maskArgs = HashcatRunner::buildArgs(
+            cfg, "C:/wd/HB.hc22000", "C:/wd/dict.txt", "C:/wd/output/password.txt");
+        QCOMPARE(maskArgs.last(), QStringLiteral("?d?d?d?d"));
+    }
+
+    /// 附加参数按引号规则拆分：注释曾声称"支持引号"，实际是纯 \s+ 切分，
+    /// 含空格路径（--potfile-path "C:\my dir\x.potfile"）会被切坏。
+    void testSplitExtraArgsHandlesQuotes()
+    {
+        QCOMPARE(HashcatRunner::splitExtraArgs(QString()), QStringList{});
+        QCOMPARE(HashcatRunner::splitExtraArgs(QStringLiteral("   ")), QStringList{});
+        QCOMPARE(HashcatRunner::splitExtraArgs(QStringLiteral("--opencl-device-types 1")),
+                 (QStringList{ QStringLiteral("--opencl-device-types"),
+                               QStringLiteral("1") }));
+        // 含空格的引号参数保持为单个参数
+        QCOMPARE(HashcatRunner::splitExtraArgs(
+                     QStringLiteral("--potfile-path \"C:\\my dir\\x.potfile\" --force")),
+                 (QStringList{ QStringLiteral("--potfile-path"),
+                               QStringLiteral("C:\\my dir\\x.potfile"),
+                               QStringLiteral("--force") }));
+        // 多余空白不产生空参数
+        QCOMPARE(HashcatRunner::splitExtraArgs(QStringLiteral("  -a 3 \t -w 2  ")),
+                 (QStringList{ QStringLiteral("-a"), QStringLiteral("3"),
+                               QStringLiteral("-w"), QStringLiteral("2") }));
+    }
+
+    /// joinCommand 只给含空白的参数加引号，日志/预览可直接复制到命令行
+    void testJoinCommandQuotesOnlyWhenNeeded()
+    {
+        QCOMPARE(HashcatRunner::joinCommand({ QStringLiteral("hashcat"),
+                                             QStringLiteral("-m"),
+                                             QStringLiteral("22000") }),
+                 QStringLiteral("hashcat -m 22000"));
+        QCOMPARE(HashcatRunner::joinCommand({ QStringLiteral("hashcat"),
+                                             QStringLiteral("-o"),
+                                             QStringLiteral("C:/my dir/out.txt") }),
+                 QStringLiteral("hashcat -o \"C:/my dir/out.txt\""));
+    }
+
+    /// QVariantMap（面板快照）→ HashcatConfig 映射，缺失字段保持结构体默认值
+    void testConfigFromMap()
+    {
+        const QVariantMap map {
+            { QStringLiteral("mode"),        22000 },
+            { QStringLiteral("attackMode"),  3 },
+            { QStringLiteral("workload"),    1 },
+            { QStringLiteral("devices"),     QStringLiteral("2") },
+            { QStringLiteral("deviceIds"),   QStringLiteral("1,2") },
+            { QStringLiteral("blockSize"),   64 },
+            { QStringLiteral("force"),       false },
+            { QStringLiteral("statusTimer"), 5 },
+            { QStringLiteral("rules"),       QStringList{ QStringLiteral("r1"),
+                                                          QStringLiteral("r2") } },
+            { QStringLiteral("mask"),        QStringLiteral("?d?d?d?d") },
+            { QStringLiteral("session"),     QStringLiteral("s1") },
+            { QStringLiteral("restore"),     true },
+            { QStringLiteral("extraArgs"),   QStringLiteral("--force") },
+        };
+        const HashcatConfig cfg = HashcatRunner::configFromMap(map, "C:/wd/x.potfile");
+        QCOMPARE(cfg.mode, 22000);
+        QCOMPARE(cfg.attackMode, 3);
+        QCOMPARE(cfg.workload, 1);
+        QCOMPARE(cfg.devices, std::string("2"));
+        QCOMPARE(cfg.deviceIds, std::string("1,2"));
+        QCOMPARE(cfg.blockSize, 64);
+        QCOMPARE(cfg.force, false);
+        QCOMPARE(cfg.statusTimer, 5);
+        QCOMPARE(cfg.rules.size(), size_t(2));
+        QCOMPARE(cfg.rules[1], std::string("r2"));
+        QCOMPARE(cfg.mask, std::string("?d?d?d?d"));
+        QCOMPARE(cfg.session, std::string("s1"));
+        QCOMPARE(cfg.restore, true);
+        QCOMPARE(cfg.extraArgs, std::string("--force"));
+        // potfile 位置不在面板里，由配置强制指定
+        QCOMPARE(cfg.potfilePath, std::string("C:/wd/x.potfile"));
+
+        // 空 map → 全部保持 HashcatConfig 结构体默认值（显式零值不误覆盖）
+        const HashcatConfig def;
+        const HashcatConfig empty = HashcatRunner::configFromMap(QVariantMap{});
+        QCOMPARE(empty.workload, def.workload);
+        QCOMPARE(empty.statusTimer, def.statusTimer);
+        QCOMPARE(empty.mode, def.mode);
+        QCOMPARE(empty.attackMode, def.attackMode);
+        QCOMPARE(empty.devices, def.devices);
+        QCOMPARE(empty.blockSize, def.blockSize);
+        QCOMPARE(empty.force, def.force);
+        QCOMPARE(empty.status, def.status);
+        QVERIFY(empty.rules.empty());
+        QVERIFY(empty.potfilePath.empty());
+    }
+
+    /// 回归：potfile 路径含中文时必须无损往返。
+    /// 曾用 `cfg.potfilePath = potfilePath.string()`，而 Windows 上 path 以 wchar_t
+    /// 存储，.string() 按 ANSI 代码页(GBK)有损窄化 → 中文路径被破坏。
+    void testConfigFromMapKeepsNonAsciiPotfile()
+    {
+        const QString pot = QStringLiteral("C:/Users/Test/Documents/WifiTools/输出/hashcat.potfile");
+        const HashcatConfig cfg =
+            HashcatRunner::configFromMap(QVariantMap{}, PathUtils::toPath(pot));
+        QCOMPARE(PathUtils::toQString(cfg.potfilePath), pot);
+    }
+
+    /// 回归：blockSize 默认必须是 32（hashcat --help 的默认值），不能是 1024。
+    /// -c 是 "size in MB to cache from the wordfile"：1024 会让 hashcat 开跑前
+    /// 先建 1GB 缓存（日志 "Dictionary cache building"），大字典上卡到不开始跑。
+    /// 实测 2GB 字典：-c 1024 跑 100s 未开跑，-c 32 约 15s 开跑且 229 kH/s 稳定。
+    void testDefaultBlockSizeIsHashcatDefault()
+    {
+        const HashcatConfig def;
+        QCOMPARE(def.blockSize, 32);
+
+        // 默认配置生成的命令行必须是 -c 32
+        const QString cmd = HashcatRunner::joinCommand(
+            HashcatRunner::buildArgs(def, PathUtils::toPath(QStringLiteral("C:/w/a.hc22000")),
+                                     PathUtils::toPath(QStringLiteral("C:/w/d.txt")),
+                                     PathUtils::toPath(QStringLiteral("C:/w/password.txt"))));
+        QVERIFY2(cmd.contains(QStringLiteral("-c 32")),
+                 qPrintable(QStringLiteral("命令行应含 -c 32，实际: ") + cmd));
+        QVERIFY2(!cmd.contains(QStringLiteral("-c 1024")),
+                 qPrintable(QStringLiteral("命令行不应含 -c 1024，实际: ") + cmd));
+    }
+
+    /// 回归：「恢复默认」必须把**每个**字段还原成 HashcatConfig 的默认值。
+    /// 回归点：默认值只写在结构体里，但 resetDefaults() 曾手写一份字面量，
+    /// 结构体把 blockSize 默认从 1024 改成 32 之后它没跟着改 → 点一下"恢复默认"
+    /// 就把 1024 写回模型，经 buildArgs 变成真实的 -c 1024，让 hashcat 开跑前
+    /// 先建 1GB 缓存。这里逐字段比对，任何字段漏改/写死都会红。
+    void testResetDefaultsMatchesHashcatConfigDefaults()
+    {
+        const HashcatConfig d; // 唯一真源
+
+        HashcatConfigModel m;
+        // 先全部改偏，确保 resetDefaults 真的逐字段生效（而不是"本来就没改过"）
+        m.setMode(22000);
+        m.setAttackMode(3);
+        m.setWorkload(1);
+        m.setDevices(QStringLiteral("2"));
+        m.setDeviceIds(QStringLiteral("7"));
+        m.setBlockSize(1024);
+        m.setForce(false);
+        m.setStatus(false);
+        m.setStatusTimer(3);
+        m.setRules({ QStringLiteral("best64.rule") });
+        m.setMask(QStringLiteral("?d?d?d?d"));
+        m.setSession(QStringLiteral("sess"));
+        m.setRestore(true);
+        m.setExtraArgs(QStringLiteral("--foo"));
+
+        m.resetDefaults();
+
+        QCOMPARE(m.mode(), d.mode);
+        QCOMPARE(m.attackMode(), d.attackMode);
+        QCOMPARE(m.workload(), d.workload);
+        QCOMPARE(m.devices(), QString::fromStdString(d.devices));
+        QCOMPARE(m.deviceIds(), QString::fromStdString(d.deviceIds));
+        QCOMPARE(m.blockSize(), d.blockSize);
+        QCOMPARE(m.force(), d.force);
+        QCOMPARE(m.status(), d.status);
+        QCOMPARE(m.statusTimer(), d.statusTimer);
+        QVERIFY(m.rules().isEmpty());
+        QCOMPARE(m.mask(), QString::fromStdString(d.mask));
+        QCOMPARE(m.session(), QString::fromStdString(d.session));
+        QCOMPARE(m.restore(), d.restore);
+        QCOMPARE(m.extraArgs(), QString::fromStdString(d.extraArgs));
+
+        // 关键字段单独点名：blockSize 恢复成 32 而不是旧的 1024
+        QCOMPARE(m.blockSize(), 32);
+        // 恢复后的配置真正跑起来时命令行里必须是 -c 32
+        const QString cmd = m.commandPreview(QStringLiteral("C:/w/a.hc22000"),
+                                            QStringLiteral("C:/w/d.txt"),
+                                            QStringLiteral("C:/w/password.txt"),
+                                            QStringLiteral("C:/w/x.potfile"));
+        QVERIFY2(cmd.contains(QStringLiteral("-c 32")),
+                 qPrintable(QStringLiteral("恢复默认后的预览应含 -c 32，实际: ") + cmd));
+        QVERIFY2(!cmd.contains(QStringLiteral("-c 1024")),
+                 qPrintable(QStringLiteral("恢复默认后的预览不应含 -c 1024，实际: ") + cmd));
+    }
+
+    /// 回归：参数面板快照的键名必须在「模型产出」与「跑包消费」两侧完全一致。
+    /// configFromMap 的语义是「缺键即默认」，所以键名写错/拼错不会报错也不会崩，
+    /// 只会静默变成默认 workload 4 / statusTimer 10（表现为"参数改了没用"）。
+    /// 键名现已收敛到 tools/HashcatConfigKeys.h 一处；这里做全字段往返把它钉死。
+    void testConfigMapKeySetRoundTripsThroughRunner()
+    {
+        HashcatConfigModel m;
+        m.setMode(22000);
+        m.setAttackMode(3);
+        m.setWorkload(2);
+        m.setDevices(QStringLiteral("1,2"));
+        m.setDeviceIds(QStringLiteral("7"));
+        m.setBlockSize(64);
+        m.setForce(false);
+        m.setStatus(false);
+        m.setStatusTimer(7);
+        m.setRules({ QStringLiteral("best64.rule"), QStringLiteral("dive.rule") });
+        m.setMask(QStringLiteral("?d?d?d?d"));
+        m.setSession(QStringLiteral("sess1"));
+        m.setRestore(true);
+        m.setExtraArgs(QStringLiteral("--foo --bar"));
+
+        const QVariantMap map = m.toMap();
+        // 键数必须正好是 14：多一个键就是"某个字段忘了接线"，少一个就是"白写了"
+        QCOMPARE(map.size(), 14);
+        for (const QString& k : { keys::kMode, keys::kAttackMode, keys::kWorkload,
+                                  keys::kDevices, keys::kDeviceIds, keys::kBlockSize,
+                                  keys::kForce, keys::kStatus, keys::kStatusTimer,
+                                  keys::kRules, keys::kMask, keys::kSession,
+                                  keys::kRestore, keys::kExtraArgs })
+            QVERIFY2(map.contains(k), qPrintable(QStringLiteral("快照缺键: ") + k));
+
+        // 跑包侧逐字段还原，不允许任何一个字段悄悄落回默认值
+        const HashcatConfig c =
+            HashcatRunner::configFromMap(map, PathUtils::toPath(QStringLiteral("C:/w/x.potfile")));
+        QCOMPARE(c.mode, 22000);
+        QCOMPARE(c.attackMode, 3);
+        QCOMPARE(c.workload, 2);
+        QCOMPARE(c.devices, std::string("1,2"));
+        QCOMPARE(c.deviceIds, std::string("7"));
+        QCOMPARE(c.blockSize, 64);
+        QCOMPARE(c.force, false);
+        QCOMPARE(c.status, false);
+        QCOMPARE(c.statusTimer, 7);
+        QCOMPARE(c.rules.size(), size_t(2));
+        QCOMPARE(c.rules[0], std::string("best64.rule"));
+        QCOMPARE(c.mask, std::string("?d?d?d?d"));
+        QCOMPARE(c.session, std::string("sess1"));
+        QCOMPARE(c.restore, true);
+        QCOMPARE(c.extraArgs, std::string("--foo --bar"));
+
+        // 丢任意一个键都必须**只**让那个字段回落默认，其余不受影响
+        QVariantMap noBlock = map;
+        noBlock.remove(keys::kBlockSize);
+        QCOMPARE(HashcatRunner::configFromMap(noBlock).blockSize, 32);
+        QCOMPARE(HashcatRunner::configFromMap(noBlock).statusTimer, 7);
+    }
+
+    /// 回归：setConfigMap 的合并语义下，recordsLines 也必须是「整体替换」而非追加。
+    /// 回归点：改成"以现有配置为基线逐键合并"时只给 inputFiles/dictPaths 加了
+    /// clear()，recordsLines 仍 push_back 追加到旧值 → 同一进程内第二次跑包把
+    /// 本轮记录追加到上一轮残留之后，待跑数翻倍、临时 hc22000 出现重复行。
+    /// （此前没有任何测试连传两次 recordsLines，这条回归才溜过去）
+    void testConfigMapRecordsLinesReplacesInsteadOfAppending()
+    {
+        PipelineRunner runner;
+        runner.setConfigMap({
+            { QStringLiteral("recordsLines"), QStringList{ QStringLiteral("WPA*01*rec1") } },
+        });
+        QCOMPARE(runner.config().recordsLines.size(), size_t(1));
+
+        // 第二次传不同的记录：必须仍然只有 1 条
+        runner.setConfigMap({
+            { QStringLiteral("recordsLines"), QStringList{ QStringLiteral("WPA*01*rec2") } },
+        });
+        QCOMPARE(runner.config().recordsLines.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(runner.config().recordsLines.front()),
+                 QStringLiteral("WPA*01*rec2"));
+
+        // 传空列表 = 显式清空（与 dictPaths 语义一致）
+        runner.setConfigMap({
+            { QStringLiteral("recordsLines"), QStringList{} },
+        });
+        QCOMPARE(runner.config().recordsLines.size(), size_t(0));
+
+        // 不传该键则保持不变（转换路径靠这条守住参数面板快照）
+        runner.setConfigMap({
+            { QStringLiteral("recordsLines"), QStringList{ QStringLiteral("WPA*01*rec3") } },
+        });
+        runner.setConfigMap({
+            { QStringLiteral("workDir"), QStringLiteral("C:/wd") },
+        });
+        QCOMPARE(runner.config().recordsLines.size(), size_t(1));
+    }
+
+    /// 回归：`-a 3` 掩码攻击**不需要字典**，不能被"没有可用字典"掐掉。
+    /// 回归点：空字典检查排在 maskAttack 判定之前，掩码用户会收到
+    /// "勾选的字典路径都不存在"这种纯误报（Main.qml 对 attackMode 3 早已放行）。
+    /// 用一个不存在的 hashcat 路径让管线在启动子进程处失败：只要**不是**字典
+    /// 检查先拦下，就说明掩码判定已前移。
+    void testMaskAttackWithoutDictionariesIsNotAborted()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto tmpPath = PathUtils::toPath(tmp.path());
+
+        PipelineRunner runner;
+        QString error;
+        QSignalSpy finishedSpy(&runner, &PipelineRunner::finished);
+        QSignalSpy logSpy(&runner, &PipelineRunner::logMessage);
+        QObject::connect(&runner, &PipelineRunner::errorOccurred,
+                         [&](const QString& m) { error = m; });
+
+        runner.setConfigMap({
+            { QStringLiteral("workDir"),        PathUtils::toQString(tmpPath) },
+            { QStringLiteral("mergedHashFile"), PathUtils::toQString(tmpPath / "HB.hc22000") },
+            { QStringLiteral("dictPaths"),      QStringList{} },   // 一个字典都没勾
+            { QStringLiteral("hashcatToolPath"), PathUtils::toQString(tmpPath / "no-such-hashcat.exe") },
+            { QStringLiteral("potfilePath"),    PathUtils::toQString(tmpPath / "x.potfile") },
+            { QStringLiteral("outFile"),        PathUtils::toQString(tmpPath / "password.txt") },
+            { QStringLiteral("historyFile"),    PathUtils::toQString(tmpPath / "ran.hc22000") },
+            { QStringLiteral("crackedFile"),    PathUtils::toQString(tmpPath / "cracked.txt") },
+            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoExportCracked"), false },
+            { QStringLiteral("hashcatParams"),  QVariantMap{
+                { QStringLiteral("attackMode"), 3 },
+                { QStringLiteral("mask"), QStringLiteral("?d?d?d?d?d?d?d?d") } } },
+        });
+        runner.start();
+        // 等管线结束（工具路径不存在会在启动子进程处失败，但**不该**是字典检查拦下）
+        QVERIFY(finishedSpy.wait(15000));
+
+        // 关键：不得是"没有字典"这一类中止
+        QVERIFY2(!error.contains(QStringLiteral("字典")),
+                 qPrintable(QStringLiteral("掩码攻击被字典检查误拦: ") + error));
+        // 并且确实进入了跑包阶段（日志里有掩码攻击字样）
+        bool sawMask = false;
+        for (const QList<QVariant>& args : logSpy)
+            if (args.first().toString().contains(QStringLiteral("掩码攻击")))
+                sawMask = true;
+        QVERIFY2(sawMask, "应已按掩码攻击开跑（而非被字典检查中止）");
+    }
+
+    /// 回归：字典存在性预过滤——勾选的字典全都不存在时必须中止并**列出路径**，
+    /// 而不是丢一个不含任何路径的通用错误；一个都没勾时文案要与之区分。
+    void testMissingDictionariesAbortListsPaths()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto tmpPath = PathUtils::toPath(tmp.path());
+        // 构造一个确实不存在的路径（临时目录下的唯一子目录）
+        const QString ghost = PathUtils::toQString(tmpPath / "ghost-dict.txt");
+
+        PipelineRunner runner;
+        QString error;
+        QSignalSpy errorSpy(&runner, &PipelineRunner::errorOccurred);
+        QObject::connect(&runner, &PipelineRunner::errorOccurred,
+                         [&](const QString& m) { error = m; });
+
+        runner.setConfigMap({
+            { QStringLiteral("workDir"),        PathUtils::toQString(tmpPath) },
+            { QStringLiteral("mergedHashFile"), PathUtils::toQString(tmpPath / "HB.hc22000") },
+            { QStringLiteral("dictPaths"),      QStringList{ ghost } },
+            { QStringLiteral("hashcatToolPath"), PathUtils::toQString(tmpPath / "no-such-hashcat.exe") },
+            { QStringLiteral("potfilePath"),    PathUtils::toQString(tmpPath / "x.potfile") },
+            { QStringLiteral("outFile"),        PathUtils::toQString(tmpPath / "password.txt") },
+            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoExportCracked"), false },
+            // attackMode 0 = 字典攻击：必须要求字典
+            { QStringLiteral("hashcatParams"), QVariantMap{ { QStringLiteral("attackMode"), 0 } } },
+        });
+        runner.start();
+        QVERIFY(errorSpy.wait(10000));
+
+        QVERIFY2(error.contains(ghost),
+                 qPrintable(QStringLiteral("中止文案必须列出被丢的完整路径，实际: ") + error));
+        QVERIFY2(!error.contains(QStringLiteral("没有勾选")),
+                 qPrintable(QStringLiteral("勾了但不存在，不该用『没有勾选』文案: ") + error));
     }
 };
 

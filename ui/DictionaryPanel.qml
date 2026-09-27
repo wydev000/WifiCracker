@@ -17,6 +17,14 @@ Rectangle {
     radius: root.themeManager.radiusLarge
     color: root.themeManager.surfaceAlt
 
+    // 面板被切到前台时重探一遍可用性：添加时写下的 exists 只是那一刻的快照，
+    // 拔盘 / 删文件 / 之后才补上的字典都只有重新 stat 才知道。
+    // 跑包中不探：hashcat 正持着字典句柄，可能被误判成「不可读」（此时按钮也禁用）
+    onVisibleChanged: {
+        if (visible && !root.running)
+            root.dictionaryModel.refreshExists()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
@@ -75,7 +83,7 @@ Rectangle {
                     objectName: "addDictButton"
                     Layout.fillHeight: true
                     enabled: !root.running
-                    ToolTip.text: qsTr("添加字典文件")
+                    ToolTip.text: qsTr("添加字典文件或文件夹（推荐选文件夹：hashcat 可直接命中字典索引，秒开 GPU）")
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
                     onClicked: root.addDictDialog.openAtSaved()
@@ -94,6 +102,23 @@ Rectangle {
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
                     onClicked: root.dictionaryModel.clear()
+                }
+
+                // ── 状态刷新（exists 只在添加时算过一次，磁盘变动后需手动/自动重探）──
+                Button {
+                    text: qsTr("⟳ 刷新")
+                    flat: true
+                    implicitWidth: 66
+                    implicitHeight: 22
+                    padding: 4
+                    palette.buttonText: root.themeManager.textSecondary
+                    objectName: "refreshDictButton"
+                    Layout.fillHeight: true
+                    enabled: !root.running
+                    ToolTip.text: qsTr("重新检查字典是否仍可用（拔盘、删文件后使用）")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    onClicked: root.dictionaryModel.refreshExists()
                 }
 
                 ToolSeparator {
@@ -251,12 +276,18 @@ Rectangle {
             }
 
             delegate: Rectangle {
+                id: dictRow
                 width: ListView.view.width
                 height: 30
                 radius: root.themeManager.radiusSmall
                 color: index === dictView.currentIndex
                        ? root.themeManager.rowSelected
                        : index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                // 不可用行的语义色：「存在但打不开」橙色提醒，缺失 / 路径异常（过长、
+                // 盘符不可用）红色；正常行沿用各自原有的深浅层次
+                readonly property color badColor: model.state === "unreadable"
+                        ? root.themeManager.warning
+                        : root.themeManager.error
 
                 HoverHandler { id: rowHover }
 
@@ -283,14 +314,20 @@ Rectangle {
                         Layout.preferredWidth: root.nameColWidth
                         Layout.minimumWidth: root.nameColWidth
                         Layout.maximumWidth: root.nameColWidth
-                        color: model.exists ? root.themeManager.textPrimary : root.themeManager.error
+                        color: model.state === "ok" ? root.themeManager.textPrimary
+                                                     : dictRow.badColor
                     }
                     Label {
                         text: model.filePath
                         elide: Text.ElideMiddle
                         Layout.fillWidth: true
-                        color: model.exists ? root.themeManager.textSecondary : root.themeManager.error
+                        color: model.state === "ok" ? root.themeManager.textSecondary
+                                                     : dictRow.badColor
                         font.pixelSize: 11
+                        // 不可用时把原因（缺失 / 不可读 / 路径异常）挂在提示气泡上
+                        ToolTip.text: model.reason
+                        ToolTip.visible: rowHover.hovered && model.state !== "ok"
+                        ToolTip.delay: 500
                     }
                     // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示
                     Item {

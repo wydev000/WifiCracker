@@ -6,6 +6,8 @@
 #include "../parser/CrackedListParser.h"
 #include "../tools/HashcatRunner.h"
 #include "../tools/PcapConverter.h"
+#include "../utils/Encoding.h"
+#include "../utils/OutputFramer.h"
 #include "../utils/PathUtils.h"
 
 #include <QFileInfo>
@@ -43,25 +45,45 @@ void PipelineRunner::setConfig(const PipelineConfig& config)
     m_config = config;
 }
 
+PipelineConfig PipelineRunner::config() const
+{
+    std::scoped_lock lk(m_configMutex);
+    return m_config;
+}
+
+/// 逐键合并进当前配置（不整体替换）。
+/// QML 两处调用传入的键集不同：autoConvertMerge（转换+合并）不传 hashcatParams /
+/// recordsLines / auto* 开关，doStartCrack（跑包）才传。若整体替换，转换路径会把
+/// 参数面板快照清空，配合 configFromMap 的"缺失即默认"语义 → 跑包静默
+/// 回落到 HashcatConfig 结构体默认值（工作负载恒为 4、statusTimer 恒为 10）。
 void PipelineRunner::setConfigMap(const QVariantMap& map)
 {
-    PipelineConfig cfg;
+    std::scoped_lock lk(m_configMutex);
+    PipelineConfig cfg = m_config; // 以现有配置为基线，map 里缺的键保持不变
     if (map.contains(QStringLiteral("workDir")))
         cfg.workDir = PathUtils::toPath(map[QStringLiteral("workDir")].toString());
     if (map.contains(QStringLiteral("mergedHashFile")))
         cfg.mergedHashFile = PathUtils::toPath(map[QStringLiteral("mergedHashFile")].toString());
     if (map.contains(QStringLiteral("inputFiles"))) {
+        // 合并语义下必须先清空再填（原来整体替换时 cfg 是空构造，只能 emplace_back 追加）
         const auto list = map[QStringLiteral("inputFiles")].toStringList();
+        cfg.inputFiles.clear();
+        cfg.inputFiles.reserve(list.size());
         for (const auto& s : list)
             cfg.inputFiles.emplace_back(PathUtils::toPath(s));
     }
     if (map.contains(QStringLiteral("dictPaths"))) {
         const auto list = map[QStringLiteral("dictPaths")].toStringList();
+        cfg.dictPaths.clear();
+        cfg.dictPaths.reserve(list.size());
         for (const auto& s : list)
             cfg.dictPaths.emplace_back(PathUtils::toPath(s));
     }
     if (map.contains(QStringLiteral("recordsLines"))) {
         const auto list = map[QStringLiteral("recordsLines")].toStringList();
+        // 同样必须先清空：合并语义下 append 会把本轮记录追加到上一轮残留之后，
+        // 导致待跑数翻倍、临时 hc22000 里出现重复行
+        cfg.recordsLines.clear();
         cfg.recordsLines.reserve(list.size());
         for (const auto& s : list)
             cfg.recordsLines.push_back(s.toStdString());
@@ -84,7 +106,6 @@ void PipelineRunner::setConfigMap(const QVariantMap& map)
         cfg.autoExportCracked = map[QStringLiteral("autoExportCracked")].toBool();
     if (map.contains(QStringLiteral("hashcatParams")))
         cfg.hashcatParams = map[QStringLiteral("hashcatParams")].toMap();
-    std::scoped_lock lk(m_configMutex);
     m_config = std::move(cfg);
 }
 
@@ -187,13 +208,13 @@ void PipelineRunner::setPaused(bool paused)
         return;
     // 即时反映到状态显示：hashcat 基变速箱被 OS 线程挂起，不会自行输出 Paused
     // 状态块，须由管线主动补发，避免 UI 停留在“运行中”。
-    // 此处为跨线程写 m_statusStatus（worker 的状态块并发读写），用锁保护
+    // 主线程写、worker 并发读写的整组状态都在 m_statusMutex 保护下
     {
-        std::scoped_lock lk(m_statusStatusMutex);
+        std::scoped_lock lk(m_statusMutex);
         m_statusStatus = paused ? QStringLiteral("已暂停")
                                 : QStringLiteral("运行中");
+        emitStatusInfoLocked();
     }
-    emitStatusInfo();
     emit pausedChanged(paused);
 }
 
@@ -216,9 +237,16 @@ bool PipelineRunner::cacheMatchesInputs(const PipelineConfig& cfg) const
     return true;
 }
 
+void PipelineRunner::emitLog(QStringView line)
+{
+    emit logMessage(line.toString());
+}
+
 void PipelineRunner::emitLog(const std::string& line)
 {
-    emit logMessage(QString::fromStdString(line));
+    // std::string 里的日志文案一律是 UTF-8（我们自己拼的字面量与
+    // QString::toStdString 的产物），显式 fromUtf8 而不是隐式 fromStdString
+    emit logMessage(QString::fromUtf8(line.data(), int(line.size())));
 }
 
 void PipelineRunner::emitProgress(PipelineStage stage, const std::string& msg)
@@ -246,12 +274,44 @@ void PipelineRunner::parseCrackLine(const std::string& line,
                                     const std::filesystem::path& dict,
                                     const PipelineConfig& cfg)
 {
-    QString s = QString::fromUtf8(line);
+    parseCrackLine(QString::fromUtf8(line.data(), int(line.size())), dict, cfg);
+}
+
+void PipelineRunner::parseCrackLine(const QString& line,
+                                    const std::filesystem::path& dict,
+                                    const PipelineConfig& cfg)
+{
+    QString s = line;
     // 去掉 ANSI 转义（hashcat 状态刷新会输出 \x1b[2J 等控制序列）
     s.remove(QRegularExpression(QStringLiteral("\x1B\\[[0-9;]*[A-Za-z]")));
     s = s.trimmed();
     if (s.isEmpty())
         return;
+
+    // 构建字典缓存的进度行：hashcat 在真正开跑前要把整个词表读进内存（大字典
+    // 要几十秒~几分钟），期间**没有任何状态块**，不接进状态栏的话界面看起来
+    // 就是「一直读磁盘、卡住了」。这里把它的进度直接映射到状态/进度条。
+    // 整组状态在 m_statusMutex 下统一更新：主线程 setPaused 会并发读写，
+    // 且本函数末尾要持锁补发状态，故整段持锁（m_statusBlockStart /
+    // m_statusCachePct 是 worker 内部状态，不入锁）
+    std::unique_lock lk(m_statusMutex);
+
+    const int cachePct = OutputFraming::cacheBuildPercent(s);
+    if (cachePct >= 0) {
+        // 进度点很密（大字典可上千条），整数百分比变化才发信号
+        if (cachePct == m_statusCachePct)
+            return;
+        m_statusCachePct = cachePct;
+        m_statusProgress = cachePct;
+        m_statusProgressText =
+            QStringLiteral("字典缓存 %1%").arg(cachePct);
+        m_statusSpeedHs = 0.0;
+        m_statusCracked = 0;
+        m_statusStatus = QStringLiteral("构建字典缓存");
+        m_statusEta.clear();
+        emitStatusInfoLocked();
+        return;
+    }
 
     const int colon = s.indexOf(QLatin1Char(':'));
     if (colon <= 0)
@@ -270,10 +330,7 @@ void PipelineRunner::parseCrackLine(const std::string& line,
         m_statusCracked = 0;
         m_statusTotal = 0;
         m_statusDict = PathUtils::toQString(dict.filename());
-        {
-            std::scoped_lock lk(m_statusStatusMutex);
-            m_statusStatus.clear();
-        }
+        m_statusStatus.clear();
         m_statusEta.clear();
         return;
     }
@@ -296,7 +353,6 @@ void PipelineRunner::parseCrackLine(const std::string& line,
             mapped = QStringLiteral("已暂停");
         else
             mapped = v;
-        std::scoped_lock lk(m_statusStatusMutex);
         m_statusStatus = mapped;
         return;
     }
@@ -362,7 +418,10 @@ void PipelineRunner::parseCrackLine(const std::string& line,
             m_statusProgressText = value;
         }
         if (m_statusBlockStart) {
-            emitStatusInfo();
+            emitStatusInfoLocked();
+            // emitCrackedRecords 内部要先读 password.txt / cracked.txt 再发信号，
+            // 是磁盘 I/O：先放锁，别让主线程 setPaused（补发状态）被它堵住。
+            lk.unlock();
             // emitCrackedRecords 内部先把 password.txt 新行并入已破解文件并更新
             // worker 缓存（m_crackedKeys / m_crackedPwdByKey），再同步 WIFI 列表——
             // 保证刚破解行的密码缓存无滞后即可命中
@@ -626,13 +685,8 @@ void PipelineRunner::loadCrackedFileState(const PipelineConfig& cfg)
     m_crackedStateLoaded = true;
 }
 
-void PipelineRunner::emitStatusInfo()
+QVariantMap PipelineRunner::statusSnapshotLocked() const
 {
-    QString status;
-    {
-        std::scoped_lock lk(m_statusStatusMutex);
-        status = m_statusStatus;
-    }
     QVariantMap info;
     // 只显示文件名（不显示完整路径）
     info[QStringLiteral("dict")] = QFileInfo(m_statusDict).fileName();
@@ -641,28 +695,46 @@ void PipelineRunner::emitStatusInfo()
     info[QStringLiteral("progressText")] = m_statusProgressText;
     info[QStringLiteral("cracked")] = m_statusCracked;
     info[QStringLiteral("total")] = m_statusTotal;
-    info[QStringLiteral("status")] = status;
+    info[QStringLiteral("status")] = m_statusStatus;
     info[QStringLiteral("eta")] = m_statusEta;
+    return info;
+}
+
+void PipelineRunner::emitStatusInfo()
+{
+    // 一次锁、一次快照：整组状态（QString 尤其）拷进局部后才发射，
+    // 避免与 worker 的并发写/clear() 构成数据竞争与 UAF
+    const QVariantMap info = [this] {
+        std::scoped_lock lk(m_statusMutex);
+        return statusSnapshotLocked();
+    }();
     emit crackStatusChanged(info);
+}
+
+void PipelineRunner::emitStatusInfoLocked()
+{
+    emit crackStatusChanged(statusSnapshotLocked());
 }
 
 void PipelineRunner::resetStatusForDict(const std::filesystem::path& dict,
                                         const PipelineConfig& cfg)
 {
     m_statusBlockStart = false;
-    m_statusSpeedHs = 0.0;
-    m_statusProgressText = QStringLiteral("0%");
-    m_statusProgress = 0.0;
-    m_statusCracked = 0;
-    m_statusTotal = int(cfg.recordsLines.size());
-    m_statusDict = dict.empty() ? QString()
-                                : PathUtils::toQString(dict.filename());
+    m_statusCachePct = -1;
     {
-        std::scoped_lock lk(m_statusStatusMutex);
+        // 整组一次持锁更新并补发，避免与主线程 setPaused 交错出半新半旧的状态
+        std::scoped_lock lk(m_statusMutex);
+        m_statusSpeedHs = 0.0;
+        m_statusProgressText = QStringLiteral("0%");
+        m_statusProgress = 0.0;
+        m_statusCracked = 0;
+        m_statusTotal = int(cfg.recordsLines.size());
+        m_statusDict = dict.empty() ? QString()
+                                    : PathUtils::toQString(dict.filename());
         m_statusStatus = QStringLiteral("运行中");
+        m_statusEta.clear();
+        emitStatusInfoLocked();
     }
-    m_statusEta.clear();
-    emitStatusInfo();
 }
 
 void PipelineRunner::emitCrackedRecords(const PipelineConfig& cfg)
@@ -710,10 +782,34 @@ void PipelineRunner::runPipeline(bool crack)
     // B5：worker 只在入口经锁快照一次配置为局部 cfg，其后本次管线全部使用局部
     // 副本——主线程 setConfigMap（如排队跑包前更新）不再与 worker 的 m_config
     // 并发读写，消除数据竞争。密勒缓存以下每次运行重置，重新从文件增量起步。
-    const PipelineConfig cfg = [this] {
+    const PipelineConfig cfgBase = [this] {
         std::scoped_lock lk(m_configMutex);
         return m_config;
     }();
+    // 剔除「路径已不存在」的字典（磁盘移除/路径写错）。目录必须保留：hashcat
+    // 原生支持把文件夹当词表，会逐个跑目录下的文件。
+    PipelineConfig cfg = cfgBase;
+    std::vector<std::filesystem::path> droppedDicts;
+    if (!cfg.dictPaths.empty()) {
+        std::vector<std::filesystem::path> usable;
+        usable.reserve(cfg.dictPaths.size());
+        for (const auto& p : cfg.dictPaths) {
+            std::error_code ec;
+            if (!std::filesystem::exists(p, ec)) {
+                // 打完整路径而非文件名：同名不同目录无法区分，末尾带分隔符时
+                // filename() 还是空串。ec 区分「不存在」与「不可读」两种原因。
+                droppedDicts.push_back(p);
+                emitLog(QStringLiteral("[跳过字典] %1（%2）")
+                             .arg(PathUtils::toQString(p),
+                                  ec ? QString::fromStdString(ec.message())
+                                     : QStringLiteral("文件不存在"))
+                             .toStdString());
+                continue;
+            }
+            usable.push_back(p);
+        }
+        cfg.dictPaths = std::move(usable);
+    }
     m_outfileStateValid = false;
     m_outfileOffset = 0;
     m_outfileSigValid = false;
@@ -937,13 +1033,37 @@ for (const auto& rec : r.records) {
         return;
     }
 
+    // 参数面板参数（HashcatConfigModel 快照）→ HashcatRunner 配置；
+    // 映射逻辑与参数面板「命令行预览」共用 HashcatRunner::configFromMap，
+    // 避免两处各自维护字段列表而漂移。potfile 输出位置由配置强制指定：
+    // hashcat 与 UI 读取/导出必须读同一文件
+    const HashcatConfig hcConfig =
+        HashcatRunner::configFromMap(cfg.hashcatParams, cfg.potfilePath);
+
+    // 掩码攻击（-a 3）不需要字典。必须**先**判定攻击模式再判字典是否可用：
+    // Main.qml 对 attackMode 3 特意放行字典检查，这里若先查字典，
+    // 掩码用户会被"勾选的字典路径都不存在"这种纯误报掐掉。
+    const bool maskAttack = hcConfig.attackMode == 3;
+
     // 阶段4: 加载字典
     emitProgress(PipelineStage::LoadingDictionaries, "加载字典...");
     emitLog("[信息] 加载字典...");
-    if (cfg.dictPaths.empty()) {
+    if (cfg.dictPaths.empty() && !maskAttack) {
+        // 两种"没字典"要分开报：用户一个都没勾 vs 勾选的被存在性过滤全丢掉
+        const QString msg =
+            droppedDicts.empty()
+                ? QStringLiteral("没有勾选任何字典，请先在字典列表中勾选")
+                : (QStringLiteral("勾选的 %1 个字典路径都不存在：\n%2")
+                       .arg(droppedDicts.size())
+                       .arg([&droppedDicts] {
+                           QStringList l;
+                           for (const auto& p : droppedDicts)
+                               l << QStringLiteral("  • ") + PathUtils::toQString(p);
+                           return l.join(QLatin1Char('\n'));
+                       }()));
         emitProgress(PipelineStage::Error, "没有可用的字典");
-        emitLog("[错误] 没有可用的字典");
-        emit errorOccurred(QStringLiteral("请至少勾选一个字典"));
+        emitLog(QStringLiteral("[错误] %1").arg(msg).toStdString());
+        emit errorOccurred(msg);
         finalize(1);
         return;
     }
@@ -964,49 +1084,7 @@ for (const auto& rec : r.records) {
         std::filesystem::create_directories(cfg.outFile.parent_path(), outEc);
     }
 
-    // 参数面板参数（HashcatConfigModel 快照）→ HashcatRunner 配置；
-    // 缺失字段保持 HashcatConfig 默认值
-    HashcatConfig hcConfig;
-    const auto& hp = cfg.hashcatParams;
-    if (hp.contains(QStringLiteral("mode")))
-        hcConfig.mode = hp.value(QStringLiteral("mode")).toInt();
-    if (hp.contains(QStringLiteral("attackMode")))
-        hcConfig.attackMode = hp.value(QStringLiteral("attackMode")).toInt();
-    if (hp.contains(QStringLiteral("workload")))
-        hcConfig.workload = hp.value(QStringLiteral("workload")).toInt();
-    if (hp.contains(QStringLiteral("devices")))
-        hcConfig.devices = hp.value(QStringLiteral("devices")).toString().toStdString();
-    if (hp.contains(QStringLiteral("deviceIds")))
-        hcConfig.deviceIds = hp.value(QStringLiteral("deviceIds")).toString().toStdString();
-    if (hp.contains(QStringLiteral("blockSize")))
-        hcConfig.blockSize = hp.value(QStringLiteral("blockSize")).toInt();
-    if (hp.contains(QStringLiteral("force")))
-        hcConfig.force = hp.value(QStringLiteral("force")).toBool();
-    if (hp.contains(QStringLiteral("status")))
-        hcConfig.status = hp.value(QStringLiteral("status")).toBool();
-    if (hp.contains(QStringLiteral("statusTimer")))
-        hcConfig.statusTimer = hp.value(QStringLiteral("statusTimer")).toInt();
-    if (hp.contains(QStringLiteral("rules"))) {
-        const auto list = hp.value(QStringLiteral("rules")).toStringList();
-        std::vector<std::string> rules;
-        rules.reserve(list.size());
-        for (const auto& r : list)
-            rules.push_back(r.toStdString());
-        hcConfig.rules = std::move(rules);
-    }
-    if (hp.contains(QStringLiteral("mask")))
-        hcConfig.mask = hp.value(QStringLiteral("mask")).toString().toStdString();
-    if (hp.contains(QStringLiteral("session")))
-        hcConfig.session = hp.value(QStringLiteral("session")).toString().toStdString();
-    if (hp.contains(QStringLiteral("restore")))
-        hcConfig.restore = hp.value(QStringLiteral("restore")).toBool();
-    if (hp.contains(QStringLiteral("extraArgs")))
-        hcConfig.extraArgs = hp.value(QStringLiteral("extraArgs")).toString().toStdString();
-    // 指定 potfile 输出位置：hashcat 与 UI 读取/导出必须读同一文件
-    hcConfig.potfilePath = cfg.potfilePath;
-
     // 掩码攻击（-a 3）无需字典：即使字典没勾选也至少执行一轮
-    const bool maskAttack = hcConfig.attackMode == 3;
     const size_t dictCount =
         cfg.dictPaths.empty() ? 1 : cfg.dictPaths.size();
 
@@ -1028,38 +1106,61 @@ for (const auto& rec : r.records) {
         resetStatusForDict(dict, cfg);
         emitLog("[信息] 开始跑包 (" + label + ")");
 
+        // 输出分帧器 + 缓存进度日志节流状态（每轮字典重置）
+        OutputFraming::OutputFramer framer;
+        int lastLoggedCachePct = -1;
+
+        // 统一处理分帧后的一条记录：剥 ANSI、去空行、缓存进度按整数百分比节流、
+        // 进日志视图 + 状态解析。增量路径走子进程字节块，收尾路径走进程退出后的残片
+        const auto consumeRecords = [this, &dict, &cfg, &lastLoggedCachePct](
+                                        const QList<QString>& records) {
+            // hashcat 输出含 \x1B[2J 等重绘序列，剥掉再进日志/状态匹配
+            static const QRegularExpression ansiRe(
+                QStringLiteral("\x1B\\[[0-9;]*[A-Za-z]"));
+            // hashcat 每个交互状态块以菜单提示行收尾：
+            //   [s]tatus [p]ause [b]ypass [c]heckpoint [f]inish [q]uit =>
+            // 只在块结束后补一个空行分隔（逐行回调，不能给每行都垫空白）
+            static const QString menuEnd(
+                QStringLiteral("[s]tatus [p]ause [b]ypass"));
+            bool blockEnded = false;
+            for (const QString& part : records) {
+                QString t = part;
+                t.remove(ansiRe);
+                t = t.trimmed();
+                if (t.isEmpty())
+                    continue;
+                // 缓存构建进度点：大字典会连着输出几十~几千条，整数百分比
+                // 变化才写日志（状态/进度条每次都更新，不受节流影响）
+                // t 直接以 QString 往下传：转成 std::string 再解回 QString
+                // 是纯浪费（每条记录多 3 次堆分配 + 1 次 QString detach）
+                const int pct = OutputFraming::cacheBuildPercent(t);
+                if (pct >= 0) {
+                    if (pct != lastLoggedCachePct) {
+                        lastLoggedCachePct = pct;
+                        emitLog(t);
+                    }
+                } else {
+                    emitLog(t);
+                }
+                parseCrackLine(t, dict, cfg);
+                if (t.contains(menuEnd))
+                    blockEnded = true;
+            }
+            // 每个状态块（以菜单提示行结束）之后留一个空行，便于阅读
+            if (blockEnded)
+                emitLog("");
+        };
+
         const int code = HashcatRunner::runCrack(
             hcConfig, cfg.mergedHashFile, dict, cfg.outFile,
-            [this, &dict, &cfg](const std::string& line) {
-                // 清洗 hashcat 原始输出：\r 视为行分隔（hashcat 交互菜单用 \r
-                // 原地重绘，会把提示符与下一状态块黏在一起），同时剥离 ANSI 刷新序列，
-                // 丢弃纯空白行后全部进日志视图 + 状态解析
-                static const QRegularExpression ansiRe(
-                    QStringLiteral("\x1B\\[[0-9;]*[A-Za-z]"));
-                QString s = QString::fromUtf8(line);
-                s.remove(ansiRe);
-                s.replace(QLatin1Char('\r'), QLatin1Char('\n'));
-                const auto parts = s.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-                // hashcat 每个交互状态块以菜单提示行收尾：
-                //   [s]tatus [p]ause [b]ypass [c]heckpoint [f]inish [q]uit =>
-                // 只在块结束后补一个空行分隔（逐行回调，不能给每行都垫空白）
-                static const QString menuEnd(
-                    QStringLiteral("[s]tatus [p]ause [b]ypass"));
-                bool blockEnded = false;
-                for (const auto& part : parts) {
-                    const QString t = part.trimmed();
-                    if (t.isEmpty())
-                        continue;
-                    const std::string clean = t.toStdString();
-                    emitLog(clean);
-                    parseCrackLine(clean, dict, cfg);
-                    if (t.contains(menuEnd))
-                        blockEnded = true;
-                }
-                // 每个状态块（以菜单提示行结束）之后留一个空行，便于阅读
-                if (blockEnded)
-                    emitLog("");
+            // 子进程按字节块交付（见 HashcatRunner::runCrack：不能用 readLine
+            // 按换行分帧，构建字典缓存的进度点之间没有任何换行符）。这里用
+            // OutputFramer 统一按 '\n' / '\r' / 缓存进度前缀切记录
+            [&consumeRecords, &framer](const std::string& chunk) {
+                consumeRecords(framer.feed(chunk));
             }, &m_cancel, &m_paused, &m_finish);
+        // hashcat 已退出，末尾没有 \r/\n 的半行也交出去，别把最后一条状态吞了
+        consumeRecords(framer.flush());
 
         if (m_cancel.load()) {
             emitLog("[信息] 已取消");
@@ -1117,16 +1218,27 @@ for (const auto& rec : r.records) {
 
     persistCracked();
     if (cfg.autoAppendRan) {
-        emitLog("[信息] 追加已破解 AP 到 跑过文件...");
-        const auto appended =
-            RanApExcluder::appendRecords(cfg.historyFile, records);
-        emitLog("[信息] 已追加到跑过文件: " + std::to_string(appended) + " 条");
+        if (!droppedDicts.empty()) {
+            // 有字典被静默丢弃 → 本轮并未覆盖完整词表空间。若照常把**全部** AP
+            // 记为已跑过，下次 RanApExcluder 会把它们全排除，这些 AP 就永久退出
+            // 攻击面，而唯一证据只是一行 [跳过字典] 日志。故本轮不记账。
+            emitLog(QStringLiteral("[警告] 有 %1 个字典被跳过，本轮不追加「跑过文件」"
+                                   "（补齐字典路径后重跑即可）")
+                         .arg(droppedDicts.size())
+                         .toStdString());
+        } else {
+            emitLog("[信息] 追加已破解 AP 到 跑过文件...");
+            const auto appended =
+                RanApExcluder::appendRecords(cfg.historyFile, records);
+            emitLog("[信息] 已追加到跑过文件: " + std::to_string(appended) + " 条");
+        }
     }
     // 收尾再同步一次（幂等，确保终态变绿 + 计数）
     emitCrackedRecords(cfg);
 
     emitProgress(PipelineStage::Done, "跑包完成");
-    emitLog("[成功] 跑包完成");
+    emitLog(droppedDicts.empty() ? "[成功] 跑包完成"
+                                  : "[警告] 跑包完成（有字典被跳过，未记账）");
     finalize(exitCode);
 }
 

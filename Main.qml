@@ -11,7 +11,13 @@ ApplicationWindow {
     height: 700
     minimumWidth: 900
     minimumHeight: 600
-    title: qsTr("WifiTools — WiFi 破解工具")
+    title: qsTr("WifiTools — WiFi 破解工具 v%1").arg(root.appVersion)
+
+    // 应用版本号（来自 CMake 的 project(VERSION)，经 QCoreApplication::applicationVersion
+    // 传进来）。回退值刻意用 "dev" 而非某个数字版本：写死数字必然与真源漂移。
+    readonly property string appVersion: Qt.application.version || "dev"
+    // 更新日志资源（qt_add_resources 打进 wifitools_lib，ALIAS 固定为 :/CHANGELOG.md）
+    readonly property string changelogUrl: "qrc:/CHANGELOG.md"
 
     // ── 主题（Fusion 样式用 palette 定制，无附加属性）──
     palette.window:          themeManager.surface
@@ -170,7 +176,7 @@ ApplicationWindow {
             refreshWifiStates()
         }
         onErrorOccurred: (msg) => {
-            errorDialog.text = msg
+            errorDialog.showMessage(msg)
             errorDialog.open()
         }
     }
@@ -230,6 +236,8 @@ ApplicationWindow {
         }
         Menu {
             title: qsTr("帮助")
+            Action { objectName: "changelogMenuAction"; text: qsTr("更新日志"); onTriggered: changelogDialog.open() }
+            MenuSeparator {}
             Action { text: qsTr("关于"); onTriggered: aboutDialog.open() }
         }
     }
@@ -459,8 +467,11 @@ ApplicationWindow {
 
     FileDialog {
         id: addDictDialog
-        title: qsTr("选择字典文件")
-        fileMode: FileDialog.OpenFiles
+        // 必须允许选文件夹：hashcat 把「文件夹」当词表时走字典索引缓存，秒开 GPU；
+        // 而直接传单个 .txt 文件会每次重新扫描整个字典建索引（21 GiB 字典实测
+        // 要 3~9 分钟才启动 GPU）。详见 PathUtils::toNativeSeparators 的说明。
+        title: qsTr("选择字典文件或文件夹")
+        fileMode: FileDialog.OpenFiles | FileDialog.OpenFolder
         nameFilters: ["字典文件 (*.txt *.dic *.lst)", "所有文件 (*.*)"]
         property url lastFolder: {
             const saved = AppConfig.lastDialogDir("dict")
@@ -578,6 +589,44 @@ ApplicationWindow {
         modal: true
         padding: 16
         property alias text: errorLabel.text
+        // 不可用字典条目 [{path, state, reason}]：与 message 分开渲染，最多保留前
+        // badPathLimit 条，其余只报总数——单条消息里不拼 \n，译文不必带换行符
+        property var badPaths: []
+        property int badPathTotal: 0
+        readonly property int badPathLimit: 8
+        readonly property bool hasBadPaths: badPaths.length > 0
+
+        // 普通错误消息（顺带清掉上一次的路径清单）
+        function showMessage(msg) {
+            errorLabel.text = msg
+            badPaths = []
+            badPathTotal = 0
+        }
+
+        // 勾选的字典不可用：按「缺失 / 不可读 / 路径异常」分状态汇总，逐条列路径
+        function showBadPaths(entries) {
+            badPathTotal = entries.length
+            badPaths = entries.slice(0, badPathLimit)
+            let nMissing = 0
+            let nUnreadable = 0
+            let nPathError = 0
+            for (const e of entries) {
+                if (e.state === "missing") nMissing++
+                else if (e.state === "unreadable") nUnreadable++
+                else nPathError++
+            }
+            const parts = []
+            if (nMissing > 0)
+                parts.push(qsTr("缺失 %1 个").arg(nMissing))
+            if (nUnreadable > 0)
+                parts.push(qsTr("无法读取 %1 个").arg(nUnreadable))
+            if (nPathError > 0)
+                parts.push(qsTr("路径异常 %1 个").arg(nPathError))
+            errorLabel.text = parts.length > 0
+                ? qsTr("勾选的字典不可用（%1），已全部跳过，请修正后重试").arg(parts.join(qsTr("、")))
+                : qsTr("请至少勾选一个字典")
+        }
+
         // Qt 6.11 下 Dialog 不会自动居中（打开后落在窗口左上角），显式对父级居中
         x: Math.max(0, (parent.width - width) / 2)
         y: Math.max(0, (parent.height - height) / 2)
@@ -590,23 +639,116 @@ ApplicationWindow {
             badgeColor: themeManager.error
             glyph: "!"
         }
-        // 固定内容列宽：文本在 open 前设置会触发 implicitWidth 绑定循环（Fusion 样式），固定宽度可规避
+        // 固定内容列宽：文本在 open 前设置会触发 implicitWidth 绑定循环（Fusion 样式），固定宽度可规避。
+        // 高度同样封顶：无论错误信息多长、坏路径多少，页脚「确定」都不会被顶出窗口；
+        // 超长内容在 clip 里截断（完整原文在「日志」页）。
         contentItem: Item {
-            implicitWidth: 420
-            implicitHeight: errorCol.implicitHeight
-            Column {
+            implicitWidth: 460
+            implicitHeight: Math.min(320, errorCol.implicitHeight)
+            ColumnLayout {
                 id: errorCol
                 width: parent.width
+                height: parent.height
+                clip: true
                 spacing: 8
                 Label {
                     id: errorLabel
-                    width: parent.width
+                    Layout.fillWidth: true
+                    Layout.maximumHeight: 160
                     color: themeManager.textPrimary
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideRight
+                }
+
+                // 不可用字典路径：固定高度 + 内部滚动（参照 LogPanel 的列表写法），
+                // 行内用只读可框选的 TextEdit，路径能直接复制
+                Item {
+                    id: errorPathBox
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: errorDialog.hasBadPaths ? 160 : 0
+                    Layout.minimumHeight: errorDialog.hasBadPaths ? 160 : 0
+                    clip: true
+
+                    ListView {
+                        id: errorPathView
+                        objectName: "errorPathList"
+                        anchors.fill: parent
+                        anchors.rightMargin: 8 // 右侧给滚动条留位
+                        clip: true
+                        spacing: 6
+                        model: errorDialog.badPaths
+                        ScrollBar.vertical: ScrollBar {
+                            id: errorPathScrollBar
+                            parent: errorPathBox
+                            anchors.top: errorPathView.top
+                            anchors.bottom: errorPathView.bottom
+                            anchors.left: errorPathView.right
+                            width: 8
+                            policy: ScrollBar.AsNeeded
+                        }
+                        delegate: Item {
+                            width: ListView.view.width
+                            height: badPathCol.implicitHeight
+                            ColumnLayout {
+                                id: badPathCol
+                                width: parent.width
+                                spacing: 1
+                                TextEdit {
+                                    objectName: "errorPathRowText"
+                                    Layout.fillWidth: true
+                                    text: modelData.path
+                                    readOnly: true
+                                    selectByMouse: true
+                                    selectByKeyboard: true
+                                    persistentSelection: true
+                                    wrapMode: TextEdit.NoWrap
+                                    color: themeManager.textPrimary
+                                    font.family: themeManager.monoFont
+                                    font.pixelSize: 11
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.reason
+                                    color: modelData.state === "unreadable"
+                                           ? themeManager.warning : themeManager.error
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 超出显示上限时给出总数，避免用户以为「就这几个」
+                Label {
+                    visible: errorDialog.badPathTotal > errorDialog.badPaths.length
+                    text: qsTr("…共 %1 条，此处仅显示前 %2 条；完整列表见「字典」页")
+                              .arg(errorDialog.badPathTotal)
+                              .arg(errorDialog.badPaths.length)
+                    color: themeManager.textSecondary
+                    font.pixelSize: 11
+                    Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                 }
             }
         }
         footer: DialogFooterBar {
+            // 复制按钮：Item 包一层固定占位，无路径时宽度归零，不留空档
+            Item {
+                Layout.preferredWidth: errorDialog.hasBadPaths ? 96 : 0
+                Layout.preferredHeight: 32
+                ModernDialogButton {
+                    objectName: "errorCopyButton"
+                    anchors.fill: parent
+                    visible: errorDialog.hasBadPaths
+                    text: qsTr("复制路径")
+                    onClicked: {
+                        dictionaryModel.copyBadPaths()
+                        footerBar.statusText = qsTr("已复制 %1 条路径到剪贴板")
+                                                .arg(errorDialog.badPathTotal)
+                    }
+                }
+            }
             ModernDialogButton {
                 objectName: "errorOkButton"
                 text: qsTr("确定")
@@ -640,7 +782,7 @@ ApplicationWindow {
                 width: parent.width
                 spacing: 6
                 Label {
-                    text: qsTr("WifiTools v0.1.0")
+                    text: qsTr("WifiTools v%1").arg(root.appVersion)
                     width: parent.width
                     font.bold: true
                     font.pixelSize: 16
@@ -675,6 +817,60 @@ ApplicationWindow {
     }
 
     // ═══════════════════════════════════════════════════════════════════
+    // 更新日志（帮助 → 更新日志）
+    // 正文直接渲染随程序打包的 doc/CHANGELOG.md（资源 :/CHANGELOG.md，
+    // 经 AppInfo.changelogMarkdown 读出并裁掉文档自身的一级标题），
+    // 与仓库里的文档是同一份，不存在「程序里的说明与文档不同步」。
+    // ═══════════════════════════════════════════════════════════════════
+    Dialog {
+        id: changelogDialog
+        objectName: "changelogDialog"
+        title: qsTr("更新日志 v%1").arg(root.appVersion)
+        modal: true
+        padding: 16
+        x: Math.max(0, (parent.width - width) / 2)
+        y: Math.max(0, (parent.height - height) / 2)
+        background: Rectangle {
+            radius: themeManager.radiusLarge
+            color: themeManager.surfaceAlt
+        }
+        header: DialogHeader {
+            title: changelogDialog.title
+            badgeColor: themeManager.accent
+            glyph: "≡"
+        }
+        contentItem: ScrollView {
+            id: changelogScroll
+            implicitWidth: 660
+            // 高度 + 头尾（52 + 60）与内边距要小于主窗口 700，否则底部被挤出窗口
+            implicitHeight: 480
+            clip: true
+            Text {
+                id: changelogText
+                objectName: "changelogText"
+                // 宽度绑 availableWidth 而不是设 contentWidth：文档里的长路径/长命令
+                // 会换行，不需要横向滚动条
+                width: changelogScroll.availableWidth
+                text: AppInfo.changelogMarkdown
+                textFormat: Text.MarkdownText
+                wrapMode: Text.WordWrap
+                color: themeManager.textPrimary
+                font.pixelSize: 12
+                lineHeight: 1.35
+                onLinkActivated: link => Qt.openUrlExternally(link)
+            }
+        }
+        footer: DialogFooterBar {
+            ModernDialogButton {
+                objectName: "changelogCloseButton"
+                text: qsTr("关闭")
+                primary: true
+                onClicked: changelogDialog.close()
+            }
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
     // 逻辑函数
     // ═══════════════════════════════════════════════════════════════════
     function autoConvertMerge() {
@@ -691,7 +887,10 @@ ApplicationWindow {
             historyFile: AppConfig.historyFile,
             crackedFile: AppConfig.crackedFile,
             potfilePath: AppConfig.potfilePath,
-            outFile: AppConfig.outFile
+            outFile: AppConfig.outFile,
+            autoAppendRan: AppConfig.autoAppendRan,
+            autoExportCracked: AppConfig.autoExportCracked,
+            hashcatParams: hashcatConfig.toMap()
         })
         root.running = true
         runner.startConvertMerge()
@@ -701,28 +900,33 @@ ApplicationWindow {
         if (root.running)
             return // 正在跑包，忽略重复点击
         if (AppConfig.hashcatTool.toString().length === 0) {
-            errorDialog.text = qsTr("未找到 hashcat.exe，请确认 tools/hashcat/hashcat.exe 已随程序部署")
+            errorDialog.showMessage(qsTr("未找到 hashcat.exe，请确认 tools/hashcat/hashcat.exe 已随程序部署"))
             errorDialog.open()
             return
         }
         if (AppConfig.hcxTool.toString().length === 0) {
-            errorDialog.text = qsTr("未找到 hcxpcapngtool.exe，请确认 tools/ 目录已随程序部署")
+            errorDialog.showMessage(qsTr("未找到 hcxpcapngtool.exe，请确认 tools/ 目录已随程序部署"))
             errorDialog.open()
             return
         }
         const files = handshakeModel.enabledFiles()
         if (files.length === 0) {
-            errorDialog.text = qsTr("请至少勾选一个握手包")
+            errorDialog.showMessage(qsTr("请至少勾选一个握手包"))
             errorDialog.open()
             return
         }
+        // 跑包前按当前磁盘实况重探一遍字典可用性：添加时写下的 exists 只是当时的
+        // 快照，拔盘/删文件只有重新 stat 才知道，否则会白等一轮才被管线丢掉
+        dictionaryModel.refreshExists()
         if (hashcatConfig.attackMode !== 3 && dictionaryModel.enabledPaths().length === 0) {
-            errorDialog.text = qsTr("请至少勾选一个字典")
+            // 勾选里可能全是「不可用」的条目：这类字典会让 hashcat 秒退，
+            // 白等一轮，必须点名告诉用户是哪一条（按缺失/不可读/路径异常分状态汇总）
+            errorDialog.showBadPaths(dictionaryModel.enabledBadEntries())
             errorDialog.open()
             return
         }
         if (hashcatConfig.attackMode === 3 && hashcatConfig.mask.length === 0) {
-            errorDialog.text = qsTr("请输入掩码，如 ?d?d?d?d?d?d?d?d")
+            errorDialog.showMessage(qsTr("请输入掩码，如 ?d?d?d?d?d?d?d?d"))
             errorDialog.open()
             return
         }
@@ -730,7 +934,7 @@ ApplicationWindow {
         // WIFI 列表（内存转换结果）即为待跑集合：取其勾选对应的 hc22000 行直接跑包
         const records = wifiModel.enabledLines()
         if (records.length === 0) {
-            errorDialog.text = qsTr("WIFI 列表为空，请先添加并勾选握手包")
+            errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"))
             errorDialog.open()
             return
         }
