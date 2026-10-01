@@ -233,7 +233,7 @@ void AppConfig::resetDefaults()
     // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
     setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
     setFilterSkipped(false);
-    setAutoAppendRan(true);
+    setAutoAppendRan(false);
     setAutoExportCracked(true);
 
     // 外部工具默认路径（相对程序目录）

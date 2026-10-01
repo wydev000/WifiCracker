@@ -938,7 +938,7 @@ private slots:
             { QStringLiteral("crackedFile"),     PathUtils::toQString(crackedFile) },
             { QStringLiteral("potfilePath"),     PathUtils::toQString(tmpPath / "test.potfile") },
             { QStringLiteral("outFile"),         PathUtils::toQString(outFile) },
-            { QStringLiteral("autoAppendRan"),   false },
+            { QStringLiteral("autoAppendRan"),   true },
             { QStringLiteral("autoExportCracked"), false },
             { QStringLiteral("hashcatParams"),   QVariantMap{
                 { QStringLiteral("mode"), 0 },
@@ -1003,7 +1003,7 @@ private slots:
             { QStringLiteral("dictPaths"),      QStringList{ QStringLiteral("C:/wd/d1.txt"),
                                                               QStringLiteral("C:/wd/d2.txt") } },
             { QStringLiteral("recordsLines"),   QStringList{ QStringLiteral("WPA*01*rec1") } },
-            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoAppendRan"),  true },
             { QStringLiteral("autoExportCracked"), false },
             { QStringLiteral("hashcatParams"),  QVariantMap{
                 { QStringLiteral("workload"), 1 },
@@ -1023,7 +1023,7 @@ private slots:
         QCOMPARE(cfg.hashcatParams.value(QStringLiteral("devices")).toString(),
                  QStringLiteral("2"));
         QCOMPARE(cfg.recordsLines.size(), size_t(1));
-        QCOMPARE(cfg.autoAppendRan, false);
+        QCOMPARE(cfg.autoAppendRan, true);
         QCOMPARE(cfg.autoExportCracked, false);
         // 2) 传了的键必须真正替换（含列表：整体替换语义，不能变成累加）
         QCOMPARE(cfg.inputFiles.size(), size_t(1));
@@ -1431,7 +1431,7 @@ private slots:
             { QStringLiteral("outFile"),        PathUtils::toQString(tmpPath / "password.txt") },
             { QStringLiteral("historyFile"),    PathUtils::toQString(tmpPath / "ran.hc22000") },
             { QStringLiteral("crackedFile"),    PathUtils::toQString(tmpPath / "cracked.txt") },
-            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoAppendRan"),  true },
             { QStringLiteral("autoExportCracked"), false },
             { QStringLiteral("hashcatParams"),  QVariantMap{
                 { QStringLiteral("attackMode"), 3 },
@@ -1475,7 +1475,7 @@ private slots:
             { QStringLiteral("hashcatToolPath"), PathUtils::toQString(tmpPath / "no-such-hashcat.exe") },
             { QStringLiteral("potfilePath"),    PathUtils::toQString(tmpPath / "x.potfile") },
             { QStringLiteral("outFile"),        PathUtils::toQString(tmpPath / "password.txt") },
-            { QStringLiteral("autoAppendRan"),  false },
+            { QStringLiteral("autoAppendRan"),  true },
             { QStringLiteral("autoExportCracked"), false },
             // attackMode 0 = 字典攻击：必须要求字典
             { QStringLiteral("hashcatParams"), QVariantMap{ { QStringLiteral("attackMode"), 0 } } },

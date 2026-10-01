@@ -2048,7 +2048,7 @@ function test_crackedRowFilteredByFilterSkipped() {
                     "点击「自动记录已破解」切换 AppConfig")
 
             // 恢复默认，避免影响其他用例
-            AppConfig.autoAppendRan = true
+            AppConfig.autoAppendRan = false
             AppConfig.autoExportCracked = true
             ctx.panel.destroy()
             ctx.theme.destroy()

@@ -35,7 +35,7 @@ struct PipelineConfig {
     std::filesystem::path crackedFile;       // 已破解文件（自动导出已破解 AP，password.txt 同款 5 字段清单格式）
     std::filesystem::path potfilePath;       // hashcat.potfile 路径
     std::filesystem::path outFile;           // 破解结果输出文件（默认 工作目录/password.txt）
-    bool autoAppendRan = true;               // 跑包结束自动把已破解 AP 追加到 跑过文件
+    bool autoAppendRan = false;               // 跑包结束自动把已破解 AP 追加到 跑过文件
     bool autoExportCracked = true;           // 跑包结束自动把已破解 AP 导出到 已破解文件
     QVariantMap hashcatParams;               // 参数面板 hashcat 参数快照（HashcatConfigModel.toMap）
 };

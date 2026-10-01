@@ -578,7 +578,7 @@ struct AppConfig {
     std::filesystem::path outFile;          // 破解结果输出（默认 工作目录/password.txt）
 
     bool filterSkipped = false;              // WIFI 列表「过滤跑过的」开关（持久化）
-    bool autoAppendRan = true;               // 跑包结束自动追加已破解 AP 到 跑过文件
+    bool autoAppendRan = false;               // 跑包结束自动追加已破解 AP 到 跑过文件
     bool autoExportCracked = true;           // 跑包结束自动导出已破解 AP 到 已破解文件
     QVariantMap hashcatParams;               // 参数面板 hashcat 参数快照（持久化 + 运行注入）
 

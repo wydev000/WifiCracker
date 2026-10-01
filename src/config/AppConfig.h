@@ -136,7 +136,7 @@ private:
     QString m_outFile;
     QVariantList m_dictionaryEntries;
     bool m_filterSkipped = false;
-    bool m_autoAppendRan = true;
+    bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;
     int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色
     QVariantMap m_hashcatParams;

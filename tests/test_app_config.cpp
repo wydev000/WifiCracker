@@ -24,7 +24,7 @@ private slots:
         QVERIFY(!config.filterSkipped());
         QVERIFY(!config.historyFile().isEmpty());
         QVERIFY(!config.crackedFile().isEmpty());
-        QVERIFY(config.autoAppendRan());
+        QCOMPARE(config.autoAppendRan(), false);
         QVERIFY(config.autoExportCracked());
     }
 
