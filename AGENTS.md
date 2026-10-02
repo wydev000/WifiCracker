@@ -75,6 +75,23 @@ WifiTools/
 > 🚨 2026-09-26：`-j1` 也救不回来了 —— `C:\Qt\Tools\mingw1310_64\bin\g++.exe`
 > 连 `int main(){return 0;}` 都编译失败（退出码 1、零输出），整个 MinGW 工具链当前不可用。
 > **直接用 Clang 工具链**（也是唯一打包用的工具链，且并行 `-j4` 正常）：
+> 🚨 2026-10-02（已实锤）：**DSH 会话的 `workspace-write` 沙箱禁止间接子进程创建**，
+> 任何构建链在此环境下都不可用 —— 现象是 ninja/cmake 进程 CPU=0 卡死、零输出（不是 hang，
+> 而是孙进程 spawn 被拒后静默等死）。证据链：`ninja -d explain -v` 本体正常；
+> 手动跑 `cmake_autogen` 报 `libuv process spawn failed: operation not permitted`；
+> 全新 `cmake --preset` 卡在 `Detecting CXX compiler ABI info`；
+> 但 `Start-Process` 直接起 `moc.exe`（不再 spawn 孙进程）一次成功。
+> **结论：DSH 会话里只改代码不构建**，构建+测试验证一律走 VSCode 终端
+> （`build-clang-release` 任务），不要在 DSH 里重试 ninja/cmake（必卡死，只能 kill 收尸，
+> 且会残留 `.ninja_lock` / 半成品 `build/`，收尸后必须删掉）。
+> ✅ 2026-10-02 修正：用户给了完全权限（`danger-full-access`）后构建链可用，
+> configure 20s 一次通过、ninja 178/178 全绿。旧结论仅适用于 workspace-write 沙箱。
+> 🚨 2026-10-02（新实锤）：**X 盘启动的进程写系统 Temp 被 OS 拒绝（err=5）**，
+> 同 exe 拷到 C 盘即过。13 个用 QTemporaryDir 的测试因此全挂。已修：
+> `tests/CMakeLists.txt` 的 `_test_env` 追加 `TEMP/TMP=<build>/tmp`，
+> 外加 `tst_MainSmoke.qml` 缺 `import QtQuick.Layouts`（`rail.Layout` 为 undefined）。
+> 修后 **19/19 CTest 全绿**（含 QML 144 项）。
+>
 > ```powershell
 > & "C:\Program Files\CMake\bin\cmake.exe" --preset qt-clang-release -S "X:\Code\WifiTools"
 > & "C:\Qt\Tools\Ninja\ninja.exe" -j4 -C "X:\Code\WifiTools\build\clang-release"

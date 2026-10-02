@@ -25,9 +25,14 @@ endif()
 if(NOT _qt_plugins_dir)
     message(FATAL_ERROR "tests/CMakeLists.txt: QT_PLUGIN_PATH is empty - the plugin dir setup commands were lost")
 endif()
+# 测试临时目录统一放在构建目录下：X 盘启动的进程写系统 Temp 会被 OS 拒绝
+# （err=5；实测同 exe 拷到 C 盘即过），必须重定向 TEMP/TMP。
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tmp")
 set(_test_env
     "PATH=${_test_path_escaped}"
     "QT_PLUGIN_PATH=${_qt_plugins_dir}"
+    "TEMP=${CMAKE_CURRENT_BINARY_DIR}/tmp"
+    "TMP=${CMAKE_CURRENT_BINARY_DIR}/tmp"
 )
 
 # 测试程序统一输出到 app/ 目录，与主程序共用同一环境
@@ -92,6 +97,12 @@ qt_add_executable(WifiToolsTest main.cpp)
 qt_add_resources(WifiToolsTest "wifitools_changelog_test"
     ${WIFITOOLS_CHANGELOG_RES}
     FILES ../doc/CHANGELOG.md
+)
+# 图标同理：标题栏左侧的 appIcon 用 :/app.ico 加载（路径与主程序那份一致），
+# 不注册进测试进程时 QML 里 Image.status 恒为 Null，冒烟测试就验不到"图标真的画出来了"。
+qt_add_resources(WifiToolsTest "wifitools_icons_test"
+    ${WIFITOOLS_ICON_RES}
+    FILES ../assets/app.ico
 )
 
 target_compile_definitions(WifiToolsTest PRIVATE

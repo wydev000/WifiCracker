@@ -22,14 +22,15 @@ ToolBar {
 
     property alias statusText: statusStageLabel.text
 
-    // 与顶部 TabBar 一致的圆角胶囊容器（32px 视觉高度 + 上下 2px 留白）
+    // 圆角胶囊背景：铺满整个工具栏。
+    // ⚠️ 留白不要写在 background 上。Control 框架按工具栏尺寸摆 background，
+    // 在这里加 anchors.fill/bottomMargin 只会把**背景**压低，里面的 RowLayout 和按钮
+    // 仍按工具栏全高摆放，结果按钮直接溢出胶囊外（实测就是这个问题）。
+    // 要"底边空 2px"应该让整个控件上移，见 ui/CrackWorkspace.qml 里 statusBar 的
+    // Layout.bottomMargin —— 控件本身仍是 36px，底边空出 2px。
     background: Rectangle {
         radius: root.themeManager.radiusLarge
         color: root.themeManager.surfaceAlt
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        anchors.topMargin: 2
-        anchors.bottomMargin: 2
     }
 
     RowLayout {

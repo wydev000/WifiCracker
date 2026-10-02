@@ -58,6 +58,10 @@ qt_add_qml_module(wifitools_lib
         ThemeManager.qml
         ui/HandshakePanel.qml
         ui/WifiPanel.qml
+        ui/SideRail.qml
+        ui/CrackWorkspace.qml
+        ui/ToolWorkspace.qml
+        ui/ToolPlaceholderPage.qml
         ui/CrackProgressPanel.qml
         ui/DictionaryPanel.qml
         ui/ParametersPanel.qml
@@ -69,6 +73,7 @@ qt_add_qml_module(wifitools_lib
         ui/ModernSpinBox.qml
         ui/ModernProgress.qml
         ui/ModernCheck.qml
+        ui/TitleBar.qml
     SOURCES
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h

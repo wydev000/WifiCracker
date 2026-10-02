@@ -38,6 +38,7 @@ private slots:
         config.setCrackedFile("C:/test/work/cracked.txt");
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
+        config.setSideRailCollapsed(true);
 
         QCOMPARE(config.workDir(), QString("C:/test/work"));
         QCOMPARE(config.hashcatTool(), QString("C:/tools/hashcat.exe"));
@@ -47,6 +48,7 @@ private slots:
         QCOMPARE(config.crackedFile(), QString("C:/test/work/cracked.txt"));
         QCOMPARE(config.autoAppendRan(), false);
         QCOMPARE(config.autoExportCracked(), false);
+        QCOMPARE(config.sideRailCollapsed(), true);
     }
 
     void testChineseDirSegmentRoundtrip() {
@@ -83,6 +85,7 @@ private slots:
         config.setThemeMode(1);
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
+        config.setSideRailCollapsed(true);
         QVariantList entries;
         {
             QVariantMap a;
@@ -109,6 +112,7 @@ private slots:
         QCOMPARE(loaded.themeMode(), 1);
         QCOMPARE(loaded.autoAppendRan(), false);
         QCOMPARE(loaded.autoExportCracked(), false);
+        QCOMPARE(loaded.sideRailCollapsed(), true);
         QCOMPARE(loaded.dictionaryEntries().size(), 2);
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["path"].toString(), QString("C:/dicts/rockyou.txt"));
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["enabled"].toBool(), false);

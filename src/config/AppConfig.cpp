@@ -192,6 +192,14 @@ void AppConfig::setThemeMode(int v)
     emit themeModeChanged();
 }
 
+void AppConfig::setSideRailCollapsed(bool v)
+{
+    if (m_sideRailCollapsed == v)
+        return;
+    m_sideRailCollapsed = v;
+    emit sideRailCollapsedChanged();
+}
+
 void AppConfig::setHashcatParams(const QVariantMap& v)
 {
     if (m_hashcatParams == v)
@@ -272,6 +280,8 @@ bool AppConfig::load(const QString& jsonFile)
         setAutoExportCracked(obj[QStringLiteral("autoExportCracked")].toBool(true));
     if (obj.contains(QStringLiteral("themeMode")))
         setThemeMode(obj[QStringLiteral("themeMode")].toInt(0));
+    if (obj.contains(QStringLiteral("sideRailCollapsed")))
+        setSideRailCollapsed(obj[QStringLiteral("sideRailCollapsed")].toBool(false));
     if (obj.contains(QStringLiteral("hashcatParams"))) {
         // 缺 schemaVersion 视为 v1（旧版从未写过该字段）
         const int schema = obj.value(QStringLiteral("schemaVersion")).toInt(1);
@@ -309,6 +319,7 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("autoAppendRan")] = m_autoAppendRan;
     obj[QStringLiteral("autoExportCracked")] = m_autoExportCracked;
     obj[QStringLiteral("themeMode")]     = m_themeMode;
+    obj[QStringLiteral("sideRailCollapsed")] = m_sideRailCollapsed;
     obj[QStringLiteral("hashcatParams")] = QJsonObject::fromVariantMap(m_hashcatParams);
     obj[QStringLiteral("lastDialogDirs")] = QJsonObject::fromVariantMap(m_lastDialogDirs);
 

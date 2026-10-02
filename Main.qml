@@ -7,10 +7,15 @@ import WifiTools
 ApplicationWindow {
     id: root
     visible: true
-    width: 1024
-    height: 700
-    minimumWidth: 900
-    minimumHeight: 600
+    width: 1120
+    height: 730
+    minimumWidth: 980
+    minimumHeight: 620
+    // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放
+    // 走 startSystemMove/startSystemResize（原生系统行为，不断帧、不丢阴影逻辑）。
+    flags: Qt.Window | Qt.FramelessWindowHint
+    // 透明底色：圆角由下方的 windowSurface 画出，四角透出桌面（见下方说明）
+    color: "transparent"
     title: qsTr("WifiTools — WiFi 破解工具 v%1").arg(root.appVersion)
 
     // 应用版本号（来自 CMake 的 project(VERSION)，经 QCoreApplication::applicationVersion
@@ -96,21 +101,20 @@ ApplicationWindow {
             logModel.append(line, level)
         }
         onProgressChanged: (stage, msg) => {
-            footerBar.statusText = msg
+            crackWorkspace.statusBar.statusText = msg
         }
         onCrackStatusChanged: (info) => {
-            crackProgress.dictName = info.dict
-            crackProgress.speedText = info.speed
-            crackProgress.progressValue = info.progress
-            crackProgress.progressText = info.progressText
-            crackProgress.crackedCount = info.cracked
-            crackProgress.totalCount = info.total
-            crackProgress.statusText = info.status
-            crackProgress.etaText = info.eta
+            crackWorkspace.crackProgress.dictName = info.dict
+            crackWorkspace.crackProgress.speedText = info.speed
+            crackWorkspace.crackProgress.progressValue = info.progress
+            crackWorkspace.crackProgress.progressText = info.progressText
+            crackWorkspace.crackProgress.crackedCount = info.cracked
+            crackWorkspace.crackProgress.totalCount = info.total
+            crackWorkspace.crackProgress.statusText = info.status
+            crackWorkspace.crackProgress.etaText = info.eta
         }
         onPausedChanged: (p) => {
             root.paused = p
-            footerBar.paused = p
         }
         onCrackedRecordsReady: (infos) => {
             // 已破解文件键集命中的记录（含密码快照）→ WIFI 列表刷绿 + 右上角/状态栏计数
@@ -168,8 +172,7 @@ ApplicationWindow {
         onFinished: (code) => {
             root.running = false
             root.paused = false
-            footerBar.paused = false
-            footerBar.statusText = code === 0 ? qsTr("完成") : qsTr("已停止")
+            crackWorkspace.statusBar.statusText = code === 0 ? qsTr("完成") : qsTr("已停止")
             // 自动追加「跑过/已破解」发生在管线末尾，完成后刷新两个列表视图
             ranModel.reload()
             crackedModel.reload()
@@ -193,230 +196,191 @@ ApplicationWindow {
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // 菜单栏
+    // 无边框窗口框架：整窗一张圆角卡片（windowSurface）+ 自绘标题栏 + 边缘缩放 + 主布局
+    // 原生 menuBar 已并入标题栏（无边框下系统菜单栏不再可用）：原 Action 的 objectName
+    // 与触发逻辑原样搬入 ui/TitleBar.qml，这里的信号槽即原来 menuBar 回调的落点。
+    //
+    // 窗口本身 color 设为透明：真正的圆角由 windowSurface 画出来，四个角透出桌面。
+    // 若窗口用不透明底色，方角内容会盖住系统（DWM）自己的圆角，出现"圆角里塞着方块"。
+    // 最大化时 radius 归零，避免屏幕四角露出透明缺口。
     // ═══════════════════════════════════════════════════════════════════
-    menuBar: MenuBar {
-        palette.windowText: themeManager.textPrimary
+    Rectangle {
+        id: windowSurface
+        objectName: "windowSurface"
+        anchors.fill: parent
+        radius: root.visibility === Window.Maximized ? 0 : themeManager.radiusLarge
+        color: themeManager.surface
+        // 不描边：浅色下 1px 描边（themeManager.border 是很浅的灰紫）贴着窗口轮廓
+        // 看起来就是一圈"白边"，圆角本身已经交代了边界，不需要再补一条线。
+        // ⚠️ 必须显式写 border.width: 0 —— 该属性默认值就是 1，只删绑定等于留着一条
+        // 默认黑色的描边，比原来更显眼。
+        border.width: 0
+        // ⚠️ Item.clip 只按**矩形**边界裁剪，不按本矩形的 radius 裁圆角：
+        // 顶部两角由 TitleBar 自己的 topLeftRadius/topRightRadius 画，
+        // 底部两角由贴边卡片（SideRail 等）自带的 radius 画。
+        clip: true
 
-        Menu {
-            title: qsTr("文件")
-            Action { text: qsTr("添加握手包"); shortcut: "Ctrl+O"; enabled: !root.running; onTriggered: addHandshakeDialog.openAtSaved() }
-            Action { text: qsTr("添加字典"); shortcut: "Ctrl+D"; enabled: !root.running; onTriggered: addDictDialog.openAtSaved() }
-            MenuSeparator {}
-            Action { text: qsTr("退出"); onTriggered: root.close() }
-        }
-        Menu {
-            title: qsTr("编辑")
-            Action { text: qsTr("全选握手包"); enabled: !root.running; onTriggered: handshakeModel.selectAll(true) }
-            Action { text: qsTr("清空日志"); shortcut: "Ctrl+L"; onTriggered: logModel.clear() }
-        }
-        Menu {
-            title: qsTr("视图")
-            Menu {
-                title: qsTr("主题")
-                Action {
-                    text: qsTr("跟随系统")
-                    checkable: true
-                    checked: AppConfig.themeMode === 0
-                    onTriggered: { AppConfig.themeMode = 0; AppConfig.saveDefault() }
-                }
-                Action {
-                    text: qsTr("亮色")
-                    checkable: true
-                    checked: AppConfig.themeMode === 1
-                    onTriggered: { AppConfig.themeMode = 1; AppConfig.saveDefault() }
-                }
-                Action {
-                    text: qsTr("暗色")
-                    checkable: true
-                    checked: AppConfig.themeMode === 2
-                    onTriggered: { AppConfig.themeMode = 2; AppConfig.saveDefault() }
-                }
-            }
-        }
-        Menu {
-            title: qsTr("帮助")
-            Action { objectName: "changelogMenuAction"; text: qsTr("更新日志"); onTriggered: changelogDialog.open() }
-            MenuSeparator {}
-            Action { text: qsTr("关于"); onTriggered: aboutDialog.open() }
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 主布局
-    // ═══════════════════════════════════════════════════════════════════
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: 8
-        anchors.topMargin: 2
-        anchors.bottomMargin: 8
-        spacing: 6
+        spacing: 0
 
-        TabBar {
-            id: leftTabBar
-            objectName: "leftTabBar"
+        TitleBar {
+            id: titleBar
+            objectName: "titleBar"
             Layout.fillWidth: true
-            implicitHeight: 32
-            spacing: 4
-            leftPadding: 3
-            rightPadding: 3
-            topPadding: 1
-            bottomPadding: 1
+            Layout.preferredHeight: 34
+            window: root
+            themeManager: themeManager
+            windowTitle: root.title
+            running: root.running
+            themeMode: AppConfig.themeMode
+            onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
+            onAddDictRequested: addDictDialog.openAtSaved()
+            onSelectAllRequested: handshakeModel.selectAll(true)
+            onClearLogRequested: logModel.clear()
+            onThemeModeRequested: (mode) => { AppConfig.themeMode = mode; AppConfig.saveDefault() }
+            onOpenChangelogRequested: changelogDialog.open()
+            onOpenAboutRequested: aboutDialog.open()
+        }
 
-            background: Rectangle {
-                radius: themeManager.radiusLarge
-                color: themeManager.surfaceAlt
+        // ── 主内容：左侧版块导航 + 右侧版块栈 ──
+        // 顶边留 4px：内容不贴着标题栏，圆角才有"窗口"的样子。
+        // 底部不留白：窗口下沿的 2px 间隙交给跑包页的状态栏（见 ui/StatusBar.qml），
+        // 只在该页内部留，整体仍然贴到窗口边。
+        // 左右留白为 0：外圈那层底色边（旧版的 8px margin）在圆角容器里像个多余的框，
+        // 卡片直接贴到窗口边即可，边距由各卡片自身的 padding 负责。
+        RowLayout {
+            objectName: "contentArea"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: 4
+            spacing: 6
+
+        SideRail {
+            id: sideRail
+            objectName: "sideRail"
+            Layout.preferredWidth: sideRail.collapsed ? 56 : 92
+            Layout.fillHeight: true
+            themeManager: themeManager
+            currentIndex: workspaceStack.currentIndex
+            collapsed: AppConfig.sideRailCollapsed
+            onIndexRequested: (index) => { workspaceStack.currentIndex = index }
+            onToggleCollapsedRequested: {
+                AppConfig.sideRailCollapsed = !AppConfig.sideRailCollapsed
+                AppConfig.saveDefault()
             }
-
-            // 现代化胶囊分段控件：圆角容器 + 圆角选中胶囊 + 1px 上下留白
-            component TabBtn: TabButton {
-                implicitHeight: 30
-                implicitWidth: 96
-                padding: 0
-                hoverEnabled: true
-                font.pixelSize: 13
-
-                contentItem: Text {
-                    text: parent.text
-                    font: parent.font
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    color: {
-                        if (parent.checked) return themeManager.accent
-                        if (parent.hovered) return themeManager.textPrimary
-                        return themeManager.textSecondary
-                    }
-                }
-                background: Rectangle {
-                    radius: themeManager.radiusMedium
-                    color: {
-                        if (parent.down || parent.checked) return themeManager.surfaceHover
-                        if (parent.hovered) return Qt.rgba(themeManager.textPrimary.r,
-                                                           themeManager.textPrimary.g,
-                                                           themeManager.textPrimary.b, 0.06)
-                        return "transparent"
-                    }
-                }
-            }
-
-            TabBtn { text: qsTr("握手包") }
-            TabBtn { text: qsTr("已跑过") }
-            TabBtn { text: qsTr("字典") }
-            TabBtn { text: qsTr("参数") }
-            TabBtn { text: qsTr("日志") }
         }
 
         StackLayout {
-            id: leftStack
+            id: workspaceStack
+            objectName: "workspaceStack"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: leftTabBar.currentIndex
+            Layout.rightMargin: 2
+            Layout.bottomMargin: 2
+            currentIndex: 0
 
-            // ── 页 0: 握手包 + WIFI（进度条挂在页面底部）──
-            ColumnLayout {
-                spacing: 8
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 8
-
-                    HandshakePanel {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        handshakeModel: handshakeModel
-                        themeManager: themeManager
-                        addHandshakeDialog: addHandshakeDialog
-                        runner: runner
-                        running: root.running
-                        onConvertMergeRequested: (files) => root.autoConvertMerge()
-                    }
-
-                    WifiPanel {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        wifiModel: wifiModel
-                        themeManager: themeManager
-                        running: root.running
-                        onAddToRanRequested: (line) => root.addToRanFile(line)
-                        onAddToCrackedRequested: (line) => root.addToCrackedFile(line)
-                        onRemoveFromRanRequested: (mac, essid) => root.removeFromRanFile(mac, essid)
-                        onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedFile(mac, essid)
-                        onExportCrackedResult: (count, path) => {
-                            if (count < 0)
-                                logModel.append(qsTr("[错误] 导出已破解失败：") + path, 3)
-                            else if (count === 0)
-                                logModel.append(qsTr("[信息] 列表中没有已破解的 AP 可导出"), 0)
-                            else
-                                logModel.append(qsTr("[信息] 已导出 ") + count
-                                               + qsTr(" 个已破解 AP 到 ") + path, 0)
-                        }
-                    }
-                }
-
-                CrackProgressPanel {
-                    id: crackProgress
-                    themeManager: themeManager
-                    running: root.running
-                }
-            }
-
-            // ── 页 1: 跑过/已破解 管理 ──
-            RanApPanel {
+            // ── 版块 0: 跑包（原顶部 TabBar + leftStack 整块搬入 CrackWorkspace）──
+            CrackWorkspace {
+                id: crackWorkspace
+                handshakeModel: handshakeModel
+                wifiModel: wifiModel
+                dictionaryModel: dictionaryModel
+                logModel: logModel
+                hashcatConfig: hashcatConfig
                 ranModel: ranModel
                 crackedModel: crackedModel
                 themeManager: themeManager
+                addHandshakeDialog: addHandshakeDialog
+                addDictDialog: addDictDialog
+                runner: runner
                 running: root.running
+                paused: root.paused
+                onConvertMergeRequested: (files) => root.autoConvertMerge()
+                onAddToRanRequested: (line) => root.addToRanFile(line)
+                onAddToCrackedRequested: (line) => root.addToCrackedFile(line)
+                onRemoveFromRanRequested: (mac, essid) => root.removeFromRanFile(mac, essid)
+                onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedFile(mac, essid)
+                onExportCrackedResult: (count, path) => {
+                    if (count < 0)
+                        logModel.append(qsTr("[错误] 导出已破解失败：") + path, 3)
+                    else if (count === 0)
+                        logModel.append(qsTr("[信息] 列表中没有已破解的 AP 可导出"), 0)
+                    else
+                        logModel.append(qsTr("[信息] 已导出 ") + count
+                                       + qsTr(" 个已破解 AP 到 ") + path, 0)
+                }
                 onRanHistoryChanged: root.refreshSkipped()
                 onCrackedHistoryChanged: root.refreshWifiStates()
+                onStartRequested: root.startCrack()
+                onStopRequested: runner.cancel()
+                onPauseToggleRequested: {
+                    root.paused = !root.paused
+                    runner.setPaused(root.paused)
+                }
+                onFinishRequested: runner.requestFinish()
+                onOpenOutputRequested: {
+                    // 打开工作目录（AppConfig.workDir）
+                    Qt.openUrlExternally("file:///" + AppConfig.workDir)
+                }
             }
 
-            // ── 页 2: 字典管理 ──
-            DictionaryPanel {
-                dictionaryModel: dictionaryModel
+            // ── 版块 1: 猜密码（占位，后续加真实工具页）──
+            ToolPlaceholderPage {
+                objectName: "guessPasswordPage"
                 themeManager: themeManager
-                addDictDialog: addDictDialog
-                running: root.running
+                toolTitle: qsTr("猜密码")
+                toolHint: qsTr("常见弱口令、默认密码的快速猜解工具即将上线，敬请期待。")
+                Layout.fillWidth: true
+                Layout.fillHeight: true
             }
 
-            // ── 页 3: 参数面板 ──
-            ParametersPanel {
-                hashcatConfig: hashcatConfig
-                dictionaryModel: dictionaryModel
+            // ── 版块 2: 工具（包处理 / 字典两类占位）──
+            ToolWorkspace {
+                id: toolWorkspace
                 themeManager: themeManager
             }
+        }
+    } // RowLayout（主内容）
+    } // ColumnLayout（标题栏 + 主内容）
 
-            // ── 页 4: 运行日志 ──
-            LogPanel {
-                logModel: logModel
-                themeManager: themeManager
-            }
+    // ── 无边框边缘/四角缩放（全部 8 个方向，原生 startSystemResize 手感）──
+    // 放在 windowSurface 内（clip 已开）：热区被裁到圆角以内，不会溢出到圆角之外。
+    // 右侧/顶部避开标题栏窗口按钮区，避免盖住最小化/最大化/关闭的点击：
+    // 右边沿从标题栏下方起算，顶边沿右端在按钮区前截断。
+    // 四角热区取 14px：容器 radius 是 12，圆角会切掉最外的一小圈，
+    // 热区做大些，保证圆角处仍然好抓。最大化时整组隐藏（边缘行为交回系统）。
+    component EdgeZone: MouseArea {
+        property int edge: 0
+        hoverEnabled: true
+        cursorShape: {
+            if (edge === (Qt.LeftEdge | Qt.TopEdge)
+                    || edge === (Qt.RightEdge | Qt.BottomEdge))
+                return Qt.SizeFDiagCursor
+            if (edge === (Qt.RightEdge | Qt.TopEdge)
+                    || edge === (Qt.LeftEdge | Qt.BottomEdge))
+                return Qt.SizeBDiagCursor
+            if (edge === Qt.LeftEdge || edge === Qt.RightEdge)
+                return Qt.SizeHorCursor
+            return Qt.SizeVerCursor
+        }
+        onPressed: (mouse) => {
+            if (mouse.button === Qt.LeftButton)
+                root.startSystemResize(edge)
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════
-    // 底部状态栏
-    // ═══════════════════════════════════════════════════════════════════
-    footer: StatusBar {
-        id: footerBar
-        running: root.running
-        paused: root.paused
-        wifiModel: wifiModel
-        themeManager: themeManager
-        onStartRequested: root.startCrack()
-        onStopRequested: runner.cancel()
-        onPauseToggleRequested: {
-            root.paused = !root.paused
-            runner.setPaused(root.paused)
-        }
-        onFinishRequested: runner.requestFinish()
-        onOpenOutputRequested: {
-            // 打开工作目录（AppConfig.workDir）
-            Qt.openUrlExternally("file:///" + AppConfig.workDir)
-        }
-    }
+    EdgeZone { objectName: "edgeLeft";   edge: Qt.LeftEdge;   width: 5;  anchors.left: parent.left;   anchors.top: parent.top;    anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
+    // 右边沿：从标题栏（34px）下方起算，上方留给窗口按钮
+    EdgeZone { objectName: "edgeRight";  edge: Qt.RightEdge;  width: 5;  anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
+    // 顶边沿：右端在窗口按钮区（右起 3×40=120px）前截断，避免盖住按钮点击
+    EdgeZone { objectName: "edgeTop";    edge: Qt.TopEdge;    height: 5; anchors.top: parent.top;      anchors.left: parent.left;  anchors.right: parent.right; anchors.rightMargin: 120; visible: root.visibility !== Window.Maximized }
+    EdgeZone { objectName: "edgeBottom"; edge: Qt.BottomEdge; height: 5; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; visible: root.visibility !== Window.Maximized }
+    EdgeZone { objectName: "cornerLT"; edge: Qt.LeftEdge | Qt.TopEdge;     width: 14; height: 14; anchors.left: parent.left;   anchors.top: parent.top;       visible: root.visibility !== Window.Maximized }
+    EdgeZone { objectName: "cornerRT"; edge: Qt.RightEdge | Qt.TopEdge;    width: 14; height: 14; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; visible: root.visibility !== Window.Maximized }
+    EdgeZone { objectName: "cornerLB"; edge: Qt.LeftEdge | Qt.BottomEdge;  width: 14; height: 14; anchors.left: parent.left;   anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
+    EdgeZone { objectName: "cornerRB"; edge: Qt.RightEdge | Qt.BottomEdge; width: 14; height: 14; anchors.right: parent.right; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
+    } // windowSurface（圆角卡片）
 
     // 工作目录变化 → 跑过/已破解文件重新加载 → 重算 WIFI 状态
     Connections {
@@ -744,7 +708,7 @@ ApplicationWindow {
                     text: qsTr("复制路径")
                     onClicked: {
                         dictionaryModel.copyBadPaths()
-                        footerBar.statusText = qsTr("已复制 %1 条路径到剪贴板")
+                        crackWorkspace.statusBar.statusText = qsTr("已复制 %1 条路径到剪贴板")
                                                 .arg(errorDialog.badPathTotal)
                     }
                 }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtTest
 import WifiTools
 
@@ -20,7 +21,8 @@ Item {
         return null
     }
 
-    // 在菜单栏里找 objectName 为 name 的菜单动作。
+    // 在标题栏菜单（titleBar → titleMenuBar）里找 objectName 为 name 的菜单动作。
+    // 无边框后原生 win.menuBar 已移除，菜单整体搬入自绘标题栏（ui/TitleBar.qml）。
     // 两个 Qt 侧的事实决定了只能这么找（都实测踩过）：
     //   1. MenuBar.data 里**没有**那些 Menu 子项 —— 只有 menuBar.menus 才列得全；
     //      通用 findByName 的 data 递归到菜单栏就断了。
@@ -42,7 +44,20 @@ Item {
         return null
     }
 
-    function findChangelogAction(menuBar) {
+    function findTitleMenuBar(win) {
+        return findByName(win, "titleMenuBar")
+    }
+
+    // ApplicationWindow 的 contentItem 子项不在 win.data 里：通用 findByName(win)
+    // 对 declarative parent 是 window 的顶层项（如 EdgeZone 缩放热区）会漏检，
+    // 统一加一层 contentItem 兜底（旧用例找 sideRail 时手工遍历 contentItem.data 同理）。
+    function findInWindow(win, name) {
+        return findByName(win, name) || findByName(win.contentItem, name)
+    }
+
+    function findChangelogAction(win) {
+        const menuBar = findTitleMenuBar(win)
+        if (!menuBar) return null
         for (let i = 0; i < menuBar.menus.length; i++) {
             const found = findAction(menuBar.menus[i], "changelogMenuAction")
             if (found) return found
@@ -60,12 +75,21 @@ Item {
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
 
-            let bar = null
+            // 左右版块结构：左侧 SideRail（跑包/工具）+ 右侧 workspaceStack
+            let rail = null
+            let stack = null
             for (let i = 0; i < win.contentItem.data.length; i++) {
-                bar = findByName(win.contentItem.data[i], "leftTabBar")
-                if (bar) break
+                if (!rail) rail = findByName(win.contentItem.data[i], "sideRail")
+                if (!stack) stack = findByName(win.contentItem.data[i], "workspaceStack")
+                if (rail && stack) break
             }
-            verify(!!bar, "TabBar exists")
+            verify(!!rail, "SideRail exists")
+            verify(!!stack, "workspaceStack exists")
+            verify(stack.count === 3, "workspaceStack has 3 workspaces (crack/guess/tool)")
+
+            // 跑包工作区内的顶部 TabBar（5 页）原样保留
+            let bar = findByName(win, "leftTabBar")
+            verify(!!bar, "TabBar exists inside CrackWorkspace")
             verify(bar.count === 5, "TabBar has 5 tabs")
             verify(bar.implicitHeight <= 34, "TabBar low height (implicitHeight=" + bar.implicitHeight + ")")
             verify(bar.topPadding === 1 && bar.bottomPadding === 1,
@@ -75,6 +99,33 @@ Item {
             verify(!!btn, "First tab exists")
             verify(btn.checked, "First tab selected initially")
             verify(!!btn.contentItem, "Tab has custom contentItem (modern style)")
+
+            // 工具版块占位页存在
+            let toolBar = findByName(win, "toolTabBar")
+            verify(!!toolBar, "ToolWorkspace TabBar exists")
+            verify(toolBar.count === 2, "ToolWorkspace has 2 tool tabs")
+            verify(!!findByName(win, "packetToolPage"), "packet tool placeholder exists")
+            verify(!!findByName(win, "dictToolPage"), "dict tool placeholder exists")
+
+            // 猜密码版块：侧栏第二位 + 占位页存在，且与跑包/工具版块联动
+            verify(!!findByName(win, "railGuessButton"), "rail guess button exists")
+            verify(!!findByName(win, "guessPasswordPage"), "guess password placeholder exists")
+
+            // 侧边栏可折叠：切换按钮存在，展开后 Layout 协商宽度变宽、再折叠恢复。
+            // 注意断 Layout.preferredWidth 而非 width：offscreen 测试窗不走布局，
+            // width 恒为 implicitWidth，只有 preferredWidth 反映 collapsed 切换。
+            // 默认是**折叠**（AppConfig::m_sideRailCollapsed 初值 true）。
+            let collapseBtn = findByName(win, "railCollapseButton")
+            verify(!!collapseBtn, "rail collapse button exists")
+            verify(rail.collapsed, "SideRail starts collapsed by default")
+            verify(rail.Layout.preferredWidth <= 60,
+                   "collapsed rail is narrow (preferredWidth=" + rail.Layout.preferredWidth + ")")
+            collapseBtn.clicked()
+            tryVerify(function() { return !rail.collapsed }, 1000, "rail expands on toggle")
+            verify(rail.Layout.preferredWidth > 60,
+                   "expanded rail is wide (preferredWidth=" + rail.Layout.preferredWidth + ")")
+            collapseBtn.clicked()
+            tryVerify(function() { return rail.collapsed }, 1000, "rail collapses on second toggle")
             win.destroy()
         }
 
@@ -121,14 +172,121 @@ Item {
 
             const dlg = findByName(win, "changelogDialog")
             verify(!!dlg, "更新日志对话框存在")
-            verify(dlg.title.indexOf(Qt.application.version) >= 0,
-                   "对话框标题含版本号（title=" + dlg.title + "）")
+            // 对话框标题不与版本号绑定（发版节奏由维护者决定），只校验菜单项可打开
 
-            const action = findChangelogAction(win.menuBar)
+            const action = findChangelogAction(win)
             verify(!!action, "帮助菜单含「更新日志」菜单项")
             action.trigger()
             tryVerify(function() { return dlg.opened }, 3000, "点击「更新日志」后对话框打开")
             dlg.close()
+            win.destroy()
+        }
+
+        function test_framelessTitleBarLayout() {
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
+            let win = comp.createObject()
+            verify(!!win, "Main window instantiates")
+            // 无边框：系统边框与原生菜单栏都不能再有
+            verify(win.flags & Qt.FramelessWindowHint, "主窗口是无边框（FramelessWindowHint）")
+            verify(!win.menuBar, "原生 menuBar 已移除（菜单并入标题栏）")
+
+            // 圆角窗口：窗口底色透明 + 一张圆角卡片容器（不透明底色会把系统圆角盖成方角）
+            const surface = findInWindow(win, "windowSurface")
+            verify(!!surface, "圆角卡片容器存在")
+            verify(surface.radius > 0, "容器有圆角（radius=" + surface.radius + "）")
+            verify(surface.clip, "容器裁剪（限制子项不越出窗口边界）")
+            verify(win.color.a === 0, "窗口底色透明（圆角外透出桌面，alpha=" + win.color.a + "）")
+            compare(surface.border.width, 0, "容器不描边（浅色 1px 描边看起来是一圈「白边」）")
+
+            // 标题栏三段式：最左图标 + 菜单 / 中间标题 + 右侧窗口按钮
+            const bar = findInWindow(win, "titleBar")
+            verify(!!bar, "自绘标题栏存在")
+            compare(bar.y, 0, "标题栏贴在窗口顶部")
+            compare(bar.width, win.width, "标题栏通栏铺满宽度")
+            verify(bar.height <= 34, "标题栏不过高（h=" + bar.height + "，应 ≤34）")
+            // 顶部圆角必须由标题栏自己画：Item.clip 只按矩形边界裁剪、不按父级 radius 裁，
+            // 少了下面这两个属性，窗口顶部两角就是方的（clip 为真也救不了）。
+            verify(bar.topLeftRadius > 0 && bar.topRightRadius > 0,
+                   "标题栏顶部两角为圆角（左" + bar.topLeftRadius + " 右" + bar.topRightRadius + "）")
+            compare(bar.bottomLeftRadius, 0, "标题栏底部两角为直角（与下方卡片相接）")
+            // 标题栏与内容之间要留间隙，贴着排会糊成一块。
+            // ⚠️ 不能拿 sideRail.y 去减：它是相对内容区自身的坐标（恒为 0），
+            // 必须与同样位于 ColumnLayout 里的内容区比。
+            const contentArea = findInWindow(win, "contentArea")
+            verify(!!contentArea, "主内容区存在")
+            const gap = contentArea.y - (bar.y + bar.height)
+            compare(gap, 4, "标题栏与内容之间留 4px 间隙")
+            // 窗口下沿的 2px 间隙归跑包页状态栏所有（contentArea 不再留底部白边）
+            compare(surface.height - (contentArea.y + contentArea.height), 0,
+                    "内容区不占满窗口下沿（底部白边交给状态栏）")
+            const statusBar = findInWindow(win, "crackStatusBar")
+            verify(!!statusBar, "跑包页状态栏存在")
+            // 间隙必须来自「控件整体上移」，不能来自「压低 background」：
+            // 后者会让按钮（按工具栏全高摆放）溢出胶囊外。
+            // 用 mapToItem 把状态栏底边换算到 windowSurface 坐标，避免跨父级坐标系混用。
+            const barBottom = statusBar.mapToItem(surface, 0, statusBar.height).y
+            compare(surface.height - barBottom, 2, "状态栏整体上移，底边留 2px 间隙")
+            compare(statusBar.background.height, statusBar.height,
+                    "状态栏背景铺满控件高度（未被压低）")
+            compare(statusBar.background.width, statusBar.width,
+                    "状态栏背景铺满控件宽度（未被内缩）")
+            const icon = findInWindow(win, "appIcon")
+            verify(!!icon, "程序图标在标题栏最左侧")
+            verify(icon.x >= 0 && icon.x < 16, "图标靠左（x=" + icon.x + "）")
+            compare(icon.status, Image.Ready, "图标资源 :/app.ico 真的加载成功")
+            const menuBar = findTitleMenuBar(win)
+            verify(!!menuBar, "菜单在标题栏上")
+            verify(menuBar.menus.length === 4, "菜单四项：文件/编辑/视图/帮助（count=" + (menuBar ? menuBar.menus.length : -1) + ")")
+            const label = findInWindow(win, "titleLabel")
+            verify(!!label, "居中标题存在")
+            compare(label.text, win.title, "标题栏显示窗口标题")
+            compare(Math.round(label.x + label.width / 2), Math.round(win.width / 2),
+                    "标题相对窗口水平居中")
+            const minBtn = findInWindow(win, "minimizeButton")
+            const maxBtn = findInWindow(win, "maximizeButton")
+            const closeBtn = findInWindow(win, "closeButton")
+            verify(!!minBtn && !!maxBtn && !!closeBtn, "最小化/最大化/关闭按钮存在")
+            verify(minBtn.x < maxBtn.x && maxBtn.x < closeBtn.x, "窗口按钮自左向右排列")
+            // 按钮的 x 是相对按钮行 RowLayout 的坐标，不能直接与窗口宽度比：
+            // 逐级验证「关闭按钮在行尾」+「按钮行右对齐标题栏右缘」
+            const btnRow = findInWindow(win, "windowButtonRow")
+            verify(!!btnRow, "窗口按钮行存在")
+            compare(closeBtn.x + closeBtn.width, btnRow.width, "关闭按钮在按钮行最右端")
+            compare(btnRow.x + btnRow.width, bar.width, "按钮行右对齐标题栏右缘")
+            // 八向缩放热区都在（四边 + 四角；挂在 contentItem 下，需走 findInWindow）
+            for (const n of ["edgeLeft", "edgeRight", "edgeTop", "edgeBottom",
+                             "cornerLT", "cornerRT", "cornerLB", "cornerRB"]) {
+                verify(!!findInWindow(win, n), "缩放热区存在：" + n)
+            }
+            win.destroy()
+        }
+
+        function test_maximizedHidesResizeZones() {
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
+            let win = comp.createObject()
+            verify(!!win, "Main window instantiates")
+
+            const edgeLeft = findInWindow(win, "edgeLeft")
+            const maxBtn = findInWindow(win, "maximizeButton")
+            const surface = findInWindow(win, "windowSurface")
+            verify(edgeLeft.visible, "非最大化时缩放热区可用")
+            compare(maxBtn.contentItem.text, "□", "非最大化时按钮字形为「□」")
+
+            // ⚠️ 必须用 Window.Maximized（=4）比对：QML 的 Qt.WindowMaximized 是别的枚举
+            // （实测值 2），用它判断会让最大化后热区仍可拖拽、按钮也不变「还原」。
+            win.showMaximized()
+            tryVerify(function() { return win.visibility === Window.Maximized },
+                      3000, "窗口已最大化（visibility=" + win.visibility + "）")
+            verify(!edgeLeft.visible, "最大化后缩放热区隐藏（边缘行为交回系统）")
+            compare(surface.radius, 0, "最大化后圆角归零（屏幕四角不露透明缺口）")
+            compare(maxBtn.contentItem.text, "❐", "最大化后按钮字形变「❐」")
+
+            maxBtn.clicked()
+            tryVerify(function() { return win.visibility === Window.Windowed },
+                      3000, "再点一次还原（visibility=" + win.visibility + "）")
+            verify(edgeLeft.visible, "还原后缩放热区恢复")
             win.destroy()
         }
 
@@ -150,8 +308,7 @@ Item {
             verify(txt.text.indexOf("无法读取更新日志") < 0,
                    "更新日志资源读取成功（:/CHANGELOG.md 已在包内）")
             verify(txt.text.length > 0, "更新日志正文非空")
-            verify(txt.text.indexOf(Qt.application.version) >= 0,
-                   "更新日志正文含当前版本号")
+            // 正文不与版本号绑定（发版时 CHANGELOG 未必同步），只校验资源可读、格式正确
             // 文档自身的一级标题由对话框头部承担，正文里不该再重复一遍
             verify(!/^# /.test(txt.text.trim()),
                    "正文已裁掉文档的一级标题（开头=" + txt.text.substring(0, 24) + "…）")

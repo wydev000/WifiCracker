@@ -32,6 +32,8 @@ class AppConfig : public QObject {
     Q_PROPERTY(bool autoAppendRan READ autoAppendRan WRITE setAutoAppendRan NOTIFY autoAppendRanChanged)
     Q_PROPERTY(bool autoExportCracked READ autoExportCracked WRITE setAutoExportCracked NOTIFY autoExportCrackedChanged)
     Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
+    // 左侧版块导航折叠状态（持久化，启动恢复）：true=仅图标轨
+    Q_PROPERTY(bool sideRailCollapsed READ sideRailCollapsed WRITE setSideRailCollapsed NOTIFY sideRailCollapsedChanged)
     // 参数面板 hashcat 参数（HashcatConfigModel 快照，启动恢复 + 运行注入）
     Q_PROPERTY(QVariantMap hashcatParams READ hashcatParams WRITE setHashcatParams NOTIFY hashcatParamsChanged)
     // 各文件对话框记住的上次目录（key → file:// URL），避免每次打开都要重新导航
@@ -69,6 +71,8 @@ public:
     /// 主题模式: 0=跟随系统, 1=亮色, 2=暗色
     int themeMode() const { return m_themeMode; }
     void setThemeMode(int v);
+    bool sideRailCollapsed() const { return m_sideRailCollapsed; }
+    void setSideRailCollapsed(bool v);
     QVariantMap hashcatParams() const { return m_hashcatParams; }
     void setHashcatParams(const QVariantMap& v);
     QVariantMap lastDialogDirs() const { return m_lastDialogDirs; }
@@ -117,6 +121,7 @@ signals:
     void autoAppendRanChanged();
     void autoExportCrackedChanged();
     void themeModeChanged();
+    void sideRailCollapsedChanged();
     void hashcatParamsChanged();
     void lastDialogDirsChanged();
 
@@ -139,6 +144,7 @@ private:
     bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;
     int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色
+    bool m_sideRailCollapsed = true; // 默认折叠：侧栏只留图标轨，把横向空间让给内容
     QVariantMap m_hashcatParams;
     QVariantMap m_lastDialogDirs;
 };
