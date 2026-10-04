@@ -105,7 +105,9 @@ Item {
             verify(!!toolBar, "ToolWorkspace TabBar exists")
             verify(toolBar.count === 2, "ToolWorkspace has 2 tool tabs")
             verify(!!findByName(win, "packetToolPage"), "packet tool placeholder exists")
-            verify(!!findByName(win, "dictToolPage"), "dict tool placeholder exists")
+            let dictPage = findByName(win, "dictToolPage")
+            verify(!!dictPage, "dict tool page exists")
+            verify(!!findByName(dictPage, "dedupPanel"), "dict placeholder replaced by real dedup page")
 
             // 猜密码版块：侧栏第二位 + 占位页存在，且与跑包/工具版块联动
             verify(!!findByName(win, "railGuessButton"), "rail guess button exists")

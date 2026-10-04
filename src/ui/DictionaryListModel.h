@@ -56,6 +56,7 @@ public:
         SizeRole,
         StateRole,  ///< PathState 的字符串名（见 pathStateName）
         ReasonRole, ///< state != Ok 时的原因说明（面向用户）
+        IsDirRole,  ///< 是否目录（字典去重页用它渲染文件夹标记）
     };
 
     explicit DictionaryListModel(QObject* parent = nullptr);

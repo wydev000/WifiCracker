@@ -135,7 +135,7 @@ Rectangle {
         }
         RailBtn {
             objectName: "railToolButton"
-            glyph: "🧰"
+            glyph: "🛠"
             caption: qsTr("工具")
             active: root.currentIndex === 2
             onClicked: root.indexRequested(2)

@@ -62,5 +62,19 @@ inline QString urlToLocalPath(const QString& urlOrPath)
     return urlOrPath;
 }
 
+/// 合并文件名净化（S-1）：只允许纯文件名，禁路径分隔符 / \ 、盘符/ADS 冒号 : 与 ..。
+/// "a..b" 这类合法名也会被拦——合并文件名由面板/默认值产生，几乎不会用到 ..，从严拒绝。
+inline bool isSafeFileName(const QString& name)
+{
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral(".."))
+        return false;
+    if (name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\'))
+        || name.contains(QLatin1Char(':')))
+        return false;
+    if (name.contains(QStringLiteral("..")))
+        return false;
+    return true;
+}
+
 } // namespace PathUtils
 } // namespace wifitools

@@ -70,6 +70,9 @@ wifitools_add_test(test_app_config      test_app_config.cpp)
 wifitools_add_test(test_hashcat_run     test_hashcat_run.cpp)
 wifitools_add_test(test_encoding        test_encoding.cpp)
 wifitools_add_test(test_output_framer   test_output_framer.cpp)
+wifitools_add_test(test_dict_line_io    test_dict_line_io.cpp)
+wifitools_add_test(test_dict_dedup      test_dict_dedup.cpp)
+wifitools_add_test(test_dict_runner     test_dict_runner.cpp)
 
 # 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序
 # 那两份一致，故进程内路径相同），否则测不到"代码写的路径"与"实际注册的路径"是否一致。

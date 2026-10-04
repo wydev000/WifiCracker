@@ -906,6 +906,43 @@ public:
 - 读：`RanApListModel`（已破解视图）、`RanApExcluder::collectHistoricApKeys`（过滤/绿标）、`WifiListModel`/`PipelineRunner::emitCrackedRecords`（绿标 + 密码回填）。
 - 拖拽：已破解卡片接受 `password.txt`（直解析）与 potfile（对「已跑过」记录加密学匹配）；**拒绝 `.hc22000`**。
 
+### 3.16 字典工具层（`src/dict/`，2026-10-03 新增）
+
+> **与跑包完全解耦**：不碰 `PipelineRunner` / `HashcatRunner`，不复用跑包页的
+> `DictionaryListModel` 实例、不共享任何配置项。仅复用通用底座（`PathUtils`、
+> `DictionaryListModel` 这个类、`LogListModel`）。QML 门面 `DictToolRunner`
+> 与 `PipelineRunner` 同构（后台线程 + 信号），但独立实现。
+
+**模块职责：**
+
+| 模块 | 文件 | 职责 |
+|------|------|------|
+| `DictLineReader` | `src/dict/DictLineReader.h/.cpp` | 流式二进制行读取器（后续过滤/合并/拆分复用）：`ifstream` 二进制 + 1 MiB 块缓冲，`\r\n`/`\r`/`\n` 统一识别为分隔符（行尾 `\r` 剥离）；空行产出空 view；行可含 `\0`；末行无换行照常产出；**BOM 不特殊处理**（文件首字节若为 UTF-8 BOM，其三字节会成为首行内容的一部分参与去重判定） |
+| `LineHasher` | `src/dict/LineHasher.h` | 128 位行指纹 = 两个独立种子的 FNV1a64（种子分别为标准偏移基数与黄金比例常数）经最终混合后的拼接，无外部依赖；哈希键 = 规范化后的行字节（`DictLineReader` 已统一剥离行尾 `\r` → 可选去首尾 ASCII 空白 → 可选 ASCII 转小写）；`{0,0}` 保留为空槽，`hashLine` 保证永不产出它；**无明文二次校验**，128 位碰撞概率 ~1e-21（1e8 行规模），误判即误删，属已知设计取舍 |
+| `FingerprintSet` | `src/dict/FingerprintSet.h` | 开放寻址指纹集合：槽位 16 B，`reserve` 按 `nextPowerOfTwo(max(16, count*2))`，负载上限 0.7；超 `hardCapBytes` 时 `insert` 返回失败 |
+| `ExternalSorter` | `src/dict/ExternalSorter.h` | 模板定长记录「内存分块排序 + 溢写 + K 路归并」：每路 run 1 MiB 读缓冲，`priority_queue` K 路归并；run 数 > 32 时多趟归并（每趟 32→1），句柄数有界；零溢写快速路径（全装下则无临时文件）；`merge(sink)` 逐条回调（参数名避开 Qt `emit` 宏） |
+| `DedupEngine` | `src/dict/DedupEngine.h/.cpp` | 核心业务（纯 C++，无事件循环依赖）：`expand` / `outputPathFor` / `estimate` / `resolveStrategy` / `defaultMemoryBudget` / `run` |
+| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | QML 门面（`QML_ELEMENT`）：`DedupRequest::fromVariantMap/toOptions` 参数翻译，`startDedupFromMap/cancel`，`std::thread` 后台执行，信号 `finished/resultsReady/logLine/progressChanged` |
+
+**两种模式算法（共用同一套记录布局与同一段归并/写出代码，只差 `role` 赋值与删除项判定）：**
+
+- **多文件去重**：按 `KeepPolicy` 对文件 `stable_sort`（键=文件大小）→ **处理顺序**；内存路径用全局 `FingerprintSet seen` 按处理顺序流式掃，命中即丢；磁盘路径记录 `RecKey{fp(16B), role(4B: 目标=1), fileIdx(4B), seq(8B)}` 32 B 定长，比较器 `(hi, lo, role, fileIdx, seq)`，每组首元素 = `(最小 fileIdx, 最小 seq)` = **归属行**，组内其余产出 `RecDel{fileIdx, seq}` 再按 `(fileIdx, seq)` 全局有序输出。
+- **参考去重**：参考文件记 `role=0`、目标记 1；归并时每指纹组首元素 role==0 ⇒ 组内**全部目标记录**都是删除项，否则整组保留。参考集自身不输出。
+
+**去重与保序语义（硬约定）：**
+
+- **行顺序绝不修改**：任一结果文件的内容是其源文件的**子序列**（只做删除、不重排）；合并文件 = 各结果文件按「处理顺序」的顺序拼接；外排路径与内存路径产出逐字节一致。
+- 重复判定是**字节级精确相等**；一个密码在任务集合里最多出现一次，**文件内部的重复行也会被剔除**。
+- 输入 `\r\n`/`\r`/`\n` 统一识别，**输出统一 `\n`**，末尾补换行；0 行结果照常生成 0 字节文件。
+- **原文件默认不动**：默认写到输出目录（未合并时保留与源相同的结构与名字；同名相对路径冲突时后者加 ` (2)` 前缀并记警告）；只有显式勾选「覆盖原文件」才原地替换，且走 `<目标>.part` + 原子重命名（`std::filesystem::rename`，目标已存在时先删后搬；Windows 下等效 `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` 语义），取消/失败绝不留半截源文件、无 `.part` 残留；`InPlace` 时 `.part` 建在**源同目录**（保证同卷原子替换），且进入写出前先关闭全部读句柄（Windows 重命名要求）。
+- **覆盖 × 合并互斥**：引擎收到该组合时合并字段强制 false（UI 侧同时置灰并自动取消）。
+- **内存不足 ≠ 取消**：内存路径 `FingerprintSet` 触顶（`overflowed()`）时中止并报"内存不足，已达内存预算上限，请改用磁盘排序去重"（`ok=false` 且 `cancelled=false`），与用户取消（`cancelled=true`）严格区分；磁盘路径 `ExternalSorter::push/finish/merge` 的失败同样先查取消再报"磁盘排序失败[:原因]"（`ExternalSorter::error()` 透出"无法写入/读取排序临时文件"）。
+- **合并文件名净化**：`PathUtils::isSafeFileName` 只允许纯文件名（禁 `/ \ :` 与 `..`），`DictToolRunner::startDedup` 与 `DedupEngine::run` 双入口校验，非法名分别以"合并文件名非法"拒绝（入口返回错误串 / `report.error`）。
+
+**内存自适应选型：**
+
+- `defaultMemoryBudget()` 按系统物理内存（`GlobalMemoryStatusEx`）钳制在 `[256MiB, 8GiB]`；`estimate()` 按每文件 1 MiB 采样（最多 20 个文件）估算行数与内存占用；`resolveStrategy(Auto, est)` 在预算内选内存路径，否则选磁盘路径；手动强制内存超限则中止并提示改用磁盘排序。
+
 ---
 
 ## 4. 模块依赖关系图

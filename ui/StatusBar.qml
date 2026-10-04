@@ -18,7 +18,7 @@ ToolBar {
     signal openOutputRequested()
 
     palette.window: root.themeManager.surfaceAlt
-    implicitHeight: 36
+    implicitHeight: 46
 
     property alias statusText: statusStageLabel.text
 

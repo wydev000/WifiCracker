@@ -477,6 +477,29 @@ Qt.openUrlExternally(Qt.resolvedUrl("file:///" + appConfig.outFile))
 | 日志导出 | 日志面板提供"导出日志"按钮，保存为 UTF-8 文本文件 |
 | 窗口状态 | 窗口大小/位置保存到 `app_config.json`，下次启动恢复 |
 
+### 3.16 工具版块 → 字典工具 → 字典去重（2026-10-03 新增）
+
+> 与跑包页零耦合：`DictionaryToolPage` 自建 3×`DictionaryListModel` + `DictToolRunner` +
+> `LogListModel`，不使用 Main.qml 的 `dictionaryModel`（勾选互不干扰、不被配置回写）。
+
+```
+DictionaryToolPage（objectName: "dictToolPage"）
+└── DedupPanel（表单本体）
+    ├── 首行：标题「字典去重工具」（左）+ 模式切换（多文件去重/参考去重）+ 处理策略（右）
+    ├── 第二行：功能说明块（整功能特色说明，WordWrap，字号 12 略突出）
+    ├── 中部左列：模式A「字典列表」/ 模式B「参考来源（只读比对，不输出）」+「目标字典（去重输出）」
+    │   └── DictFileList（可复用列表卡：[+ 文件] [+ 目录] [清空] + 表头 + ListView 行 inline ✕）
+    ├── 中部右列「选项」：优先保留（大文件/小文件）+ 去首尾空白/忽略大小写/跳过空行/
+    │   目录递归/扩展名过滤 + 结果摘要表 + 日志
+    ├── 进度区：进度条 + 状态 + 估算行（输出设置上方）
+    └── 底栏：输出目录（写入位置=覆盖原文件时置灰）+ 打开输出目录 + 开始/停止
+```
+
+- **每个选项都有悬停说明**（`OptionRow.help` 非空，测试遍历兜底）；标题下方第二行有整功能特色说明块。
+- 无输入点「开始」→ 弹错误框且不触发 runner；`running=true` 时全部输入控件禁用。
+- 组件：`ui/OptionRow.qml`（选项行壳）→ `ui/DictFileList.qml`（列表卡）→
+  `ui/DedupPanel.qml`（表单）→ `ui/DictionaryToolPage.qml`（页面壳）→ `ui/ToolWorkspace.qml` 接线。
+
 ---
 
 ## 4. 状态机

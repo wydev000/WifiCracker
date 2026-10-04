@@ -44,13 +44,24 @@ Item {
         return null
     }
 
-    // 同 findByName，但会遍历 data（含 FileDialog 等非可视 QtObject 子项）
+    // 同 findByName，但会遍历 data（含 FileDialog 等非可视 QtObject 子项）、
+    // children（可视子项）、contentData/contentItem.data（含 Dialog 懒创建正文）。
+    // Dialog.contentItem 懒创建：未 open() 前正文不存在，查找前先 open()。
     function findByNameDeep(obj, name) {
         if (!obj) return null
         if (obj.objectName === name) return obj
-        let kids = obj.data !== undefined ? obj.data : obj.children
-        if (kids) {
+        let seen = {}
+        let lists = []
+        if (obj.children !== undefined && obj.children) lists.push(obj.children)
+        if (obj.data !== undefined && obj.data && obj.data !== obj.children) lists.push(obj.data)
+        if (obj.contentData !== undefined && obj.contentData) lists.push(obj.contentData)
+        if (obj.contentItem && obj.contentItem.data) lists.push(obj.contentItem.data)
+        for (let l = 0; l < lists.length; l++) {
+            let kids = lists[l]
             for (let i = 0; i < kids.length; i++) {
+                if (!kids[i] || seen[kids[i]])
+                    continue
+                seen[kids[i]] = true
                 let found = findByNameDeep(kids[i], name)
                 if (found) return found
             }
@@ -2263,7 +2274,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             let btn = root.findByName(ctx.panel, "clearLogButton")
             verify(!!btn, "clearLogButton exists")
             mouseClick(btn)
-            compare(ctx.model.rowCount(), 0, "Log cleared")
+            tryVerify(function() { return ctx.model.rowCount() === 0 }, 2000, "Log cleared")
             ctx.panel.destroy()
             ctx.theme.destroy()
             ctx.model.destroy()
@@ -2489,6 +2500,397 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.panel.destroy()
             ctx.theme.destroy()
             ctx.model.destroy()
+        }
+    }
+
+    TestCase {
+        name: "DedupPanelTests"
+        when: windowShown
+
+        function makeFakeRunner() {
+            return Qt.createQmlObject(
+                'import QtQuick; QtObject { property bool running: false; property int startCalls: 0; property int estimateCalls: 0; property var lastParams; signal finished(bool ok, string message); signal resultsReady(var rows); signal logLine(string line); signal progressChanged(int pct, string text); signal estimateReady(string text); function startDedupFromMap(m) { startCalls++; lastParams = m; return "" } function cancel() { } function requestEstimate(m) { estimateCalls++; lastParams = m; Qt.callLater(function() { estimateReady("预计 1.2 亿行（共 3 个文件）· 内存去重约 2.9 GB · 自动选择：磁盘排序去重") }) } }',
+                root)
+        }
+
+        function makePanel() {
+            let theme = root.makeTheme()
+            let runner = makeFakeRunner()
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let refModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let tgtModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+                themeManager: theme,
+                runner: runner,
+                dictModel: model,
+                refModel: refModel,
+                tgtModel: tgtModel,
+                width: 1024,
+                height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, model: model, refModel: refModel, tgtModel: tgtModel }
+        }
+
+        function destroyCtx(ctx) {
+            if (ctx.panel) ctx.panel.destroy()
+            if (ctx.theme) ctx.theme.destroy()
+            if (ctx.runner) ctx.runner.destroy()
+            if (ctx.model) ctx.model.destroy()
+            if (ctx.refModel) ctx.refModel.destroy()
+            if (ctx.tgtModel) ctx.tgtModel.destroy()
+        }
+
+        function collectOptionRows(obj, out) {
+            if (!obj) return
+            if (obj.help !== undefined && obj.label !== undefined && obj.content !== undefined)
+                out.push(obj)
+            // GroupBox/Control 的可视内容挂在 contentItem/contentData 下，
+            // FileDialog 等非可视对象只在 data 里：三处都要遍历
+            let seen = {}
+            let lists = []
+            if (obj.children !== undefined && obj.children) lists.push(obj.children)
+            if (obj.data !== undefined && obj.data && obj.data !== obj.children) lists.push(obj.data)
+            if (obj.contentData !== undefined && obj.contentData) lists.push(obj.contentData)
+            if (obj.contentItem && obj.contentItem.data) lists.push(obj.contentItem.data)
+            for (let l = 0; l < lists.length; l++) {
+                let kids = lists[l]
+                for (let i = 0; i < kids.length; i++) {
+                    if (seen[kids[i]])
+                        continue
+                    seen[kids[i]] = true
+                    collectOptionRows(kids[i], out)
+                }
+            }
+        }
+
+        function findPanel(ctx, name) {
+            return root.findByNameDeep(ctx.panel, name)
+        }
+
+        function test_createAllComponents() {
+            let theme = root.makeTheme()
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!panel, "DedupPanel loads")
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "DictionaryToolPage loads")
+            verify(!!root.findByName(page, "dedupPanel"), "page contains dedupPanel")
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let list = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictFileList.qml", {
+                themeManager: theme, model: model, width: 400, height: 300
+            })
+            verify(!!list, "DictFileList loads")
+            let row = root.loadComponent("qrc:/qt/qml/WifiTools/ui/OptionRow.qml", {})
+            verify(!!row, "OptionRow loads")
+            panel.destroy()
+            page.destroy()
+            list.destroy()
+            row.destroy()
+            model.destroy()
+            theme.destroy()
+        }
+
+        function test_everyOptionHasHelp() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let rows = []
+            collectOptionRows(ctx.panel, rows)
+            verify(rows.length >= 10, "OptionRow count >= 10 (got " + rows.length + ")")
+            for (let i = 0; i < rows.length; i++)
+                verify(String(rows[i].help).length > 0, "OptionRow help non-empty (#" + i + ")")
+            destroyCtx(ctx)
+        }
+
+        function test_modeSwitchTogglesSections() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let dict = findPanel(ctx, "dictSection")
+            let ref = findPanel(ctx, "refSection")
+            let tgt = findPanel(ctx, "tgtSection")
+            verify(!!dict && !!ref && !!tgt, "all three sections exist")
+            compare(dict.visible, true, "mode A shows dict list")
+            compare(ref.visible, false, "mode A hides ref")
+            compare(tgt.visible, false, "mode A hides target")
+            let modeB = findPanel(ctx, "modeBRadio")
+            verify(!!modeB, "modeBRadio exists")
+            mouseClick(modeB)
+            tryVerify(function() { return ref.visible && tgt.visible && !dict.visible }, 1000, "mode B shows ref+target, hides dict")
+            let modeA = findPanel(ctx, "modeARadio")
+            mouseClick(modeA)
+            tryVerify(function() { return dict.visible && !ref.visible && !tgt.visible }, 1000, "mode A restored")
+            destroyCtx(ctx)
+        }
+
+        function test_inPlaceDisablesOutputAndMerge() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let inPlace = findPanel(ctx, "writeInPlaceRadio")
+            let outField = findPanel(ctx, "outDirField")
+            let browse = findPanel(ctx, "browseButton")
+            let merge = findPanel(ctx, "mergeCheck")
+            let mergeRow = findPanel(ctx, "mergeNameRow")
+            verify(!!inPlace && !!outField && !!browse && !!merge && !!mergeRow, "write-target controls exist")
+            mouseClick(inPlace)
+            tryVerify(function() { return outField.enabled === false }, 1000, "outDir disabled in-place")
+            compare(browse.enabled, false, "browse disabled in-place")
+            compare(merge.enabled, false, "merge disabled in-place")
+            compare(merge.checked, false, "merge unchecked in-place")
+            compare(mergeRow.visible, false, "merge name hidden in-place")
+            destroyCtx(ctx)
+        }
+
+        function test_mergeToggleShowsNameField() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let outRadio = findPanel(ctx, "writeOutputRadio")
+            verify(!!outRadio, "writeOutputRadio exists")
+            mouseClick(outRadio)
+            let merge = findPanel(ctx, "mergeCheck")
+            let mergeRow = findPanel(ctx, "mergeNameRow")
+            verify(!!merge && !!mergeRow, "merge controls exist")
+            compare(mergeRow.visible, false, "merge name hidden initially")
+            mouseClick(merge)
+            tryVerify(function() { return merge.checked && mergeRow.visible }, 1000, "merge name shown after check")
+            mouseClick(merge)
+            tryVerify(function() { return !merge.checked && !mergeRow.visible }, 1000, "merge name hidden after uncheck")
+            destroyCtx(ctx)
+        }
+
+        function test_keepPolicyMutuallyExclusive() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let larger = findPanel(ctx, "keepLargerRadio")
+            let smaller = findPanel(ctx, "keepSmallerRadio")
+            verify(!!larger && !!smaller, "keep policy radios exist")
+            mouseClick(smaller)
+            tryVerify(function() { return ctx.panel.keepPolicy === 1 }, 1000, "policy switched to smaller")
+            compare(larger.checked, false, "larger unchecked")
+            compare(smaller.checked, true, "smaller checked")
+            mouseClick(larger)
+            tryVerify(function() { return ctx.panel.keepPolicy === 0 }, 1000, "policy switched to larger")
+            compare(larger.checked, true, "larger checked")
+            compare(smaller.checked, false, "smaller unchecked")
+            destroyCtx(ctx)
+        }
+
+        function test_addButtonsOpenDialogs() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let addFile = findPanel(ctx, "dictAddFileButton")
+            let addDir = findPanel(ctx, "dictAddDirButton")
+            verify(!!addFile && !!addDir, "dict add buttons exist")
+            let fileDlg = findPanel(ctx, "fileDialog")
+            let folderDlg = findPanel(ctx, "folderDialog")
+            let outDlg = findPanel(ctx, "outFolderDialog")
+            verify(!!fileDlg && !!folderDlg && !!outDlg, "all three dialogs exist")
+            mouseClick(addFile)
+            verify(ctx.panel.dialogTarget === 0, "file request targets dict list")
+            // offscreen 下原生 FileDialog.open() 不置 opened：以面板累计的打开请求计数为准
+            tryVerify(function() { return ctx.panel.fileOpenRequests === 1 }, 2000, "file dialog opens for dict list")
+            mouseClick(addDir)
+            verify(ctx.panel.dialogTarget === 0, "dir request targets dict list")
+            tryVerify(function() { return ctx.panel.folderOpenRequests === 1 }, 2000, "folder dialog opens for dict list")
+            destroyCtx(ctx)
+        }
+
+        function test_runningDisablesInputs() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let start = findPanel(ctx, "startButton")
+            let stop = findPanel(ctx, "stopButton")
+            let strat = findPanel(ctx, "strategyCombo")
+            let out = findPanel(ctx, "outDirField")
+            let skip = findPanel(ctx, "skipEmptyCheck")
+            verify(!!start && !!stop && !!strat && !!out && !!skip, "start/stop/inputs exist")
+            verify(start.enabled, "start enabled when idle")
+            compare(stop.enabled, false, "stop disabled when idle")
+            ctx.panel.running = true
+            tryVerify(function() { return !start.enabled && stop.enabled }, 1000, "start/stop flip while running")
+            compare(strat.enabled, false, "strategy disabled while running")
+            compare(out.enabled, false, "outDir disabled while running")
+            compare(skip.enabled, false, "skipEmpty disabled while running")
+            ctx.panel.running = false
+            tryVerify(function() { return start.enabled && !stop.enabled }, 1000, "start/stop restored")
+            destroyCtx(ctx)
+        }
+
+        function test_startWithoutInputShowsError() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let start = findPanel(ctx, "startButton")
+            verify(!!start, "startButton exists")
+            mouseClick(start)
+            let dlg = findPanel(ctx, "dedupErrorDialog")
+            verify(!!dlg, "error dialog exists")
+            // Dialog.contentItem 懒创建：先 open() 打开弹窗，再找正文标签
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            let lbl = null
+            tryVerify(function() {
+                lbl = findPanel(ctx, "dedupErrorLabel")
+                return lbl && lbl.text.length > 0
+            }, 2000, "error text shown")
+            compare(ctx.runner.startCalls, 0, "runner not triggered")
+            dlg.close()
+            destroyCtx(ctx)
+        }
+
+        function test_resultsInjectionFillsTable() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            ctx.panel.width = 1024
+            ctx.panel.height = 700
+            ctx.panel.onResultsReady([
+                { sourcePath: "C:/dict/a.txt", outputPath: "C:/out/a.txt", status: "完成", total: 10, kept: 7, removed: 3 },
+                { sourcePath: "C:/dict/b.txt", outputPath: "C:/out/b.txt", status: "读取失败", total: 0, kept: 0, removed: 0 }
+            ])
+            compare(ctx.panel.results.length, 2, "two result rows stored")
+            // 结果页默认隐藏：切到「结果预览」页后再查 delegate（不可见 ListView 不实例化 delegate）
+            let resTab = findPanel(ctx, "dedupResultTab")
+            verify(!!resTab, "dedupResultTab exists")
+            mouseClick(resTab)
+            let view = findPanel(ctx, "resultListView")
+            verify(!!view, "resultListView exists")
+            tryVerify(function() { return view.count === 2 }, 2000, "result view shows 2 rows")
+            let d0 = null
+            tryVerify(function() { d0 = view.itemAtIndex(0); return d0 !== null }, 2000, "first result delegate created")
+            destroyCtx(ctx)
+        }
+
+        function test_estimateInjectionUpdatesLabel() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            ctx.panel.onEstimateReady("预计 1.2 亿行 · 内存去重约 2.9 GB · 自动选择：磁盘排序去重")
+            let lbl = findPanel(ctx, "estimateLabel")
+            verify(!!lbl, "estimateLabel exists")
+            compare(lbl.text, "预计 1.2 亿行 · 内存去重约 2.9 GB · 自动选择：磁盘排序去重", "estimate text updated")
+            destroyCtx(ctx)
+        }
+
+        // 回归：添加字典后预估行必须有内容。
+        // 链路：selectionChanged → requestEstimateSoon（callLater 防抖）→ runner.requestEstimate
+        // → estimateReady → estimateLabel。两个 onCompleted 不能并存（后者吞掉前者），
+        // 所以启动触发收敛在文件末尾唯一的 onCompleted 里；这里验证添加/清空全链路。
+        function test_addDictTriggersEstimateChain() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            // 启动时唯一 onCompleted 触发一次预估（假 runner 自回环写回 estimateText）
+            tryVerify(function() { return ctx.runner.estimateCalls >= 1 }, 2000, "estimate requested on startup")
+            tryVerify(function() {
+                return String(ctx.panel.estimateText).indexOf("预计") === 0
+            }, 2000, "startup estimate text filled, not default hint")
+            const callsBefore = ctx.runner.estimateCalls
+            // 加一行字典 → selectionChanged → 防抖后再次请求预估
+            ctx.model.addPaths(["C:/dict/a.txt"])
+            tryVerify(function() { return ctx.runner.estimateCalls > callsBefore }, 2000, "estimate requested after add")
+            tryVerify(function() {
+                return String(ctx.panel.estimateText).indexOf("预计") === 0
+            }, 2000, "estimate text non-empty after add")
+            // 清空后 C++ requestEstimate 回默认提示行（空输入不断链），预估行仍有内容
+            ctx.runner.estimateCalls = 0
+            ctx.model.clear()
+            tryVerify(function() { return ctx.runner.estimateCalls >= 1 }, 2000, "estimate requested after clear")
+            destroyCtx(ctx)
+        }
+
+        // 回归：日志小标题在「日志」页内，默认不可见（右列三页改用标签页切换）。
+        // 切到日志页后再验证它在进度区上方；默认页是选项，日志标题自然不与进度重叠。
+        function test_logTitleNotOverlappingProgress() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let logTab = findPanel(ctx, "dedupLogTab")
+            verify(!!logTab, "dedupLogTab exists")
+            mouseClick(logTab)
+            let title = findPanel(ctx, "dedupLogTitle")
+            let estimate = findPanel(ctx, "estimateLabel")
+            let status = findPanel(ctx, "statusLabel")
+            verify(!!title && !!estimate && !!status, "log title + estimate + status exist")
+            // 小标题必须在进度区上方：比较全局坐标（mapToGlobal），留 4px 间隙
+            function bottomOf(item) {
+                let p = item.mapToGlobal(0, item.height)
+                return p.y
+            }
+            function topOf(item) {
+                return item.mapToGlobal(0, 0).y
+            }
+            verify(bottomOf(title) + 4 <= topOf(estimate), "log title above estimate line")
+            verify(bottomOf(title) + 4 <= topOf(status), "log title above progress row")
+            destroyCtx(ctx)
+        }
+
+        function test_functionHelpBlock() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let help = findPanel(ctx, "functionHelpLabel")
+            verify(!!help, "function help exists")
+            compare(help.wrapMode, Text.WordWrap, "help wraps")
+            verify(help.text.length > 0, "help text non-empty")
+            destroyCtx(ctx)
+        }
+
+        // 右列三页标签：TabBar 三签 + StackLayout 三页 + 页序对应 + 默认选中选项页。
+        function test_rightTabsSwitchPages() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let bar = findPanel(ctx, "dedupRightTabBar")
+            let stack = findPanel(ctx, "dedupRightStack")
+            let optTab = findPanel(ctx, "dedupOptTab")
+            let resTab = findPanel(ctx, "dedupResultTab")
+            let logTab = findPanel(ctx, "dedupLogTab")
+            verify(!!bar && !!stack && !!optTab && !!resTab && !!logTab, "right tabs + stack exist")
+            compare(bar.count, 3, "right TabBar has 3 tabs")
+            compare(stack.count, 3, "right StackLayout has 3 pages")
+            compare(stack.currentIndex, 0, "options page selected by default")
+            mouseClick(resTab)
+            tryVerify(function() { return stack.currentIndex === 1 }, 1000, "result page shown after click")
+            mouseClick(logTab)
+            tryVerify(function() { return stack.currentIndex === 2 }, 1000, "log page shown after click")
+            mouseClick(optTab)
+            tryVerify(function() { return stack.currentIndex === 0 }, 1000, "options page restored")
+            destroyCtx(ctx)
+        }
+
+        // 每个选项独立悬浮提示：各 OptionRow 的 help 两两不同（无共用提示）。
+        function test_optionHelpsAreUnique() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let rows = []
+            collectOptionRows(ctx.panel, rows)
+            // collectOptionRows 经 children/data/contentData 多路径遍历会重复计入同一对象：按身份去重
+            let uniq = []
+            for (let i = 0; i < rows.length; i++)
+                if (uniq.indexOf(rows[i]) === -1)
+                    uniq.push(rows[i])
+            verify(uniq.length >= 14, "OptionRow count >= 14 (got " + uniq.length + ")")
+            let seen = {}
+            for (let i = 0; i < uniq.length; i++) {
+                let h = String(uniq[i].help)
+                verify(h.length > 0, "OptionRow help non-empty (#" + i + ")")
+                verify(!seen[h], "OptionRow help not shared (#" + i + ")")
+                seen[h] = true
+            }
+            destroyCtx(ctx)
+        }
+
+        // 合并文件名行：左侧「文件名」标签 + 输入框撑满父级宽度。
+        function test_mergeNameFillsWidth() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DedupPanel loads")
+            let merge = findPanel(ctx, "mergeCheck")
+            verify(!!merge, "mergeCheck exists")
+            mouseClick(merge)
+            let row = findPanel(ctx, "mergeNameRow")
+            let field = findPanel(ctx, "mergeNameField")
+            verify(!!row && !!field, "merge name row + field exist")
+            tryVerify(function() { return row.visible }, 1000, "merge name row shown")
+            // 输入框撑满父级：行内「文件名」标签只占小头，输入框占大头
+            let lbl = findPanel(ctx, "mergeNameLabel")
+            verify(!!lbl, "merge name label exists")
+            tryVerify(function() { return field.width > row.width / 2 }, 1000, "merge name field takes most of row")
+            verify(lbl.width < field.width, "file-name label narrower than field")
+            destroyCtx(ctx)
         }
     }
 

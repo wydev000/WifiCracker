@@ -42,6 +42,10 @@ set(WIFITOOLS_LIB_SOURCES
     src/ui/HashcatConfigModel.cpp
     src/ui/RanApListModel.cpp
     src/ui/AppInfo.cpp
+    # 字典去重（与跑包解耦：只依赖 PathUtils + DictionaryListModel 类 + LogListModel）
+    src/dict/DictLineReader.cpp
+    src/dict/DedupEngine.cpp
+    src/dict/DictToolRunner.cpp
 )
 
 # 核心库（供主程序与测试共用）
@@ -74,10 +78,20 @@ qt_add_qml_module(wifitools_lib
         ui/ModernProgress.qml
         ui/ModernCheck.qml
         ui/TitleBar.qml
+        ui/OptionRow.qml
+        ui/DictFileList.qml
+        ui/DictionaryToolPage.qml
+        ui/DedupPanel.qml
     SOURCES
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h
         src/pipeline/PipelineRunner.h
+        src/dict/DictLineReader.h
+        src/dict/LineHasher.h
+        src/dict/FingerprintSet.h
+        src/dict/ExternalSorter.h
+        src/dict/DedupEngine.h
+        src/dict/DictToolRunner.h
         src/ui/HandshakeListModel.h
         src/ui/WifiListModel.h
         src/ui/DictionaryListModel.h
@@ -92,6 +106,7 @@ target_include_directories(wifitools_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/config
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dict
 )
 
 target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)

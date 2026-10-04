@@ -77,11 +77,9 @@ ColumnLayout {
             toolHint: qsTr("抓包文件的合并、分割、过滤、修复等工具即将上线，敬请期待。")
         }
 
-        ToolPlaceholderPage {
+        DictionaryToolPage {
             objectName: "dictToolPage"
             themeManager: root.themeManager
-            toolTitle: qsTr("字典工具")
-            toolHint: qsTr("字典的去重、合并、清洗等工具即将上线，敬请期待。")
         }
     }
 }

@@ -115,6 +115,7 @@ QVariant DictionaryListModel::data(const QModelIndex& index, int role) const
     case SizeRole:     return item.size;
     case StateRole:    return pathStateName(item.state);
     case ReasonRole:   return item.reason;
+    case IsDirRole:    return item.isDir;
     default:           return {};
     }
 }
@@ -129,6 +130,7 @@ QHash<int, QByteArray> DictionaryListModel::roleNames() const
         {SizeRole,     "size"},
         {StateRole,    "state"},
         {ReasonRole,   "reason"},
+        {IsDirRole,    "isDir"},
     };
 }
 
@@ -309,7 +311,7 @@ void DictionaryListModel::refreshExists()
         item.size = status.size;
         item.isDir = status.isDir;
         emit dataChanged(index(row), index(row),
-                         {ExistsRole, StateRole, ReasonRole, SizeRole});
+                         {ExistsRole, StateRole, ReasonRole, SizeRole, IsDirRole});
         anyChanged = true;
     }
     if (anyChanged)

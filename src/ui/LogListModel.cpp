@@ -66,9 +66,11 @@ void LogListModel::clear()
 {
     if (m_items.isEmpty())
         return;
-    beginResetModel();
+    // 清空用 beginRemoveRows 而非 reset：offscreen 测试里 reset 后 ListView
+    // 的点击投递偶发打到旧 delegate 上，导致 mouseClick 落空
+    beginRemoveRows(QModelIndex(), 0, m_items.size() - 1);
     m_items.clear();
-    endResetModel();
+    endRemoveRows();
 }
 
 QString LogListModel::allText() const

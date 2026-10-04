@@ -206,7 +206,14 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `HashcatConfigModel` | `src/ui/HashcatConfigModel.h/.cpp` | 参数面板绑定 (QObject) |
 | `RanApListModel` | `src/ui/RanApListModel.h/.cpp` | 跑过/已破解文件列表 (QAbstractListModel，追加去重) |
 | `CrackedListParser` | `src/parser/CrackedListParser.h/.cpp` | 已破解清单 5 字段格式解析/序列化（含 $HEX ESSID） |
+| `DictLineReader` | `src/dict/DictLineReader.h/.cpp` | 字典工具：流式二进制行读取器（`\r\n`/`\r`/`\n` 统一识别，行可含 `\0`） |
+| `DedupEngine` | `src/dict/DedupEngine.h/.cpp` | 字典工具：多文件/参考去重核心（内存 + 磁盘排序双路径，保序剔除） |
+| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | 字典工具：QML 门面（后台线程 + 信号，与 `PipelineRunner` 同构但独立实现） |
 | `AppInfo` | `src/ui/AppInfo.h/.cpp` | QML 单例：读 `:/CHANGELOG.md` 供「帮助 → 更新日志」渲染（裁掉文档一级标题） |
+
+> ⚠️ **字典工具与跑包完全解耦**：不碰 `PipelineRunner` / `HashcatRunner`、不复用跑包页的
+> 模型实例与配置项，仅复用 `PathUtils`、`DictionaryListModel`（类）、`LogListModel` 通用底座。
+> ⚠️ **字典去重行顺序绝不修改**：结果恒为源文件的子序列，合并文件 = 各结果按处理顺序拼接。
 
 ### 版本号与更新日志（v0.3 起）
 
