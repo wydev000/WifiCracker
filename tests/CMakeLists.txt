@@ -72,6 +72,11 @@ wifitools_add_test(test_encoding        test_encoding.cpp)
 wifitools_add_test(test_output_framer   test_output_framer.cpp)
 wifitools_add_test(test_dict_line_io    test_dict_line_io.cpp)
 wifitools_add_test(test_dict_dedup      test_dict_dedup.cpp)
+wifitools_add_test(test_dict_io         test_dict_io.cpp)
+wifitools_add_test(test_dict_text       test_dict_text.cpp)
+wifitools_add_test(test_dict_filter     test_dict_filter.cpp)
+wifitools_add_test(test_dict_merge      test_dict_merge.cpp)
+wifitools_add_test(test_dict_split      test_dict_split.cpp)
 wifitools_add_test(test_dict_runner     test_dict_runner.cpp)
 
 # 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序

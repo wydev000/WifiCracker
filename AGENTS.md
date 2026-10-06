@@ -49,7 +49,7 @@ WifiTools/
 │   ├── tools/              # 外部工具封装 (hcxpcapngtool, hashcat) + HashcatConfig/HashcatConfigKeys
 │   ├── pipeline/           # 流程编排 (PipelineRunner, 后台线程)
 │   └── ui/                 # QML 数据模型 (5 个 QAbstractListModel + HashcatConfigModel + AppInfo)
-└── tests/                  # 所有测试用例统一放在此文件夹 (18 个测试文件 + 1 个 QML)
+└── tests/                  # 所有测试用例统一放在此文件夹 (26 个测试文件 + 2 个 QML)
 ```
 
 ---
@@ -207,13 +207,20 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `RanApListModel` | `src/ui/RanApListModel.h/.cpp` | 跑过/已破解文件列表 (QAbstractListModel，追加去重) |
 | `CrackedListParser` | `src/parser/CrackedListParser.h/.cpp` | 已破解清单 5 字段格式解析/序列化（含 $HEX ESSID） |
 | `DictLineReader` | `src/dict/DictLineReader.h/.cpp` | 字典工具：流式二进制行读取器（`\r\n`/`\r`/`\n` 统一识别，行可含 `\0`） |
+| `DictTypes` | `src/dict/DictTypes.h` | 字典工具：四引擎共用纯数据类型（`WriteTarget`/`SourceFile`/`FileResult`/`Estimate`） |
+| `DictIo` | `src/dict/DictIo.h/.cpp` | 字典工具：四引擎共用 IO 原语（展开/输出路径分配/`.part` 原子写） |
+| `DictText` | `src/dict/DictText.h` | 字典工具：过滤行内容纯函数（UTF-8 字符数 + 汉字判定，header-only） |
 | `DedupEngine` | `src/dict/DedupEngine.h/.cpp` | 字典工具：多文件/参考去重核心（内存 + 磁盘排序双路径，保序剔除） |
-| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | 字典工具：QML 门面（后台线程 + 信号，与 `PipelineRunner` 同构但独立实现） |
+| `DictFilter` | `src/dict/DictFilter.h/.cpp` | 字典工具：过滤核心（长度/汉字/包含/排除，单遍流式） |
+| `DictMerge` | `src/dict/DictMerge.h/.cpp` | 字典工具：合并核心（按序原样拼接，单遍流式） |
+| `DictSplit` | `src/dict/DictSplit.h/.cpp` | 字典工具：拆分核心（按份数两遍 / 按大小单遍，内存 O(1)） |
+| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | 字典工具：QML 门面（去重/过滤/合并/拆分四入口 + 预估分派，后台线程 + 信号，与 `PipelineRunner` 同构但独立实现） |
 | `AppInfo` | `src/ui/AppInfo.h/.cpp` | QML 单例：读 `:/CHANGELOG.md` 供「帮助 → 更新日志」渲染（裁掉文档一级标题） |
 
 > ⚠️ **字典工具与跑包完全解耦**：不碰 `PipelineRunner` / `HashcatRunner`、不复用跑包页的
 > 模型实例与配置项，仅复用 `PathUtils`、`DictionaryListModel`（类）、`LogListModel` 通用底座。
-> ⚠️ **字典去重行顺序绝不修改**：结果恒为源文件的子序列，合并文件 = 各结果按处理顺序拼接。
+> ⚠️ **字典工具四个功能行顺序绝不修改**：任一结果文件的内容是其源文件的子序列
+> （只删不排）；去重合并文件 = 各结果按处理顺序拼接；过滤/合并同样保序；拆分各片拼回即源行序。
 
 ### 版本号与更新日志（v0.3 起）
 
@@ -424,9 +431,11 @@ hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 220
 - [x] Phase 4: 外部工具层（PcapConverter, HashcatRunner）
 - [x] Phase 5: 编排 + 配置（AppConfig, PipelineRunner 后台线程 + 信号）
 - [x] Phase 6: UI 模型层 + QML 界面（src/ui/ 5 个模型 + Main.qml）
-- [x] Phase 7: 单元测试（18 个测试文件，19/19 CTest + QML 143/143 通过）
+- [x] Phase 7: 单元测试（26 个 C++ 测试文件 + 2 个 QML，ctest 全绿）
 - [x] Phase 8: 代码审查修复（`doc/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
 - [x] v0.3: 正式发行说明（`doc/CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
+- [x] 字典去重工具（2026-10-03，见 `doc/PLAN-DICT-DEDUP-2026-10-03.md`）
+- [x] 字典工具 Phase2（2026-10-05，去重保序重构 + 过滤/合并/拆分，见 `doc/PLAN-DICT-TOOLS-PHASE2-2026-10-05.md`）
 
 ---
 

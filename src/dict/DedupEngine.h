@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DictTypes.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -10,10 +12,11 @@
 
 namespace wifitools {
 
+// WriteTarget / SourceFile / FileResult / Estimate / Strategy 已移入 DictTypes.h，
+// 由字典工具四个引擎共用；此处只留下重写余下的去重专有类型。
+
 enum class DedupMode { MultiFile = 0, Reference = 1 };
 enum class KeepPolicy { PreferLarger = 0, PreferSmaller = 1 };
-enum class Strategy { Auto = 0, Memory = 1, External = 2 };
-enum class WriteTarget { OutputDir = 0, InPlace = 1 };
 
 enum class Normalize : unsigned {
     None = 0,
@@ -48,32 +51,6 @@ struct DedupOptions {
     std::filesystem::path mergedFileName = std::filesystem::path(QStringLiteral("合并去重.txt").toStdWString());
     std::filesystem::path outputDir;
     std::size_t memoryBudgetBytes = 0; // 0 = 自动探测
-};
-
-struct SourceFile {
-    std::filesystem::path src;
-    std::filesystem::path rel;
-    std::uint64_t size = 0;
-};
-
-struct FileResult {
-    QString sourcePath;
-    QString outputPath;
-    QString status;
-    std::uint64_t total = 0;
-    std::uint64_t kept = 0;
-    std::uint64_t removed = 0;
-    std::uint64_t inBytes = 0;
-    std::uint64_t outBytes = 0;
-};
-
-struct Estimate {
-    Strategy strategy = Strategy::Memory;
-    std::uint64_t estimatedLines = 0;
-    std::uint64_t memoryBytes = 0;
-    std::uint64_t memoryPathBytes = 0;
-    std::uint64_t budgetBytes = 0;
-    double avgLineBytes = 10.0;
 };
 
 struct DedupReport {

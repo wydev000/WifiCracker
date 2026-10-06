@@ -477,28 +477,47 @@ Qt.openUrlExternally(Qt.resolvedUrl("file:///" + appConfig.outFile))
 | 日志导出 | 日志面板提供"导出日志"按钮，保存为 UTF-8 文本文件 |
 | 窗口状态 | 窗口大小/位置保存到 `app_config.json`，下次启动恢复 |
 
-### 3.16 工具版块 → 字典工具 → 字典去重（2026-10-03 新增）
+### 3.16 工具版块 → 字典工具（2026-10-03 去重，2026-10-05 补过滤 / 合并 / 拆分）
 
-> 与跑包页零耦合：`DictionaryToolPage` 自建 3×`DictionaryListModel` + `DictToolRunner` +
-> `LogListModel`，不使用 Main.qml 的 `dictionaryModel`（勾选互不干扰、不被配置回写）。
+> 与跑包页零耦合：`DictionaryToolPage` 自建 6×`DictionaryListModel`（去重 3 + 过滤/合并/拆分各 1）
+> + `DictToolRunner` + 去重独立 `LogListModel` + 过滤/合并/拆分共用 `LogListModel`，
+> 不使用 Main.qml 的 `dictionaryModel`（勾选互不干扰、不被配置回写）。
 
 ```
 DictionaryToolPage（objectName: "dictToolPage"）
-└── DedupPanel（表单本体）
-    ├── 首行：标题「字典去重工具」（左）+ 模式切换（多文件去重/参考去重）+ 处理策略（右）
-    ├── 第二行：功能说明块（整功能特色说明，WordWrap，字号 12 略突出）
-    ├── 中部左列：模式A「字典列表」/ 模式B「参考来源（只读比对，不输出）」+「目标字典（去重输出）」
-    │   └── DictFileList（可复用列表卡：[+ 文件] [+ 目录] [清空] + 表头 + ListView 行 inline ✕）
-    ├── 中部右列「选项」：优先保留（大文件/小文件）+ 去首尾空白/忽略大小写/跳过空行/
-    │   目录递归/扩展名过滤 + 结果摘要表 + 日志
-    ├── 进度区：进度条 + 状态 + 估算行（输出设置上方）
-    └── 底栏：输出目录（写入位置=覆盖原文件时置灰）+ 打开输出目录 + 开始/停止
+├── 顶部 TabBar（objectName: "dictToolTabBar"）：字典去重 / 字典过滤 / 字典合并 / 字典拆分
+├── StackLayout（objectName: "dictToolStack"，页序与页签一一对应）
+│   ├── DedupPanel（objectName: "dedupPanel"，表单本体）
+│   │   ├── 首行：标题「字典去重工具」（左）+ 模式切换（多文件去重/参考去重）+ 处理策略（右）
+│   │   ├── 第二行：功能说明块（整功能特色说明，WordWrap，字号 12 略突出）
+│   │   ├── 中部左列：模式A「字典列表」/ 模式B「参考来源（只读比对，不输出）」+「目标字典（去重输出）」
+│   │   │   └── DictFileList（可复用列表卡：[+ 文件] [+ 目录] [清空] + 表头 + ListView 行 inline ✕）
+│   │   ├── 中部右列「选项」：优先保留（大文件/小文件）+ 去首尾空白/忽略大小写/跳过空行/
+│   │   │   目录递归/扩展名过滤 + 结果摘要表 + 日志
+│   │   ├── 进度区：进度条 + 状态 + 估算行（输出设置上方）
+│   │   └── 底栏：输出目录（写入位置=覆盖原文件时置灰）+ 打开输出目录 + 开始/停止
+│   ├── FilterPanel（objectName: "filterPanel"，字典过滤）
+│   │   ├── 左列「字典列表」+ 右列 DictResultPane（namePrefix: "filter"，选项 / 结果预览 / 合并日志三页）
+│   │   ├── 选项：长度开关 + 最小/最大长度 + 汉字策略（不限/只保留/排除）+
+│   │   │   包含文本/排除文本 + 写入位置（输出目录默认 / 覆盖原文件）+ 目录递归/扩展名过滤
+│   │   └── 覆盖原文件时输出目录输入框置灰并禁用（validate 拦 min > max 与空输出目录）
+│   ├── MergePanel（objectName: "mergePanel"，字典合并）
+│   │   ├── 左列「字典列表（勾选顺序即拼接顺序）」+ 右列 DictResultPane（namePrefix: "merge"）
+│   │   ├── 选项：输出文件名（默认「合并字典.txt」，只允许纯文件名）+ 目录递归/扩展名过滤
+│   │   └── 结果摘要顶部显示「合并输出 → 路径」；只写输出目录，无覆盖选项
+│   └── SplitPanel（objectName: "splitPanel"，字典拆分）
+│       ├── 左列「字典列表」+ 右列 DictResultPane（namePrefix: "split"，拆分结果按分片逐行）
+│       ├── 选项区最上方：拆分方式（按份数 / 按每份大小两个 Radio）+ 其下份数（1–10000）/ 每份大小（MB，默认 200）+ 目录递归/扩展名过滤
+│       └── 份数 Tooltip 写明实际片数可能少于填写份数（保每片等长）；只写输出目录，无覆盖选项
+└── 右列复用组件 ui/DictResultPane.qml（TabBar 选项/结果预览/日志 + StackLayout + 各页独立滚动；
+    选项页内容由调用方注入，结果与日志由属性驱动）
 ```
 
-- **每个选项都有悬停说明**（`OptionRow.help` 非空，测试遍历兜底）；标题下方第二行有整功能特色说明块。
-- 无输入点「开始」→ 弹错误框且不触发 runner；`running=true` 时全部输入控件禁用。
+- **每个选项都有悬停说明**（`OptionRow.help` 非空，测试遍历兜底）；每个面板标题下方第二行有整功能特色说明块。
+- 无输入点「开始」→ 弹错误框且不触发 runner；`running=true` 时四个面板的全部输入控件禁用（共用同一个 `DictToolRunner`，一次只跑一个任务）。
 - 组件：`ui/OptionRow.qml`（选项行壳）→ `ui/DictFileList.qml`（列表卡）→
-  `ui/DedupPanel.qml`（表单）→ `ui/DictionaryToolPage.qml`（页面壳）→ `ui/ToolWorkspace.qml` 接线。
+  `ui/DictResultPane.qml`（右列复用）→ `ui/DedupPanel.qml` / `ui/FilterPanel.qml` /
+  `ui/MergePanel.qml` / `ui/SplitPanel.qml`（四个表单）→ `ui/DictionaryToolPage.qml`（页面壳）→ `ui/ToolWorkspace.qml` 接线。
 
 ---
 

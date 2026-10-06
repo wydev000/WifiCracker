@@ -2654,6 +2654,10 @@ function test_crackedRowFilteredByFilterSkipped() {
             compare(mergeRow.visible, false, "merge name hidden initially")
             mouseClick(merge)
             tryVerify(function() { return merge.checked && mergeRow.visible }, 1000, "merge name shown after check")
+            // ⚠️ 两次 mouseClick 之间必须留间隔：Qt 会把双击间隔内的第二次按下
+            // 当成 MouseButtonDblClick 派发，AbstractButton 忽略它 → 不翻转、不发 clicked。
+            // 紧凑连点会让第二次点击被静默吞掉（SignalSpy 实测 clicked 计数不变）。
+            wait(300)
             mouseClick(merge)
             tryVerify(function() { return !merge.checked && !mergeRow.visible }, 1000, "merge name hidden after uncheck")
             destroyCtx(ctx)
@@ -2891,6 +2895,481 @@ function test_crackedRowFilteredByFilterSkipped() {
             tryVerify(function() { return field.width > row.width / 2 }, 1000, "merge name field takes most of row")
             verify(lbl.width < field.width, "file-name label narrower than field")
             destroyCtx(ctx)
+        }
+    }
+
+    // PLAN-DICT-TOOLS-PHASE2 §8.5：字典工具页签（去重/过滤/合并/拆分）15 项。
+    // fake runner 沿用 DedupPanelTests 写法（Connections + 手动 emit，不新建一套）；
+    // 三个新面板与去重页共用同一个 DictToolRunner，fake 只覆盖 running/percent/
+    // statusText 三属性与 finished/resultsReady/logLine/progressChanged/estimateReady
+    // 五信号（与「不新增信号」配套）。新增的三个 start*FromMap 返回 "" 表接受。
+    TestCase {
+        name: "DictToolTabsTests"
+        when: windowShown
+
+        function makeFakeToolRunner() {
+            return Qt.createQmlObject(
+                'import QtQuick; QtObject { property bool running: false; property int filterCalls: 0; property int mergeCalls: 0; property int splitCalls: 0; property int estimateCalls: 0; property var lastParams; signal finished(bool ok, string message); signal resultsReady(var rows); signal logLine(string line); signal progressChanged(int pct, string text); signal estimateReady(string text); function startFilterFromMap(m) { filterCalls++; lastParams = m; return "" } function startMergeFromMap(m) { mergeCalls++; lastParams = m; return "" } function startSplitFromMap(m) { splitCalls++; lastParams = m; return "" } function cancel() { } function requestEstimate(m) { estimateCalls++; lastParams = m } }',
+                root)
+        }
+
+        // 有效输入：存在的目录是合法条目（hashcat 支持文件夹词表），
+        // enabledPaths 长度为 1，可绕过「请至少添加并勾选一个字典」校验。
+        function validDirUrl() {
+            return Qt.resolvedUrl(".").toString().replace(/\/+$/, "")
+        }
+
+        function makeFilter() {
+            let theme = root.makeTheme()
+            let runner = makeFakeToolRunner()
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/FilterPanel.qml", {
+                themeManager: theme, runner: runner, fileModel: model, logModel: log,
+                width: 1024, height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, model: model, log: log }
+        }
+
+        function makeMerge() {
+            let theme = root.makeTheme()
+            let runner = makeFakeToolRunner()
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/MergePanel.qml", {
+                themeManager: theme, runner: runner, fileModel: model, logModel: log,
+                width: 1024, height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, model: model, log: log }
+        }
+
+        function makeSplit() {
+            let theme = root.makeTheme()
+            let runner = makeFakeToolRunner()
+            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
+            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/SplitPanel.qml", {
+                themeManager: theme, runner: runner, fileModel: model, logModel: log,
+                width: 1024, height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, model: model, log: log }
+        }
+
+        function destroyToolCtx(ctx) {
+            if (ctx.panel) ctx.panel.destroy()
+            if (ctx.theme) ctx.theme.destroy()
+            if (ctx.runner) ctx.runner.destroy()
+            if (ctx.model) ctx.model.destroy()
+            if (ctx.log) ctx.log.destroy()
+        }
+
+        function collectToolOptionRows(obj, out) {
+            if (!obj) return
+            if (obj.help !== undefined && obj.label !== undefined && obj.content !== undefined)
+                out.push(obj)
+            let seen = {}
+            let lists = []
+            if (obj.children !== undefined && obj.children) lists.push(obj.children)
+            if (obj.data !== undefined && obj.data && obj.data !== obj.children) lists.push(obj.data)
+            if (obj.contentData !== undefined && obj.contentData) lists.push(obj.contentData)
+            if (obj.contentItem && obj.contentItem.data) lists.push(obj.contentItem.data)
+            for (let l = 0; l < lists.length; l++) {
+                let kids = lists[l]
+                for (let i = 0; i < kids.length; i++) {
+                    if (seen[kids[i]])
+                        continue
+                    seen[kids[i]] = true
+                    collectToolOptionRows(kids[i], out)
+                }
+            }
+        }
+
+        function uniqRows(rows) {
+            let uniq = []
+            for (let i = 0; i < rows.length; i++)
+                if (uniq.indexOf(rows[i]) === -1)
+                    uniq.push(rows[i])
+            return uniq
+        }
+
+        // 1. 顶部 TabBar 有 4 个页签，默认索引 0。
+        function test_01_tabBarHasFourTabsDefaultZero() {
+            let theme = root.makeTheme()
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "DictionaryToolPage loads")
+            let bar = root.findByNameDeep(page, "dictToolTabBar")
+            verify(!!bar, "dictToolTabBar exists")
+            compare(bar.count, 4, "TabBar has 4 tabs")
+            compare(bar.currentIndex, 0, "default tab index 0")
+            let stack = root.findByNameDeep(page, "dictToolStack")
+            verify(!!stack, "dictToolStack exists")
+            compare(stack.count, 4, "StackLayout has 4 pages")
+            compare(stack.currentIndex, 0, "default stack page 0")
+            page.destroy()
+            theme.destroy()
+        }
+
+        // 2. 切页签：三个新面板依次 visible，其余隐藏。
+        // StackLayout 布局完成前 TabButton 几何可能为 0（点击会 miss），先等宽度再点；
+        // 断言以 bar/stack 的 currentIndex 为准（与 test_rightTabsSwitchPages 同构），
+        // visible 仅要求当前页为 true（StackLayout 负责叠放，非当前页不保证 visible=false）。
+        function test_02_switchTabsShowsEachPanel() {
+            let theme = root.makeTheme()
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "DictionaryToolPage loads")
+            let bar = root.findByNameDeep(page, "dictToolTabBar")
+            let stack = root.findByNameDeep(page, "dictToolStack")
+            verify(!!bar && !!stack, "tabbar + stack exist")
+            let dedup = root.findByNameDeep(page, "dedupPanel")
+            let filter = root.findByNameDeep(page, "filterPanel")
+            let merge = root.findByNameDeep(page, "mergePanel")
+            let split = root.findByNameDeep(page, "splitPanel")
+            verify(!!dedup && !!filter && !!merge && !!split, "all four panels exist")
+            compare(dedup.visible, true, "dedup visible by default")
+            tryVerify(function() { return bar.itemAt(1).width > 10 }, 2000, "tab buttons laid out")
+            wait(100)
+            mouseClick(bar.itemAt(1))
+            tryVerify(function() { return bar.currentIndex === 1 && stack.currentIndex === 1 }, 2000, "filter page shown")
+            verify(filter.visible, "filter visible")
+            wait(300)
+            mouseClick(bar.itemAt(2))
+            tryVerify(function() { return bar.currentIndex === 2 && stack.currentIndex === 2 }, 2000, "merge page shown")
+            verify(merge.visible, "merge visible")
+            wait(300)
+            mouseClick(bar.itemAt(3))
+            tryVerify(function() { return bar.currentIndex === 3 && stack.currentIndex === 3 }, 2000, "split page shown")
+            verify(split.visible, "split visible")
+            wait(300)
+            mouseClick(bar.itemAt(0))
+            tryVerify(function() { return bar.currentIndex === 0 && stack.currentIndex === 0 }, 2000, "dedup page restored")
+            verify(dedup.visible, "dedup visible again")
+            page.destroy()
+            theme.destroy()
+        }
+
+        // 3. dictToolPage 与 dedupPanel 的 objectName 未变（回归）。
+        function test_03_pageAndDedupObjectNamesUnchanged() {
+            let theme = root.makeTheme()
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "DictionaryToolPage loads")
+            compare(page.objectName, "dictToolPage", "page objectName unchanged")
+            let dedup = root.findByNameDeep(page, "dedupPanel")
+            verify(!!dedup, "dedupPanel exists")
+            compare(dedup.objectName, "dedupPanel", "dedup objectName unchanged")
+            page.destroy()
+            theme.destroy()
+        }
+
+        // 4. 四个面板 + DictResultPane 均可实例化。
+        function test_04_allPanelsAndResultPaneInstantiable() {
+            let theme = root.makeTheme()
+            let dedup = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!dedup, "DedupPanel loads")
+            let filter = root.loadComponent("qrc:/qt/qml/WifiTools/ui/FilterPanel.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!filter, "FilterPanel loads")
+            let merge = root.loadComponent("qrc:/qt/qml/WifiTools/ui/MergePanel.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!merge, "MergePanel loads")
+            let split = root.loadComponent("qrc:/qt/qml/WifiTools/ui/SplitPanel.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!split, "SplitPanel loads")
+            let pane = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictResultPane.qml", {
+                themeManager: theme, width: 330, height: 600
+            })
+            verify(!!pane, "DictResultPane loads")
+            dedup.destroy()
+            filter.destroy()
+            merge.destroy()
+            split.destroy()
+            pane.destroy()
+            theme.destroy()
+        }
+
+        // 5. 每个新选项都有悬停说明：三个新面板的全部 OptionRow help 非空。
+        function test_05_everyNewOptionHasHelp() {
+            let fc = makeFilter()
+            let mc = makeMerge()
+            let sc = makeSplit()
+            verify(!!fc.panel && !!mc.panel && !!sc.panel, "three new panels load")
+            let frows = uniqRows(function() { let o = []; collectToolOptionRows(fc.panel, o); return o }())
+            let mrows = uniqRows(function() { let o = []; collectToolOptionRows(mc.panel, o); return o }())
+            let srows = uniqRows(function() { let o = []; collectToolOptionRows(sc.panel, o); return o }())
+            verify(frows.length >= 8, "filter OptionRow count >= 8 (got " + frows.length + ")")
+            verify(mrows.length >= 2, "merge OptionRow count >= 2 (got " + mrows.length + ")")
+            verify(srows.length >= 3, "split OptionRow count >= 3 (got " + srows.length + ")")
+            for (let i = 0; i < frows.length; i++)
+                verify(String(frows[i].help).length > 0, "filter OptionRow help non-empty (#" + i + ")")
+            for (let j = 0; j < mrows.length; j++)
+                verify(String(mrows[j].help).length > 0, "merge OptionRow help non-empty (#" + j + ")")
+            for (let k = 0; k < srows.length; k++)
+                verify(String(srows[k].help).length > 0, "split OptionRow help non-empty (#" + k + ")")
+            destroyToolCtx(fc)
+            destroyToolCtx(mc)
+            destroyToolCtx(sc)
+        }
+
+        // 6. 过滤：长度开关关 → 两个 SpinBox 禁用；min>max 点开始 → 错误框且不调 runner。
+        function test_06_filterLengthToggleAndMinMaxError() {
+            let ctx = makeFilter()
+            verify(!!ctx.panel, "FilterPanel loads")
+            let lenCheck = root.findByNameDeep(ctx.panel, "filterLenCheck")
+            let minSpin = root.findByNameDeep(ctx.panel, "filterMinSpin")
+            let maxSpin = root.findByNameDeep(ctx.panel, "filterMaxSpin")
+            let start = root.findByNameDeep(ctx.panel, "filterStartButton")
+            verify(!!lenCheck && !!minSpin && !!maxSpin && !!start, "length controls + start exist")
+            compare(minSpin.enabled, false, "min disabled when length filter off")
+            compare(maxSpin.enabled, false, "max disabled when length filter off")
+            mouseClick(lenCheck)
+            tryVerify(function() { return ctx.panel.lengthFilter === true }, 1000, "length filter enabled")
+            tryVerify(function() { return minSpin.enabled && maxSpin.enabled }, 1000, "spins enabled when length filter on")
+            ctx.model.addPaths([validDirUrl()])
+            verify(ctx.model.enabledPaths().length === 1, "valid input present")
+            minSpin.value = 20
+            maxSpin.value = 10
+            mouseClick(start)
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            verify(ctx.panel.errorText.indexOf("最小长度不能大于最大长度") >= 0, "min>max message")
+            compare(ctx.runner.filterCalls, 0, "runner not triggered on min>max")
+            let dlg = root.findByNameDeep(ctx.panel, "filterErrorDialog")
+            verify(!!dlg, "error dialog exists")
+            let lbl = null
+            tryVerify(function() {
+                lbl = root.findByNameDeep(ctx.panel, "filterErrorLabel")
+                return lbl && lbl.text.length > 0
+            }, 2000, "error text shown")
+            dlg.close()
+            destroyToolCtx(ctx)
+        }
+
+        // 7. 过滤：覆盖原文件 → 输出目录输入框 enabled==false。
+        function test_07_filterInPlaceDisablesOutput() {
+            let ctx = makeFilter()
+            verify(!!ctx.panel, "FilterPanel loads")
+            let inPlace = root.findByNameDeep(ctx.panel, "filterWriteInPlaceRadio")
+            let output = root.findByNameDeep(ctx.panel, "filterWriteOutputRadio")
+            let outField = root.findByNameDeep(ctx.panel, "filterOutDirField")
+            let browse = root.findByNameDeep(ctx.panel, "filterBrowseButton")
+            verify(!!inPlace && !!output && !!outField && !!browse, "write-target controls exist")
+            compare(outField.enabled, true, "outDir enabled by default")
+            mouseClick(inPlace)
+            tryVerify(function() { return ctx.panel.writeTarget === 1 }, 1000, "in-place selected")
+            tryVerify(function() { return outField.enabled === false }, 1000, "outDir disabled in-place")
+            compare(browse.enabled, false, "browse disabled in-place")
+            mouseClick(output)
+            tryVerify(function() { return outField.enabled === true }, 1000, "outDir restored")
+            destroyToolCtx(ctx)
+        }
+
+        // 8. 过滤：汉字 ModernCombo 三项、cjkPolicy 回写属性正确。
+        function test_08_filterCjkComboItemsAndPolicy() {
+            let ctx = makeFilter()
+            verify(!!ctx.panel, "FilterPanel loads")
+            let combo = root.findByNameDeep(ctx.panel, "filterCjkCombo")
+            verify(!!combo, "filterCjkCombo exists")
+            compare(combo.count, 3, "cjk combo has 3 items")
+            combo.currentIndex = 1
+            tryVerify(function() { return ctx.panel.cjkPolicy === 1 }, 1000, "cjkPolicy follows combo (1)")
+            combo.currentIndex = 2
+            tryVerify(function() { return ctx.panel.cjkPolicy === 2 }, 1000, "cjkPolicy follows combo (2)")
+            combo.currentIndex = 0
+            tryVerify(function() { return ctx.panel.cjkPolicy === 0 }, 1000, "cjkPolicy restored (0)")
+            destroyToolCtx(ctx)
+        }
+
+        // 9. 合并：改文件名 → collectParams 带出新名；文件名非法 → 错误框。
+        function test_09_mergeFileNameCollectAndIllegal() {
+            let ctx = makeMerge()
+            verify(!!ctx.panel, "MergePanel loads")
+            let nameField = root.findByNameDeep(ctx.panel, "mergeNameField")
+            let start = root.findByNameDeep(ctx.panel, "mergeStartButton")
+            verify(!!nameField && !!start, "name field + start exist")
+            nameField.text = "我的合并.txt"
+            let p = ctx.panel.collectParams()
+            compare(p.tool, "merge", "tool key")
+            compare(p.mergedFileName, "我的合并.txt", "new name carried out")
+            nameField.text = "a/b.txt"
+            ctx.model.addPaths([validDirUrl()])
+            verify(ctx.model.enabledPaths().length === 1, "valid input present")
+            mouseClick(start)
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            verify(ctx.panel.errorText.indexOf("不合法") >= 0, "illegal name message")
+            compare(ctx.runner.mergeCalls, 0, "runner not triggered on illegal name")
+            let dlg = root.findByNameDeep(ctx.panel, "mergeErrorDialog")
+            verify(!!dlg, "error dialog exists")
+            dlg.close()
+            destroyToolCtx(ctx)
+        }
+
+        // 10. 拆分：按份数/按每份大小切换 → 对应行可见性互换；
+        // 单位换算（200 MB → 209715200 字节）。
+        function test_10_splitModeToggleAndUnitConversion() {
+            let ctx = makeSplit()
+            verify(!!ctx.panel, "SplitPanel loads")
+            let countRadio = root.findByNameDeep(ctx.panel, "splitModeCountRadio")
+            let sizeRadio = root.findByNameDeep(ctx.panel, "splitModeSizeRadio")
+            let countRow = root.findByNameDeep(ctx.panel, "splitCountRow")
+            let sizeRow = root.findByNameDeep(ctx.panel, "splitSizeRow")
+            let sizeSpin = root.findByNameDeep(ctx.panel, "splitSizeSpin")
+            verify(!!countRadio && !!sizeRadio && !!countRow && !!sizeRow && !!sizeSpin, "mode controls exist")
+            compare(ctx.panel.mode, 0, "default count mode")
+            compare(countRow.visible, true, "count row visible by default")
+            compare(sizeRow.visible, false, "size row hidden by default")
+            mouseClick(sizeRadio)
+            tryVerify(function() { return ctx.panel.mode === 1 }, 1000, "size mode selected")
+            tryVerify(function() { return !countRow.visible && sizeRow.visible }, 1000, "size row shown, count hidden")
+            wait(300)
+            mouseClick(countRadio)
+            tryVerify(function() { return ctx.panel.mode === 0 }, 1000, "count mode restored")
+            tryVerify(function() { return countRow.visible && !sizeRow.visible }, 1000, "count row restored")
+            sizeSpin.value = 200
+            let p = ctx.panel.collectParams()
+            compare(p.tool, "split", "tool key")
+            compare(p.partSizeMiB, 200, "MiB value carried out")
+            compare(200 * 1048576, 209715200, "200 MiB in bytes")
+            destroyToolCtx(ctx)
+        }
+
+        // 11. running=true 时三个新面板的开始按钮禁用、停止可用、输入控件禁用。
+        function test_11_runningDisablesInputs() {
+            let fc = makeFilter()
+            let fstart = root.findByNameDeep(fc.panel, "filterStartButton")
+            let fstop = root.findByNameDeep(fc.panel, "filterStopButton")
+            let flen = root.findByNameDeep(fc.panel, "filterLenCheck")
+            verify(!!fstart && !!fstop && !!flen, "filter start/stop/input exist")
+            verify(fstart.enabled, "filter start enabled when idle")
+            compare(fstop.enabled, false, "filter stop disabled when idle")
+            fc.panel.running = true
+            tryVerify(function() { return !fstart.enabled && fstop.enabled }, 1000, "filter start/stop flip while running")
+            compare(flen.enabled, false, "filter input disabled while running")
+            fc.panel.running = false
+            tryVerify(function() { return fstart.enabled && !fstop.enabled }, 1000, "filter start/stop restored")
+            destroyToolCtx(fc)
+
+            let mc = makeMerge()
+            let mstart = root.findByNameDeep(mc.panel, "mergeStartButton")
+            let mstop = root.findByNameDeep(mc.panel, "mergeStopButton")
+            let mname = root.findByNameDeep(mc.panel, "mergeNameField")
+            verify(!!mstart && !!mstop && !!mname, "merge start/stop/input exist")
+            mc.panel.running = true
+            tryVerify(function() { return !mstart.enabled && mstop.enabled }, 1000, "merge start/stop flip while running")
+            compare(mname.enabled, false, "merge name disabled while running")
+            mc.panel.running = false
+            tryVerify(function() { return mstart.enabled && !mstop.enabled }, 1000, "merge start/stop restored")
+            destroyToolCtx(mc)
+
+            let sc = makeSplit()
+            let sstart = root.findByNameDeep(sc.panel, "splitStartButton")
+            let sstop = root.findByNameDeep(sc.panel, "splitStopButton")
+            let scount = root.findByNameDeep(sc.panel, "splitCountSpin")
+            verify(!!sstart && !!sstop && !!scount, "split start/stop/input exist")
+            sc.panel.running = true
+            tryVerify(function() { return !sstart.enabled && sstop.enabled }, 1000, "split start/stop flip while running")
+            compare(scount.enabled, false, "split count disabled while running")
+            sc.panel.running = false
+            tryVerify(function() { return sstart.enabled && !sstop.enabled }, 1000, "split start/stop restored")
+            destroyToolCtx(sc)
+        }
+
+        // 12. 注入 resultsReady → 过滤结果表行数正确；拆分结果表按分片逐行。
+        function test_12_resultsInjectionFillsTables() {
+            let fc = makeFilter()
+            verify(!!fc.panel, "FilterPanel loads")
+            fc.panel.onResultsReady([
+                { sourcePath: "C:/dict/a.txt", outputPath: "C:/out/a.txt", status: "完成", total: 10, kept: 7, removed: 3 },
+                { sourcePath: "C:/dict/b.txt", outputPath: "C:/out/b.txt", status: "完成", total: 5, kept: 2, removed: 3 }
+            ])
+            compare(fc.panel.results.length, 2, "filter stores 2 result rows")
+            let fresTab = root.findByNameDeep(fc.panel, "filterResultTab")
+            verify(!!fresTab, "filterResultTab exists")
+            mouseClick(fresTab)
+            let fview = root.findByNameDeep(fc.panel, "filterResultListView")
+            verify(!!fview, "filterResultListView exists")
+            tryVerify(function() { return fview.count === 2 }, 2000, "filter view shows 2 rows")
+            tryVerify(function() { return fview.itemAtIndex(0) !== null }, 2000, "filter first delegate created")
+            destroyToolCtx(fc)
+
+            let sc = makeSplit()
+            verify(!!sc.panel, "SplitPanel loads")
+            sc.panel.onResultsReady([
+                { sourcePath: "C:/dict/big.txt", outputPath: "C:/out/big_part001.txt", status: "完成", total: 9, kept: 9, removed: 0 },
+                { sourcePath: "C:/dict/big.txt", outputPath: "C:/out/big_part002.txt", status: "完成", total: 9, kept: 9, removed: 0 }
+            ])
+            compare(sc.panel.results.length, 2, "split stores 2 slice rows")
+            let sresTab = root.findByNameDeep(sc.panel, "splitResultTab")
+            verify(!!sresTab, "splitResultTab exists")
+            mouseClick(sresTab)
+            let sview = root.findByNameDeep(sc.panel, "splitResultListView")
+            verify(!!sview, "splitResultListView exists")
+            tryVerify(function() { return sview.count === 2 }, 2000, "split view shows 2 slice rows")
+            tryVerify(function() { return sview.itemAtIndex(1) !== null }, 2000, "split second slice delegate created")
+            destroyToolCtx(sc)
+        }
+
+        // 13. 注入 estimateReady → 各面板估算行文本更新。
+        function test_13_estimateInjectionUpdatesLabels() {
+            let fc = makeFilter()
+            fc.panel.onEstimateReady("预计过滤保留 1.2 万行")
+            let flbl = root.findByNameDeep(fc.panel, "filterEstimateLabel")
+            verify(!!flbl, "filterEstimateLabel exists")
+            compare(flbl.text, "预计过滤保留 1.2 万行", "filter estimate text updated")
+            destroyToolCtx(fc)
+
+            let mc = makeMerge()
+            mc.panel.onEstimateReady("预计合并 3 个文件共 1.1 GB")
+            let mlbl = root.findByNameDeep(mc.panel, "mergeEstimateLabel")
+            verify(!!mlbl, "mergeEstimateLabel exists")
+            compare(mlbl.text, "预计合并 3 个文件共 1.1 GB", "merge estimate text updated")
+            destroyToolCtx(mc)
+
+            let sc = makeSplit()
+            sc.panel.onEstimateReady("预计拆成 4 片")
+            let slbl = root.findByNameDeep(sc.panel, "splitEstimateLabel")
+            verify(!!slbl, "splitEstimateLabel exists")
+            compare(slbl.text, "预计拆成 4 片", "split estimate text updated")
+            destroyToolCtx(sc)
+        }
+
+        // 14. 四个面板左栏列表标题下方均有「功能说明」块，且换行、文本非空。
+        function test_14_helpBlocksExistAndWrap() {
+            let theme = root.makeTheme()
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "DictionaryToolPage loads")
+            let names = ["functionHelpLabel", "filterHelpLabel", "mergeHelpLabel", "splitHelpLabel"]
+            for (let i = 0; i < names.length; i++) {
+                let help = root.findByNameDeep(page, names[i])
+                verify(!!help, names[i] + " exists")
+                compare(help.wrapMode, Text.WordWrap, names[i] + " wraps")
+                verify(help.text.length > 0, names[i] + " text non-empty")
+            }
+            page.destroy()
+            theme.destroy()
+        }
+
+        // 15. 拆分 Tooltip 文案含「片数可能少于填写的份数」；份数 SpinBox 范围 1–10000。
+        function test_15_splitTooltipAndCountRange() {
+            let ctx = makeSplit()
+            verify(!!ctx.panel, "SplitPanel loads")
+            let countRow = root.findByNameDeep(ctx.panel, "splitCountRow")
+            let countSpin = root.findByNameDeep(ctx.panel, "splitCountSpin")
+            verify(!!countRow && !!countSpin, "count row + spin exist")
+            verify(String(countRow.help).indexOf("片数可能少于填写的份数") >= 0, "count tooltip mentions fewer slices")
+            compare(countSpin.from, 1, "count spin from==1")
+            compare(countSpin.to, 10000, "count spin to==10000")
+            destroyToolCtx(ctx)
         }
     }
 

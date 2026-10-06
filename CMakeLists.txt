@@ -42,9 +42,14 @@ set(WIFITOOLS_LIB_SOURCES
     src/ui/HashcatConfigModel.cpp
     src/ui/RanApListModel.cpp
     src/ui/AppInfo.cpp
-    # 字典去重（与跑包解耦：只依赖 PathUtils + DictionaryListModel 类 + LogListModel）
+    # 字典工具（去重 / 过滤 / 合并 / 拆分，与跑包解耦：只依赖 PathUtils +
+    # DictionaryListModel 类 + LogListModel）
     src/dict/DictLineReader.cpp
     src/dict/DedupEngine.cpp
+    src/dict/DictIo.cpp
+    src/dict/DictFilter.cpp
+    src/dict/DictMerge.cpp
+    src/dict/DictSplit.cpp
     src/dict/DictToolRunner.cpp
 )
 
@@ -82,6 +87,10 @@ qt_add_qml_module(wifitools_lib
         ui/DictFileList.qml
         ui/DictionaryToolPage.qml
         ui/DedupPanel.qml
+        ui/DictResultPane.qml
+        ui/FilterPanel.qml
+        ui/MergePanel.qml
+        ui/SplitPanel.qml
     SOURCES
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h
@@ -90,6 +99,12 @@ qt_add_qml_module(wifitools_lib
         src/dict/LineHasher.h
         src/dict/FingerprintSet.h
         src/dict/ExternalSorter.h
+        src/dict/DictTypes.h
+        src/dict/DictIo.h
+        src/dict/DictText.h
+        src/dict/DictFilter.h
+        src/dict/DictMerge.h
+        src/dict/DictSplit.h
         src/dict/DedupEngine.h
         src/dict/DictToolRunner.h
         src/ui/HandshakeListModel.h

@@ -1,8 +1,9 @@
 # 字典去重工具（Dictionary Dedup）实现计划
 
-> 状态：已批准，2026-10-03 起实施
+> 状态：已批准，2026-10-03 起实施（本阶段已实施完毕，快照保留不改）
 > 范围：本次只做**字典去重**（多文件自动去重 / 参考去重 / 合并去重）。字典过滤、字典合并、
 > 字典拆分在下一阶段实现，底层 IO / 排序模块按可复用设计，届时不加新机器。
+> **第二阶段计划见 [PLAN-DICT-TOOLS-PHASE2-2026-10-05.md](PLAN-DICT-TOOLS-PHASE2-2026-10-05.md)。**
 
 **与跑包功能完全解耦**：不碰 PipelineRunner / HashcatRunner、不复用跑包页的
 `DictionaryListModel` 实例、不共享任何配置项。仅复用通用底座（PathUtils、
@@ -442,9 +443,15 @@ Item {
 
 ## 十一、明确不做（下一阶段）
 
+> 前三项已由 [PLAN-DICT-TOOLS-PHASE2-2026-10-05.md](PLAN-DICT-TOOLS-PHASE2-2026-10-05.md)
+> 接手（字典过滤 / 字典合并 / 字典拆分），本文档保持「仅去重」阶段的原始快照。
+
 - 字典过滤（汉字 / 位数区间，不去重、保序）—— 同样带「覆盖原文件」选项与保序保证
+  → 已由 [PLAN-DICT-TOOLS-PHASE2-2026-10-05.md](PLAN-DICT-TOOLS-PHASE2-2026-10-05.md) 接手并实施完毕。
 - 字典合并（合并不去重、单独页面）
+  → 已由 [PLAN-DICT-TOOLS-PHASE2-2026-10-05.md](PLAN-DICT-TOOLS-PHASE2-2026-10-05.md) 接手并实施完毕。
 - 字典拆分（按份数 / 每份大小）
+  → 已由 [PLAN-DICT-TOOLS-PHASE2-2026-10-05.md](PLAN-DICT-TOOLS-PHASE2-2026-10-05.md) 接手并实施完毕。
 - 工具页文件列表与设置跨会话持久化
 - 结果压缩包输出（`.gz`）、哈希白/黑名单
 

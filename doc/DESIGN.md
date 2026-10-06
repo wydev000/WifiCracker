@@ -921,19 +921,26 @@ public:
 | `LineHasher` | `src/dict/LineHasher.h` | 128 位行指纹 = 两个独立种子的 FNV1a64（种子分别为标准偏移基数与黄金比例常数）经最终混合后的拼接，无外部依赖；哈希键 = 规范化后的行字节（`DictLineReader` 已统一剥离行尾 `\r` → 可选去首尾 ASCII 空白 → 可选 ASCII 转小写）；`{0,0}` 保留为空槽，`hashLine` 保证永不产出它；**无明文二次校验**，128 位碰撞概率 ~1e-21（1e8 行规模），误判即误删，属已知设计取舍 |
 | `FingerprintSet` | `src/dict/FingerprintSet.h` | 开放寻址指纹集合：槽位 16 B，`reserve` 按 `nextPowerOfTwo(max(16, count*2))`，负载上限 0.7；超 `hardCapBytes` 时 `insert` 返回失败 |
 | `ExternalSorter` | `src/dict/ExternalSorter.h` | 模板定长记录「内存分块排序 + 溢写 + K 路归并」：每路 run 1 MiB 读缓冲，`priority_queue` K 路归并；run 数 > 32 时多趟归并（每趟 32→1），句柄数有界；零溢写快速路径（全装下则无临时文件）；`merge(sink)` 逐条回调（参数名避开 Qt `emit` 宏） |
-| `DedupEngine` | `src/dict/DedupEngine.h/.cpp` | 核心业务（纯 C++，无事件循环依赖）：`expand` / `outputPathFor` / `estimate` / `resolveStrategy` / `defaultMemoryBudget` / `run` |
-| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | QML 门面（`QML_ELEMENT`）：`DedupRequest::fromVariantMap/toOptions` 参数翻译，`startDedupFromMap/cancel`，`std::thread` 后台执行，信号 `finished/resultsReady/logLine/progressChanged` |
+| `DedupEngine` | `src/dict/DedupEngine.h/.cpp` | 去重核心业务（纯 C++，无事件循环依赖）：`expand` / `outputPathFor` / `estimate` / `resolveStrategy` / `defaultMemoryBudget` / `run`（底层展开与原子写已搬到 `dictio::`，本文件只剩去重语义） |
+| `DictTypes` | `src/dict/DictTypes.h` | 四个引擎共用纯数据类型：`WriteTarget` / `SourceFile` / `FileResult` / `Estimate`（`Strategy` 随 `Estimate` 成员一并搬入，语义仍属去重）；`DedupEngine.h` 改为 include 本文件，现有调用零修改 |
+| `DictIo` | `src/dict/DictIo.h/.cpp`（命名空间 `dictio`） | 四个引擎共用 IO 原语：`expand`（目录展开与去重、相对路径字典序）/ `outputPathFor` / `allocateOutputPaths`（同名加 ` (2)` 并记警告）/ `writeAtomically`（`.part` + 原子重命名，失败自删并回中文原因）/ `removePart`；`cancelledOf` / `reportProgress` 归一化可空回调 |
+| `DictText` | `src/dict/DictText.h`（`dicttext`，header-only 纯函数） | 过滤行内容检查：`inspectLine` 单遍给出字符数 + 是否含汉字 + 是否遇非法序列；`isCjkCodePoint` 覆盖扩展 A / 常用区 / 兼容 / 扩展 B 片段，中文标点与全半角符号不算汉字；非法序列按 1 字节计 1 字符、不抛异常不丢行 |
+| `DictFilter` | `src/dict/DictFilter.h/.cpp` | 过滤引擎（单遍流式，内存 O(1）：`pass` 按长度 → 汉字 → 排除文本 → 包含文本判定（含/排除同时命中以排除为准）；`estimate` 按每文件 1 MiB 抽样算通过率；`run` 按字节口径报进度；`validate` 拦输出目录空与 `min > max` |
+| `DictMerge` | `src/dict/DictMerge.h/.cpp` | 合并引擎（单遍流式）：按处理顺序原样拼接成 1 个文件，不去重不重排、保留空行；只写输出目录；`validate` 拦输出目录空与非法合并文件名 |
+| `DictSplit` | `src/dict/DictSplit.h/.cpp` | 拆分引擎（内存 O(1)，同时只开一个输出句柄）：`ByCount` 两遍（先统计行数，均分片长、片数可能少于填写份数）、`BySize` 单遍（按行边界切、超长行独占一片并记警告）；`partNames` 按 `<stem>_partNNN<ext>` 命名（≥1000 片自动加宽）；预计 >10000 片警告、>50000 片拒绝；只写输出目录 |
+| `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | QML 门面（`QML_ELEMENT`）：`DedupRequest` / `FilterRequest` / `MergeRequest` / `SplitRequest` 的 `fromVariantMap/toOptions` 参数翻译，`startDedupFromMap` / `startFilterFromMap` / `startMergeFromMap` / `startSplitFromMap` / `cancel`，`requestEstimate` 按 `tool` 键分派三条文案，`std::thread` 后台执行，信号 `finished/resultsReady/logLine/progressChanged/estimateReady` |
 
 **两种模式算法（共用同一套记录布局与同一段归并/写出代码，只差 `role` 赋值与删除项判定）：**
 
 - **多文件去重**：按 `KeepPolicy` 对文件 `stable_sort`（键=文件大小）→ **处理顺序**；内存路径用全局 `FingerprintSet seen` 按处理顺序流式掃，命中即丢；磁盘路径记录 `RecKey{fp(16B), role(4B: 目标=1), fileIdx(4B), seq(8B)}` 32 B 定长，比较器 `(hi, lo, role, fileIdx, seq)`，每组首元素 = `(最小 fileIdx, 最小 seq)` = **归属行**，组内其余产出 `RecDel{fileIdx, seq}` 再按 `(fileIdx, seq)` 全局有序输出。
 - **参考去重**：参考文件记 `role=0`、目标记 1；归并时每指纹组首元素 role==0 ⇒ 组内**全部目标记录**都是删除项，否则整组保留。参考集自身不输出。
 
-**去重与保序语义（硬约定）：**
+**去重 / 过滤 / 合并 / 拆分与保序语义（硬约定）：**
 
-- **行顺序绝不修改**：任一结果文件的内容是其源文件的**子序列**（只做删除、不重排）；合并文件 = 各结果文件按「处理顺序」的顺序拼接；外排路径与内存路径产出逐字节一致。
-- 重复判定是**字节级精确相等**；一个密码在任务集合里最多出现一次，**文件内部的重复行也会被剔除**。
-- 输入 `\r\n`/`\r`/`\n` 统一识别，**输出统一 `\n`**，末尾补换行；0 行结果照常生成 0 字节文件。
+- **行顺序绝不修改**：任一结果文件的内容是其源文件的**子序列**（只做删除、不重排）；去重合并文件 = 各结果文件按「处理顺序」的顺序拼接；过滤与合并的输出行序同样是源行序的子序列或拼接；拆分各片拼回即源行序。外排路径与内存路径产出逐字节一致。
+- 去重的重复判定是**字节级精确相等**；一个密码在任务集合里最多出现一次，**文件内部的重复行也会被剔除**（过滤与合并不去重，重复行原样保留）。
+- 输入 `\r\n`/`\r`/`\n` 统一识别，**四个功能输出统一 `\n`**，末尾补换行；0 行结果照常生成 0 字节文件（拆分空文件生成 1 个 0 字节分片）。
+- ⚠️ 已知行为：CRLF 源会被转成 LF（四个功能一致），属文档化行为、不当 bug。
 - **原文件默认不动**：默认写到输出目录（未合并时保留与源相同的结构与名字；同名相对路径冲突时后者加 ` (2)` 前缀并记警告）；只有显式勾选「覆盖原文件」才原地替换，且走 `<目标>.part` + 原子重命名（`std::filesystem::rename`，目标已存在时先删后搬；Windows 下等效 `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` 语义），取消/失败绝不留半截源文件、无 `.part` 残留；`InPlace` 时 `.part` 建在**源同目录**（保证同卷原子替换），且进入写出前先关闭全部读句柄（Windows 重命名要求）。
 - **覆盖 × 合并互斥**：引擎收到该组合时合并字段强制 false（UI 侧同时置灰并自动取消）。
 - **内存不足 ≠ 取消**：内存路径 `FingerprintSet` 触顶（`overflowed()`）时中止并报"内存不足，已达内存预算上限，请改用磁盘排序去重"（`ok=false` 且 `cancelled=false`），与用户取消（`cancelled=true`）严格区分；磁盘路径 `ExternalSorter::push/finish/merge` 的失败同样先查取消再报"磁盘排序失败[:原因]"（`ExternalSorter::error()` 透出"无法写入/读取排序临时文件"）。

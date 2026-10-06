@@ -1,6 +1,9 @@
 #pragma once
 
 #include "DedupEngine.h"
+#include "DictFilter.h"
+#include "DictMerge.h"
+#include "DictSplit.h"
 
 #include <QObject>
 #include <QString>
@@ -42,6 +45,52 @@ struct DedupRequest {
     DedupOptions toOptions() const;
 };
 
+// QML/测试共用的过滤请求参数（纯数据、可拷贝）。
+// cjkPolicy: 0=不限 1=只保留含汉字 2=排除含汉字
+struct FilterRequest {
+    QStringList targetPaths;
+    QString outputDir;
+    int writeTarget = 0;
+    bool lengthFilter = false;
+    int minLength = 0;
+    int maxLength = 20;
+    int cjkPolicy = 0;
+    QString containsText;
+    QString excludesText;
+    bool recursive = true;
+    bool extensionFilter = true;
+
+    static FilterRequest fromVariantMap(const QVariantMap& m);
+    FilterOptions toOptions() const;
+};
+
+// QML/测试共用的合并请求参数（纯数据、可拷贝）。
+struct MergeRequest {
+    QStringList sourcePaths;
+    QString outputDir;
+    QString mergedFileName = QStringLiteral("合并字典.txt");
+    bool recursive = true;
+    bool extensionFilter = true;
+
+    static MergeRequest fromVariantMap(const QVariantMap& m);
+    MergeOptions toOptions() const;
+};
+
+// QML/测试共用的拆分请求参数（纯数据、可拷贝）。
+// mode: 0=按份数 1=按每份大小；partSizeMiB 为 QML 侧 MB 输入，toOptions 时 ×1MiB。
+struct SplitRequest {
+    QStringList sourcePaths;
+    QString outputDir;
+    int mode = 0;
+    int partCount = 4;
+    qint64 partSizeMiB = 200;
+    bool recursive = true;
+    bool extensionFilter = true;
+
+    static SplitRequest fromVariantMap(const QVariantMap& m);
+    SplitOptions toOptions() const;
+};
+
 class DictToolRunner : public QObject
 {
     Q_OBJECT
@@ -62,8 +111,14 @@ public:
 
     // C++ 测试入口：返回空串=已启动，非空=拒绝原因。
     QString startDedup(const DedupRequest& req);
-    // QML 入口：JS 对象→DedupRequest 的薄封装。
+    QString startFilter(const FilterRequest& req);
+    QString startMerge(const MergeRequest& req);
+    QString startSplit(const SplitRequest& req);
+    // QML 入口：JS 对象→Request 的薄封装（显式三个，不用重载）。
     Q_INVOKABLE QString startDedupFromMap(const QVariantMap& map);
+    Q_INVOKABLE QString startFilterFromMap(const QVariantMap& map);
+    Q_INVOKABLE QString startMergeFromMap(const QVariantMap& map);
+    Q_INVOKABLE QString startSplitFromMap(const QVariantMap& map);
     Q_INVOKABLE void cancel();
     // 预估入口：同步采样（每文件最多读前 1 MiB、最多 20 个文件），回 estimateReady。
     // 空输入也回默认提示文案，保证预估行永远有内容（添加字典后不再空白）。
@@ -79,6 +134,10 @@ signals:
 
 private:
     void runInternal(DedupRequest req);
+    void runFilterInternal(FilterRequest req);
+    void runMergeInternal(MergeRequest req);
+    void runSplitInternal(SplitRequest req);
+    QString startThreaded();
     void emitLog(const QString& line);
     void emitProgress(int pct, const QString& text);
     void setStatus(const QString& s);
