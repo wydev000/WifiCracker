@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// 工具占位页：包处理 / 字典工具两类的空壳，具体工具后续再加。
+// 握手包工具占位页：具体工具后续再加。
 ColumnLayout {
     id: root
 

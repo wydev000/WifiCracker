@@ -477,7 +477,7 @@ Qt.openUrlExternally(Qt.resolvedUrl("file:///" + appConfig.outFile))
 | 日志导出 | 日志面板提供"导出日志"按钮，保存为 UTF-8 文本文件 |
 | 窗口状态 | 窗口大小/位置保存到 `app_config.json`，下次启动恢复 |
 
-### 3.16 工具版块 → 字典工具（2026-10-03 去重，2026-10-05 补过滤 / 合并 / 拆分）
+### 3.16 左侧「字典工具」版块（2026-10-03 去重，2026-10-05 补过滤 / 合并 / 拆分）
 
 > 与跑包页零耦合：`DictionaryToolPage` 自建 6×`DictionaryListModel`（去重 3 + 过滤/合并/拆分各 1）
 > + `DictToolRunner` + 去重独立 `LogListModel` + 过滤/合并/拆分共用 `LogListModel`，
@@ -517,7 +517,8 @@ DictionaryToolPage（objectName: "dictToolPage"）
 - 无输入点「开始」→ 弹错误框且不触发 runner；`running=true` 时四个面板的全部输入控件禁用（共用同一个 `DictToolRunner`，一次只跑一个任务）。
 - 组件：`ui/OptionRow.qml`（选项行壳）→ `ui/DictFileList.qml`（列表卡）→
   `ui/DictResultPane.qml`（右列复用）→ `ui/DedupPanel.qml` / `ui/FilterPanel.qml` /
-  `ui/MergePanel.qml` / `ui/SplitPanel.qml`（四个表单）→ `ui/DictionaryToolPage.qml`（页面壳）→ `ui/ToolWorkspace.qml` 接线。
+  `ui/MergePanel.qml` / `ui/SplitPanel.qml`（四个表单）→ `ui/DictionaryToolPage.qml`（页面壳，
+  直挂左侧导航「字典工具」）。
 
 ---
 

@@ -211,7 +211,9 @@ ColumnLayout {
     }
     component OptGroup: Rectangle {
         radius: root.themeManager.radiusMedium
-        color: root.themeManager.surfaceHover
+        // 选项组底：surfaceHover 半透明，与 SectionCard 只拉开一点
+        color: Qt.rgba(root.themeManager.surfaceHover.r, root.themeManager.surfaceHover.g,
+                       root.themeManager.surfaceHover.b, 0.4)
         border.width: 0
         default property alias content: inner.data
         implicitHeight: inner.implicitHeight + 16

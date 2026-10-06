@@ -284,12 +284,13 @@ ColumnLayout {
         font.pixelSize: 12
         color: root.themeManager.textSecondary
     }
-    // 选项页分组容器：无标题，纯背景区分（surfaceHover 在 surfaceAlt 卡底上深一档）。
+    // 选项页分组容器：无标题，纯背景区分（surfaceHover 加半透明，在 surfaceAlt 卡底上只深一点）。
     // 组内行距 2、组间 12（见 optColumn.spacing），层次只靠间距 + 背景拉开。
     // 高度跟随可见行：inner 是 ColumnLayout，对隐藏行不占位，有几行就显示几行的高。
     component OptGroup: Rectangle {
         radius: root.themeManager.radiusMedium
-        color: root.themeManager.surfaceHover
+        color: Qt.rgba(root.themeManager.surfaceHover.r, root.themeManager.surfaceHover.g,
+                       root.themeManager.surfaceHover.b, 0.4)
         border.width: 0
         default property alias content: inner.data
         implicitHeight: inner.implicitHeight + 16

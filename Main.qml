@@ -259,7 +259,7 @@ ApplicationWindow {
         SideRail {
             id: sideRail
             objectName: "sideRail"
-            Layout.preferredWidth: sideRail.collapsed ? 56 : 92
+            Layout.preferredWidth: sideRail.collapsed ? 56 : 100
             Layout.fillHeight: true
             themeManager: themeManager
             currentIndex: workspaceStack.currentIndex
@@ -335,10 +335,22 @@ ApplicationWindow {
                 Layout.fillHeight: true
             }
 
-            // ── 版块 2: 工具（包处理 / 字典两类占位）──
-            ToolWorkspace {
-                id: toolWorkspace
+            // ── 版块 2: 握手包工具（占位，后续加真实工具页）──
+            ToolPlaceholderPage {
+                objectName: "packetToolPage"
                 themeManager: themeManager
+                toolTitle: qsTr("握手包工具")
+                toolHint: qsTr("抓包文件的合并、分割、过滤、修复等工具即将上线，敬请期待。")
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+
+            // ── 版块 3: 字典工具 ──
+            DictionaryToolPage {
+                objectName: "dictToolPage"
+                themeManager: themeManager
+                Layout.fillWidth: true
+                Layout.fillHeight: true
             }
         }
     } // RowLayout（主内容）

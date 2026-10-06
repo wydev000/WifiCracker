@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// 左侧版块导航：跑包 / 猜密码 / 工具，可折叠图标轨。
+// 左侧版块导航：跑包 / 猜密码 / —— / 握手包工具 / 字典工具，可折叠图标轨。
 // 受控组件：currentIndex 由外部 workspaceStack 驱动，collapsed 由外部持久化状态驱动，
 // 点击只发信号，不在内部自改，避免绑定回路。
+// 中间的分隔线把上面两个主版块与下面两个工具版块 visually 分开。
 // 展开：图标 + 文字（宽 92）；折叠：仅图标（宽 48）+ 左上角「☰」切换按钮保留。
 Rectangle {
     id: root
@@ -118,7 +119,6 @@ Rectangle {
                 }
             }
         }
-
         RailBtn {
             objectName: "railCrackButton"
             glyph: "⚡"
@@ -133,12 +133,38 @@ Rectangle {
             active: root.currentIndex === 1
             onClicked: root.indexRequested(1)
         }
+
+        // ── 分隔线：上面两个主版块 vs 下面两个工具版块 ──
+        // 展开态：左右留白 12px 的 1px 横线；折叠态：居中 24px 短线。
+        // 颜色用 themeManager.border（明暗主题都有足够对比度），分隔块高 25px
+        // （线居中、上下各空 12px），再叠 ColumnLayout 的 4px spacing，
+        // 上下断带共 33px，与按钮组明显拉开。
+        Item {
+            objectName: "railSectionSeparator"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            Rectangle {
+                anchors.centerIn: parent
+                width: root.collapsed ? 24 : parent.width - 24
+                height: 1
+                color: root.themeManager.border
+                opacity: 0.8
+            }
+        }
+
         RailBtn {
-            objectName: "railToolButton"
-            glyph: "🛠"
-            caption: qsTr("工具")
+            objectName: "railPacketButton"
+            glyph: "🤝"
+            caption: qsTr("握手包工具")
             active: root.currentIndex === 2
             onClicked: root.indexRequested(2)
+        }
+        RailBtn {
+            objectName: "railDictButton"
+            glyph: "📖"
+            caption: qsTr("字典工具")
+            active: root.currentIndex === 3
+            onClicked: root.indexRequested(3)
         }
 
         Item { Layout.fillHeight: true }

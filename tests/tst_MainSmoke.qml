@@ -75,7 +75,7 @@ Item {
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
 
-            // 左右版块结构：左侧 SideRail（跑包/工具）+ 右侧 workspaceStack
+            // 左右版块结构：左侧 SideRail（跑包/猜密码/握手包工具/字典工具）+ 右侧 workspaceStack
             let rail = null
             let stack = null
             for (let i = 0; i < win.contentItem.data.length; i++) {
@@ -85,7 +85,7 @@ Item {
             }
             verify(!!rail, "SideRail exists")
             verify(!!stack, "workspaceStack exists")
-            verify(stack.count === 3, "workspaceStack has 3 workspaces (crack/guess/tool)")
+            verify(stack.count === 4, "workspaceStack has 4 workspaces (crack/guess/packet/dict)")
 
             // 跑包工作区内的顶部 TabBar（5 页）原样保留
             let bar = findByName(win, "leftTabBar")
@@ -100,14 +100,17 @@ Item {
             verify(btn.checked, "First tab selected initially")
             verify(!!btn.contentItem, "Tab has custom contentItem (modern style)")
 
-            // 工具版块占位页存在
-            let toolBar = findByName(win, "toolTabBar")
-            verify(!!toolBar, "ToolWorkspace TabBar exists")
-            verify(toolBar.count === 2, "ToolWorkspace has 2 tool tabs")
+            // 工具版块已提为一级导航：握手包工具（占位）+ 字典工具（真实页）
             verify(!!findByName(win, "packetToolPage"), "packet tool placeholder exists")
             let dictPage = findByName(win, "dictToolPage")
             verify(!!dictPage, "dict tool page exists")
             verify(!!findByName(dictPage, "dedupPanel"), "dict placeholder replaced by real dedup page")
+
+            // 侧栏：主版块（跑包/猜密码）与工具版块（握手包工具/字典工具）被分隔线断开
+            verify(!!findByName(win, "railPacketButton"), "rail packet tool button exists")
+            verify(!!findByName(win, "railDictButton"), "rail dict tool button exists")
+            verify(!findByName(win, "railToolButton"), "old rail tool button removed")
+            verify(!!findByName(win, "railSectionSeparator"), "rail section separator exists")
 
             // 猜密码版块：侧栏第二位 + 占位页存在，且与跑包/工具版块联动
             verify(!!findByName(win, "railGuessButton"), "rail guess button exists")

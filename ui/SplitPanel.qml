@@ -199,7 +199,9 @@ ColumnLayout {
     }
     component OptGroup: Rectangle {
         radius: root.themeManager.radiusMedium
-        color: root.themeManager.surfaceHover
+        // 选项组底：surfaceHover 半透明，与 SectionCard 只拉开一点
+        color: Qt.rgba(root.themeManager.surfaceHover.r, root.themeManager.surfaceHover.g,
+                       root.themeManager.surfaceHover.b, 0.4)
         border.width: 0
         default property alias content: inner.data
         implicitHeight: inner.implicitHeight + 16
@@ -288,28 +290,32 @@ ColumnLayout {
                     OptGroup {
                         objectName: "splitModeSelectGroup"
                         Layout.fillWidth: true
-                        OptionRow {
-                            help: qsTr("按份数拆分：将每个文件平均分成 N 份，每份行数相等；无法整除时片数可能少于填写的份数（9 行填 4 → 得 3 片）。")
-                            Layout.fillWidth: true
-                            RadioButton {
-                                objectName: "splitModeCountRadio"
-                                text: qsTr("按份数")
-                                ButtonGroup.group: modeGroup
-                                checked: root.mode === 0
-                                enabled: !root.running
-                                onClicked: { root.mode = 0; root.requestEstimateSoon() }
+                        RowLayout {
+                            // Layout.fillWidth: true
+                            spacing: 8
+                            OptionRow {
+                                help: qsTr("按份数拆分：将每个文件平均分成 N 份，每份行数相等；无法整除时片数可能少于填写的份数（9 行填 4 → 得 3 片）。")
+                                // Layout.fillWidth: true
+                                RadioButton {
+                                    objectName: "splitModeCountRadio"
+                                    text: qsTr("按份数")
+                                    ButtonGroup.group: modeGroup
+                                    checked: root.mode === 0
+                                    enabled: !root.running
+                                    onClicked: { root.mode = 0; root.requestEstimateSoon() }
+                                }
                             }
-                        }
-                        OptionRow {
-                            help: qsTr("按每份大小拆分：按字节大小切分，保证在行边界断开；单行超过每份大小时独占一片并警告。")
-                            Layout.fillWidth: true
-                            RadioButton {
-                                objectName: "splitModeSizeRadio"
-                                text: qsTr("按每份大小")
-                                ButtonGroup.group: modeGroup
-                                checked: root.mode === 1
-                                enabled: !root.running
-                                onClicked: { root.mode = 1; root.requestEstimateSoon() }
+                            OptionRow {
+                                help: qsTr("按每份大小拆分：按字节大小切分，保证在行边界断开；单行超过每份大小时独占一片并警告。")
+                                // Layout.fillWidth: true
+                                RadioButton {
+                                    objectName: "splitModeSizeRadio"
+                                    text: qsTr("按每份大小")
+                                    ButtonGroup.group: modeGroup
+                                    checked: root.mode === 1
+                                    enabled: !root.running
+                                    onClicked: { root.mode = 1; root.requestEstimateSoon() }
+                                }
                             }
                         }
                     }

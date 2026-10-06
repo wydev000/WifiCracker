@@ -69,7 +69,6 @@ qt_add_qml_module(wifitools_lib
         ui/WifiPanel.qml
         ui/SideRail.qml
         ui/CrackWorkspace.qml
-        ui/ToolWorkspace.qml
         ui/ToolPlaceholderPage.qml
         ui/CrackProgressPanel.qml
         ui/DictionaryPanel.qml
