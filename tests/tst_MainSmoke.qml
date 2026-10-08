@@ -100,8 +100,14 @@ Item {
             verify(btn.checked, "First tab selected initially")
             verify(!!btn.contentItem, "Tab has custom contentItem (modern style)")
 
-            // 工具版块已提为一级导航：握手包工具（占位）+ 字典工具（真实页）
-            verify(!!findByName(win, "packetToolPage"), "packet tool placeholder exists")
+            // 工具版块已提为一级导航：握手包工具（真实页：转换/过滤两 Tab）+ 字典工具（真实页）
+            let packetPage = findByName(win, "packetToolPage")
+            verify(!!packetPage, "packet tool page exists")
+            let packetBar = findInWindow(win, "packetToolTabBar")
+            verify(!!packetBar, "packet tool TabBar exists")
+            verify(packetBar.count === 2, "packet tool has 2 tabs (convert/filter)")
+            verify(!!findByName(packetPage, "packetConvertPanel"), "packet convert panel exists")
+            verify(!!findByName(packetPage, "packetFilterPanel"), "packet filter panel exists")
             let dictPage = findByName(win, "dictToolPage")
             verify(!!dictPage, "dict tool page exists")
             verify(!!findByName(dictPage, "dedupPanel"), "dict placeholder replaced by real dedup page")

@@ -335,12 +335,10 @@ ApplicationWindow {
                 Layout.fillHeight: true
             }
 
-            // ── 版块 2: 握手包工具（占位，后续加真实工具页）──
-            ToolPlaceholderPage {
+            // ── 版块 2: 握手包工具（转换/过滤真实页，PLAN-PACKET-TOOL）──
+            PacketToolPage {
                 objectName: "packetToolPage"
                 themeManager: themeManager
-                toolTitle: qsTr("握手包工具")
-                toolHint: qsTr("抓包文件的合并、分割、过滤、修复等工具即将上线，敬请期待。")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
             }

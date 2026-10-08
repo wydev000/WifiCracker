@@ -31,6 +31,8 @@ set(WIFITOOLS_LIB_SOURCES
     # Phase 4: 外部工具层
     src/tools/PcapConverter.cpp
     src/tools/HashcatRunner.cpp
+    src/tools/HcxHashTool.cpp
+    src/tools/HcxHash2Cap.cpp
     # Phase 5: 配置 + 编排
     src/config/AppConfig.cpp
     src/pipeline/PipelineRunner.cpp
@@ -51,6 +53,15 @@ set(WIFITOOLS_LIB_SOURCES
     src/dict/DictMerge.cpp
     src/dict/DictSplit.cpp
     src/dict/DictToolRunner.cpp
+    # 抓包底座（pcap/pcapng 自研读写 + radiotap/802.11 解析，纯 C++ 无 Qt 依赖）
+    src/capture/CaptureTypes.cpp
+    src/capture/PcapReader.cpp
+    # 握手包工具（格式转换 / 包过滤，与跑包解耦：只依赖 capture + dictio + hcx* 封装）
+    src/packet/PacketConvertEngine.cpp
+    src/packet/PacketFilterEngine.cpp
+    src/packet/PacketToolRunner.cpp
+    src/packet/PacketFileListModel.cpp
+    src/packet/PacketListModel.cpp
 )
 
 # 核心库（供主程序与测试共用）
@@ -90,6 +101,9 @@ qt_add_qml_module(wifitools_lib
         ui/FilterPanel.qml
         ui/MergePanel.qml
         ui/SplitPanel.qml
+        ui/PacketToolPage.qml
+        ui/PacketConvertPanel.qml
+        ui/PacketFilterPanel.qml
     SOURCES
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h
@@ -106,6 +120,11 @@ qt_add_qml_module(wifitools_lib
         src/dict/DictSplit.h
         src/dict/DedupEngine.h
         src/dict/DictToolRunner.h
+        src/packet/PacketConvertEngine.h
+        src/packet/PacketFilterEngine.h
+        src/packet/PacketToolRunner.h
+        src/packet/PacketFileListModel.h
+        src/packet/PacketListModel.h
         src/ui/HandshakeListModel.h
         src/ui/WifiListModel.h
         src/ui/DictionaryListModel.h
@@ -121,6 +140,8 @@ target_include_directories(wifitools_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dict
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/capture
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/packet
 )
 
 target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)

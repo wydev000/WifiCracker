@@ -3373,6 +3373,360 @@ function test_crackedRowFilteredByFilterSkipped() {
         }
     }
 
+    // 握手包工具（PLAN-PACKET-TOOL §九 QML）：转换/过滤两页签行为断言。
+    // fake runner 只覆盖面板用到的纯函数 + 三个 start*FromMap（返回 "" 表接受）+
+    // running 属性与五信号；矩阵语义与 C++ 侧一致（哈希→pcap/pcapng 禁，抓包→哈希有损）。
+    TestCase {
+        name: "PacketToolTabsTests"
+        when: windowShown
+
+        function makeFakePacketRunner() {
+            return Qt.createQmlObject(
+                'import QtQuick; QtObject { property bool running: false; property int convertCalls: 0; property int filterCalls: 0; property int inspectCalls: 0; property int estimateCalls: 0; property var lastParams; signal finished(bool ok, string message); signal resultsReady(var rows); signal logLine(string line); signal progressChanged(int pct, string text); signal estimateReady(string text); function detectFormat(p) { var s = String(p || "").toLowerCase(); if (s.slice(-6) === ".pcapng") return 2; if (s.slice(-5) === ".pcap") return 1; if (s.slice(-4) === ".cap") return 3; if (s.slice(-8) === ".hc22000") return 4; if (s.slice(-7) === ".hccapx") return 5; return 0 } function convertAllowed(fmt, t) { if (fmt < 1 || fmt > 5 || t < 0 || t > 4) return false; if ((fmt === 4 || fmt === 5) && (t === 0 || t === 1)) return false; return true } function convertLossy(fmt, t) { if (fmt >= 1 && fmt <= 3 && (t === 3 || t === 4)) return true; if ((fmt === 4 || fmt === 5) && t === 2) return true; if (fmt === 4 && t === 4) return true; if (fmt === 5 && t === 3) return true; return false } function lossyNote(fmt, t) { return convertLossy(fmt, t) ? "有损：测试文案" : "" } function startConvertFromMap(m) { convertCalls++; lastParams = m; return "" } function startFilterFromMap(m) { filterCalls++; lastParams = m; return "" } function inspectPacketsFromMap(m) { inspectCalls++; lastParams = m; return "" } function cancel() { } function requestEstimate(m) { estimateCalls++; lastParams = m } }',
+                root)
+        }
+
+        // 可控输入列表：真实 PacketFileListModel 跳过不存在的文件，
+        // 面板 validate/门禁需要"有文件"时用此 fake 承载路径串。
+        // enabledCount 兼容两种形态：属性形态（真模型 Q_PROPERTY）与函数形态（历史 fake）。
+        function makeFakePacketFiles(paths) {
+            let o = Qt.createQmlObject(
+                'import QtQuick; QtObject { property var paths: []; property int enabledCount: 0; signal selectionChanged(); function refreshCount() { enabledCount = paths.length } function addFiles(p) { for (var i = 0; i < p.length; i++) { if (paths.indexOf(p[i]) < 0) paths.push(p[i]) } refreshCount() } function allFiles() { return paths } function enabledFiles() { return paths } function suffixKey() { if (paths.length === 0) return ""; var s = String(paths[0]); var i = s.lastIndexOf("."); return i < 0 ? "" : s.slice(i + 1).toLowerCase() } }',
+                root)
+            o.paths = paths || []
+            o.refreshCount()
+            return o
+        }
+
+        // 真模型回归：enabledCount 与 enabledFiles 同口径（PacketFileListModel 有文件时）。
+        // 注意：addFiles 跳过不存在文件，这里用当前源文件自身保证存在（数量口径不断言真实包）。
+        function test_00_packetFileModelEnabledCount() {
+            let model = Qt.createQmlObject(
+                'import WifiTools; PacketFileListModel {}',
+                root)
+            verify(!!model, "PacketFileListModel exists")
+            compare(model.enabledCount, 0, "empty list enabledCount is 0")
+            model.addFiles(["X:/Code/WifiTools/tests/tst_QmlComponents.qml",
+                            "X:/Code/WifiTools/tests/tst_MainSmoke.qml"])
+            compare(model.rowCount(), 2, "2 rows added")
+            compare(model.enabledCount, 2, "both checked -> 2")
+            compare(model.enabledFiles().length, 2, "enabledFiles matches")
+            model.setEnabled(0, false)
+            compare(model.enabledCount, 1, "uncheck one -> 1")
+            compare(model.enabledFiles().length, 1, "enabledFiles narrows to 1")
+            model.selectAll(false)
+            compare(model.enabledCount, 0, "select none -> 0")
+            model.selectAll(true)
+            compare(model.enabledCount, 2, "select all -> 2")
+            model.clear()
+            compare(model.enabledCount, 0, "clear resets to 0")
+            model.destroy()
+        }
+
+        function makeConvert(filePaths) {
+            let theme = root.makeTheme()
+            let runner = makeFakePacketRunner()
+            let files = makeFakePacketFiles(filePaths || [])
+            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketConvertPanel.qml", {
+                themeManager: theme, runner: runner, fileModel: files, logModel: log,
+                width: 1024, height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, files: files, log: log }
+        }
+
+        function makeFilter(filePaths) {
+            let theme = root.makeTheme()
+            let runner = makeFakePacketRunner()
+            let files = makeFakePacketFiles(filePaths || [])
+            let packets = Qt.createQmlObject('import WifiTools; PacketListModel {}', root)
+            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root)
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketFilterPanel.qml", {
+                themeManager: theme, runner: runner, fileModel: files,
+                packetModel: packets, logModel: log, width: 1024, height: 700
+            })
+            return { panel: panel, theme: theme, runner: runner, files: files, packets: packets, log: log }
+        }
+
+        function destroyPacketCtx(ctx) {
+            if (ctx.panel) ctx.panel.destroy()
+            if (ctx.theme) ctx.theme.destroy()
+            if (ctx.runner) ctx.runner.destroy()
+            if (ctx.files) ctx.files.destroy()
+            if (ctx.packets) ctx.packets.destroy()
+            if (ctx.log) ctx.log.destroy()
+        }
+
+        function closePacketError(panel, dlgName) {
+            let dlg = root.findByNameDeep(panel, dlgName)
+            if (dlg) dlg.close()
+        }
+
+        // 1. 页壳：两 Tab（转换/过滤），默认 0，切页联动。
+        function test_01_packetPageTabsSwitch() {
+            let theme = root.makeTheme()
+            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketToolPage.qml", {
+                themeManager: theme, width: 1024, height: 700
+            })
+            verify(!!page, "PacketToolPage loads")
+            compare(page.objectName, "packetToolPage", "page objectName unchanged")
+            let bar = root.findByNameDeep(page, "packetToolTabBar")
+            let stack = root.findByNameDeep(page, "packetToolStack")
+            verify(!!bar && !!stack, "tabbar + stack exist")
+            compare(bar.count, 2, "TabBar has 2 tabs (convert/filter)")
+            compare(stack.count, 2, "StackLayout has 2 pages")
+            compare(bar.currentIndex, 0, "default tab index 0")
+            verify(!!root.findByNameDeep(page, "packetConvertPanel"), "convert panel exists")
+            verify(!!root.findByNameDeep(page, "packetFilterPanel"), "filter panel exists")
+            tryVerify(function() { return bar.itemAt(1).width > 10 }, 2000, "tab buttons laid out")
+            wait(100)
+            mouseClick(bar.itemAt(1))
+            tryVerify(function() { return bar.currentIndex === 1 && stack.currentIndex === 1 }, 2000, "filter page shown")
+            mouseClick(bar.itemAt(0))
+            tryVerify(function() { return bar.currentIndex === 0 && stack.currentIndex === 0 }, 2000, "convert page restored")
+            page.destroy()
+            theme.destroy()
+        }
+
+        // 2. 转换：空列表首批混格式 → 整批拒绝，提示"一次只能加入同一种格式"，不调 runner。
+        function test_02_convertMixedDragRejected() {
+            let ctx = makeConvert()
+            verify(!!ctx.panel, "PacketConvertPanel loads")
+            let g = ctx.panel.gatePaths(["C:/cap/a.pcap", "C:/cap/b.pcapng"])
+            compare(g.ok.length, 0, "mixed batch: nothing accepted")
+            compare(g.rejected.length, 2, "mixed batch: whole batch rejected")
+            verify(g.mixed, "mixed flag set")
+            ctx.panel.addPathsWithGate(["C:/cap/a.pcap", "C:/cap/b.pcapng"])
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            verify(ctx.panel.errorText.indexOf("一次只能加入同一种格式") >= 0, "mixed message")
+            compare(ctx.runner.convertCalls, 0, "runner not triggered on mixed batch")
+            closePacketError(ctx.panel, "packetConvertErrorDialog")
+            destroyPacketCtx(ctx)
+        }
+
+        // 3. 转换：哈希输入时 pcap/pcapng 复选动态禁用；零输出点开始报错且不调 runner。
+        function test_03_convertDynamicEnableAndZeroOutput() {
+            let ctx = makeConvert(["C:/hash/a.hc22000"])
+            verify(!!ctx.panel, "PacketConvertPanel loads")
+            ctx.panel.inputFormat = 4
+            ctx.panel.inputSuffix = "hc22000"
+            compare(ctx.panel.targetAllowed(0), false, "hc22000->pcap disabled")
+            compare(ctx.panel.targetAllowed(1), false, "hc22000->pcapng disabled")
+            verify(ctx.panel.targetAllowed(2), "hc22000->cap enabled")
+            let pcapCheck = root.findByNameDeep(ctx.panel, "packetConvertOutPcapCheck")
+            let capCheck = root.findByNameDeep(ctx.panel, "packetConvertOutCapCheck")
+            verify(!!pcapCheck && !!capCheck, "output checks exist")
+            tryVerify(function() { return pcapCheck.enabled === false }, 2000, "pcap check disabled for hash input")
+            compare(capCheck.enabled, true, "cap check enabled for hash input")
+            // 有损副标题存在（哈希→cap 有损）
+            let capNote = root.findByNameDeep(ctx.panel, "packetConvertOutCapNote")
+            verify(!!capNote, "cap lossy note exists")
+            compare(ctx.panel.targetLossy(2), true, "hc22000->cap is lossy")
+            verify(String(ctx.panel.targetNote(2)).length > 0, "cap lossy note non-empty")
+            tryVerify(function() { return capNote.visible === true }, 2000, "cap lossy note visible")
+            // 零输出点开始：报错且不调 runner
+            ctx.panel.targetChecked = [false, false, false, false, false]
+            ctx.panel.startConvert()
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            verify(ctx.panel.errorText.indexOf("至少选择一种输出格式") >= 0, "zero-output message")
+            compare(ctx.runner.convertCalls, 0, "runner not triggered on zero output")
+            closePacketError(ctx.panel, "packetConvertErrorDialog")
+            destroyPacketCtx(ctx)
+        }
+
+        // 4. 转换：注入 resultsReady → 结果表两行 + 合计行；抓包→哈希有损预估标警告。
+        //    合计行含包计数（共/写出/有信号），Tooltip 口径一致。
+        function test_04_convertResultsInjection() {
+            let ctx = makeConvert(["C:/cap/a.pcap", "C:/cap/b.pcap"])
+            verify(!!ctx.panel, "PacketConvertPanel loads")
+            ctx.panel.onResultsReady([
+                { sourcePath: "C:/cap/a.pcap", outputPath: "C:/out/a.pcap", status: "完成", total: 4, kept: 4, withSignal: 3, note: "" },
+                { sourcePath: "C:/cap/b.pcap", outputPath: "C:/out/b.pcap", status: "失败", total: 0, kept: 0, withSignal: 0, note: "bad magic" }
+            ])
+            compare(ctx.panel.results.length, 2, "convert stores 2 result rows")
+            verify(ctx.panel.resultsTotal.indexOf("1 / 2") >= 0, "total shows done 1/2")
+            verify(ctx.panel.resultsTotal.indexOf("4") >= 0, "total shows packet counts")
+            let resTab = root.findByNameDeep(ctx.panel, "packetConvertResultTab")
+            verify(!!resTab, "packetConvertResultTab exists")
+            mouseClick(resTab)
+            let view = root.findByNameDeep(ctx.panel, "packetConvertResultListView")
+            verify(!!view, "packetConvertResultListView exists")
+            tryVerify(function() { return view.count === 2 }, 2000, "result view shows 2 rows")
+            tryVerify(function() { return view.itemAtIndex(0) !== null }, 2000, "first result delegate created")
+            // 有损预估行：含"有损"即标警告色逻辑成立
+            ctx.panel.onEstimateReady("输入 2 个文件 → pcap、hc22000（有损：只保留握手哈希）")
+            compare(ctx.panel.estimateIsLossy(), true, "estimate flagged lossy")
+            let estLbl = root.findByNameDeep(ctx.panel, "packetConvertEstimateLabel")
+            verify(!!estLbl, "packetConvertEstimateLabel exists")
+            compare(estLbl.text, ctx.panel.estimateText, "estimate label follows text")
+            destroyPacketCtx(ctx)
+        }
+
+        // 5. 过滤：哈希拖入拒绝（"哈希无帧结构，请用转换页"）；混抓包后缀整批拒绝。
+        function test_05_filterHashAndMixedRejected() {
+            let ctx = makeFilter()
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            ctx.panel.addPathsWithGate(["C:/hash/a.hc22000"])
+            tryVerify(function() { return ctx.panel.errorText.length > 0 }, 2000, "error text stored")
+            verify(ctx.panel.errorText.indexOf("哈希无帧结构，请用转换页") >= 0, "hash message")
+            compare(ctx.runner.filterCalls, 0, "runner not triggered on hash input")
+            closePacketError(ctx.panel, "packetFilterErrorDialog")
+            let g = ctx.panel.gatePaths(["C:/cap/a.pcap", "C:/cap/b.cap"])
+            compare(g.ok.length, 0, "mixed capture batch: nothing accepted")
+            verify(g.mixed, "mixed flag set for captures")
+            ctx.panel.addPathsWithGate(["C:/cap/a.pcap", "C:/cap/b.cap"])
+            tryVerify(function() { return ctx.panel.errorText.indexOf("一次只能加入同一种格式") >= 0 }, 2000, "mixed message")
+            closePacketError(ctx.panel, "packetFilterErrorDialog")
+            destroyPacketCtx(ctx)
+        }
+
+        // 6. 过滤：inspect 包行注入 → 无信号显示"—"；截断提示条出现；聚合条更新。
+        function test_06_filterInspectSignalDashAndTrunc() {
+            let ctx = makeFilter(["C:/cap/a.pcap"])
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            // 真实发射顺序：先 resultsReady（包行），后 estimateReady（聚合条）
+            ctx.panel.onResultsReady([
+                { index: 0, bssid: "aa:bb:cc:dd:ee:ff", sta: "", frameType: "Beacon", hasSignal: false, channel: 0, freqMhz: 0, timestampUs: 1000000, len: 64 },
+                { index: 1, bssid: "aa:bb:cc:dd:ee:ff", sta: "11:22:33:44:55:66", frameType: "EAPOL", rssi: -60, hasSignal: true, channel: 6, freqMhz: 2437, timestampUs: 2000000, len: 128 }
+            ])
+            ctx.panel.onEstimateReady("共 3 包 / 有信号 1 包 / 最强 -60 dBm · 仅预览前 2 包（共 3 包），完整结果以运行输出为准")
+            compare(ctx.panel.inspectAgg.indexOf("共 3 包"), 0, "agg bar updated")
+            let view = root.findByNameDeep(ctx.panel, "packetFilterPacketView")
+            verify(!!view, "packetFilterPacketView exists")
+            tryVerify(function() { return view.count === 2 }, 2000, "packet view shows 2 rows")
+            tryVerify(function() { return view.itemAtIndex(0) !== null && view.itemAtIndex(1) !== null }, 2000, "packet delegates created")
+            let d0 = view.itemAtIndex(0)
+            let rssi0 = root.findByNameDeep(d0, "packetRssiCell")
+            verify(!!rssi0, "rssi cell exists")
+            compare(rssi0.text, "—", "no-signal row shows dash")
+            let trunc = root.findByNameDeep(ctx.panel, "packetFilterTruncLabel")
+            verify(!!trunc, "trunc label exists")
+            compare(trunc.visible, true, "trunc bar visible on truncated preview")
+            let agg = root.findByNameDeep(ctx.panel, "packetFilterAggLabel")
+            verify(!!agg, "agg label exists")
+            compare(agg.text, ctx.panel.inspectAgg, "agg label follows inspectAgg")
+            destroyPacketCtx(ctx)
+        }
+
+        // 7. 过滤：预览限制可设 0（全量）；startPreview 把 previewLimit 带给 runner。
+        function test_07_filterPreviewLimitToggle() {
+            let ctx = makeFilter(["C:/cap/a.pcap"])
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            let spin = root.findByNameDeep(ctx.panel, "packetFilterPreviewSpin")
+            verify(!!spin, "packetFilterPreviewSpin exists")
+            compare(spin.from, 0, "preview spin from==0 (0=all)")
+            spin.value = 0
+            compare(spin.value, 0, "preview limit can be turned off")
+            ctx.panel.startPreview()
+            tryVerify(function() { return ctx.runner.inspectCalls === 1 }, 2000, "inspect triggered once")
+            compare(ctx.runner.lastParams.previewLimit, 0, "previewLimit 0 carried out")
+            ctx.panel.running = false
+            spin.value = 5000
+            ctx.panel.startPreview()
+            tryVerify(function() { return ctx.runner.inspectCalls === 2 }, 2000, "inspect triggered twice")
+            compare(ctx.runner.lastParams.previewLimit, 5000, "previewLimit 5000 carried out")
+            ctx.panel.running = false
+            destroyPacketCtx(ctx)
+        }
+
+        // 8. 过滤：running=true 时开始按钮禁用、停止可用、条件控件禁用。
+        function test_08_filterRunningDisablesInputs() {
+            let ctx = makeFilter(["C:/cap/a.pcap"])
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            let start = root.findByNameDeep(ctx.panel, "packetFilterStartButton")
+            let stop = root.findByNameDeep(ctx.panel, "packetFilterStopButton")
+            let bssid = root.findByNameDeep(ctx.panel, "packetFilterBssidField")
+            verify(!!start && !!stop && !!bssid, "filter start/stop/input exist")
+            verify(start.enabled, "filter start enabled when idle")
+            compare(stop.enabled, false, "filter stop disabled when idle")
+            ctx.panel.running = true
+            tryVerify(function() { return !start.enabled && stop.enabled }, 1000, "filter start/stop flip while running")
+            compare(bssid.enabled, false, "filter input disabled while running")
+            ctx.panel.running = false
+            tryVerify(function() { return start.enabled && !stop.enabled }, 1000, "filter start/stop restored")
+            destroyPacketCtx(ctx)
+        }
+
+        // 9. 过滤：AP 聚合胶囊纯视图过滤（PLAN §5.3 点击 AP 聚合行过滤包表，不改文件）。
+        //    点胶囊只看该 AP、再点取消；“全部”清除；分隔符/大小写不敏感；保序。
+        function test_09_filterApCapsuleViewOnly() {
+            let ctx = makeFilter(["C:/cap/a.pcap"])
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            ctx.panel.onResultsReady([
+                { index: 0, bssid: "aa:bb:cc:dd:ee:ff", sta: "", frameType: "Beacon", hasSignal: false, channel: 0, freqMhz: 0, timestampUs: 1000000, len: 64 },
+                { index: 1, bssid: "AA-BB-CC-DD-EE-FF", sta: "11:22:33:44:55:66", frameType: "EAPOL", rssi: -60, hasSignal: true, channel: 6, freqMhz: 2437, timestampUs: 2000000, len: 128 },
+                { index: 2, bssid: "11:22:33:44:55:66", sta: "", frameType: "Beacon", hasSignal: false, channel: 0, freqMhz: 0, timestampUs: 3000000, len: 64 }
+            ])
+            let view = root.findByNameDeep(ctx.panel, "packetFilterPacketView")
+            verify(!!view, "packetFilterPacketView exists")
+            tryVerify(function() { return view.count === 3 }, 2000, "packet view shows 3 rows")
+            // 面板 toggle：同写法点一次过滤（不同分隔符写法也命中同一 AP）
+            ctx.panel.toggleApFilter("aabbccddeeff", "aa:bb:cc:dd:ee:ff")
+            tryVerify(function() { return ctx.packets.hasBssidFilter && view.count === 2 }, 2000, "ap filter narrows to 2 rows")
+            // 保序：过滤后首行 delegate 的序号列仍显示原 index 0（delegate 第一列绑 model.pktIndex）
+            let d0 = view.itemAtIndex(0)
+            verify(!!d0, "first filtered delegate exists")
+            let idxCell = root.findByNameDeep(d0, "packetIndexCell")
+            verify(!!idxCell, "index cell exists")
+            compare(String(idxCell.text), "0", "first filtered row keeps index 0")
+            // 再点同一 AP = 取消
+            ctx.panel.toggleApFilter("aabbccddeeff", "aa:bb:cc:dd:ee:ff")
+            tryVerify(function() { return !ctx.packets.hasBssidFilter && view.count === 3 }, 2000, "re-tap clears filter")
+            // 点别的 AP = 切换
+            ctx.panel.toggleApFilter("112233445566", "11:22:33:44:55:66")
+            tryVerify(function() { return view.count === 1 }, 2000, "switch to other AP shows 1 row")
+            let clearBtn = root.findByNameDeep(ctx.panel, "packetFilterApClearButton")
+            verify(!!clearBtn && clearBtn.visible, "clear-all button visible while filtered")
+            let filterLabel = root.findByNameDeep(ctx.panel, "packetFilterApFilterLabel")
+            verify(!!filterLabel && filterLabel.visible, "filter hint visible while filtered")
+            // “全部”清除
+            mouseClick(clearBtn)
+            tryVerify(function() { return !ctx.packets.hasBssidFilter && view.count === 3 }, 2000, "clear-all restores 3 rows")
+            destroyPacketCtx(ctx)
+        }
+
+        // 10. 门禁：Start/预览只看勾选数（全去勾=禁用）；截断条读 agg 子句不跟 spin 实时值。
+        function test_10_packetGatesFollowEnabledCount() {
+            let ctx = makeFilter()
+            verify(!!ctx.panel, "PacketFilterPanel loads")
+            ctx.panel.enabledFileCount = 0
+            let start = root.findByNameDeep(ctx.panel, "packetFilterStartButton")
+            let preview = root.findByNameDeep(ctx.panel, "packetFilterPreviewButton")
+            verify(!!start && !!preview, "filter start/preview exist")
+            tryVerify(function() { return !start.enabled && !preview.enabled }, 2000, "gated when nothing checked")
+            ctx.panel.enabledFileCount = 1
+            tryVerify(function() { return start.enabled && preview.enabled }, 2000, "enabled when one checked")
+            // 截断条：agg 子句"前 2 包"为准，spin 改 5000 不影响文案
+            let spin = root.findByNameDeep(ctx.panel, "packetFilterPreviewSpin")
+            verify(!!spin, "preview spin exists")
+            ctx.panel.onResultsReady([
+                { index: 0, bssid: "aa:bb:cc:dd:ee:ff", sta: "", frameType: "Beacon", hasSignal: false, channel: 0, freqMhz: 0, timestampUs: 1000000, len: 64 }
+            ])
+            ctx.panel.onEstimateReady("共 3 包 / 有信号 1 包 / 最强 -60 dBm · 仅预览前 2 包（共 3 包），完整结果以运行输出为准")
+            spin.value = 5000
+            let trunc = root.findByNameDeep(ctx.panel, "packetFilterTruncLabel")
+            verify(!!trunc && trunc.visible, "trunc bar visible")
+            verify(trunc.text.indexOf("前 2 包") >= 0, "trunc text follows agg clause, not spin")
+            // 过滤运行结果合计含包计数
+            ctx.panel.onResultsReady([
+                { sourcePath: "C:/cap/a.pcap", outputPath: "C:/out/a.pcap", status: "完成", total: 3, kept: 2, withSignal: 1, note: "" }
+            ])
+            verify(ctx.panel.resultsTotal.indexOf("共 3 包") >= 0, "filter total shows packet counts")
+            destroyPacketCtx(ctx)
+            // 转换 Start 同样只看勾选数
+            let cc = makeConvert()
+            verify(!!cc.panel, "PacketConvertPanel loads")
+            cc.panel.enabledFileCount = 0
+            cc.panel.targetChecked = [true, false, false, false, false]
+            let cstart = root.findByNameDeep(cc.panel, "packetConvertStartButton")
+            verify(!!cstart, "convert start exists")
+            tryVerify(function() { return !cstart.enabled }, 2000, "convert gated when nothing checked")
+            cc.panel.enabledFileCount = 1
+            tryVerify(function() { return cstart.enabled }, 2000, "convert enabled when one checked")
+            destroyPacketCtx(cc)
+        }
+    }
+
     // 回归：Qt 6.11.2 的 Dialog 声明在 ApplicationWindow 下打开时落在 (0,0)，
     // 不会自动居中。修复方式为显式绑定到父级中心，这里验证该绑定确实居中。
     TestCase {

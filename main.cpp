@@ -6,6 +6,8 @@
 
 #include "src/config/AppConfig.h"
 #include "src/tools/HashcatRunner.h"
+#include "src/tools/HcxHash2Cap.h"
+#include "src/tools/HcxHashTool.h"
 #include "src/tools/PcapConverter.h"
 #include "src/utils/PathUtils.h"
 
@@ -41,7 +43,13 @@ int main(int argc, char* argv[])
     appConfig->load(configPath);
 
     // 设置外部工具路径
+    // hcx 三件套同目录：hcxTool 指向 hcxpcapngtool.exe，其余两者按同目录推导
+    // （PLAN §6：main.cpp 按 AppConfig.hcxTool 同目录推导三者路径传入）。
+    const std::filesystem::path hcxDir =
+        PathUtils::toPath(appConfig->hcxTool()).parent_path();
     PcapConverter::setToolPath(PathUtils::toPath(appConfig->hcxTool()));
+    HcxHashTool::setToolPath(hcxDir / "hcxhashtool.exe");
+    HcxHash2Cap::setToolPath(hcxDir / "hcxhash2cap.exe");
     HashcatRunner::setToolPath(PathUtils::toPath(appConfig->hashcatTool()));
 
     engine.loadFromModule("WifiTools", "Main");

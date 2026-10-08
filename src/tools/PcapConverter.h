@@ -33,6 +33,13 @@ public:
     static ConvertResult convert(const std::filesystem::path& input,
                                  const std::filesystem::path& output);
 
+    /// 转换单个抓包文件为 hccapx（hcxpcapngtool --hccapx）。
+    /// 注意与 convert 的区别：hccapx 是二进制定长记录，**跳过 Hc22000Parser 解析**
+    /// （records 为空，pairsWritten 为输出文件大小/393 估算的记录数），
+    /// 调用方用二进制口径计数。内部同样先删旧输出（防 --hccapx 追加重复）。
+    static ConvertResult convertHccapx(const std::filesystem::path& input,
+                                       const std::filesystem::path& output);
+
     /// 批量转换多个抓包文件
     /// @param inputs    抓包文件列表（来自 HandshakeListModel）
     /// @param outputDir 中间 .hc22000 输出目录（默认 工作目录/.converted/，
