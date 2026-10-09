@@ -17,6 +17,7 @@ ColumnLayout {
     required property var themeManager
     required property var addHandshakeDialog
     required property var addDictDialog
+    property var addDictFolderDialog: null
     required property var runner
     property bool running: false
     property bool paused: false
@@ -160,6 +161,7 @@ ColumnLayout {
             dictionaryModel: root.dictionaryModel
             themeManager: root.themeManager
             addDictDialog: root.addDictDialog
+            addDictFolderDialog: root.addDictFolderDialog
             running: root.running
         }
 

@@ -53,6 +53,15 @@ set(WIFITOOLS_LIB_SOURCES
     src/dict/DictMerge.cpp
     src/dict/DictSplit.cpp
     src/dict/DictToolRunner.cpp
+    # 在线猜密码（netsh 在线连接尝试，见 .plans/2026-10-08_185500-online-guess.md）
+    src/online/OnlinePasswordStore.cpp
+    src/online/OnlineAttemptedStore.cpp
+    src/online/NetshClient.cpp
+    src/online/OnlineScanner.cpp
+    src/online/OnlineScanBridge.cpp
+    src/online/OnlineGuessRunner.cpp
+    src/online/OnlineInterfaceModel.cpp
+    src/online/OnlineWifiModel.cpp
     # 抓包底座（pcap/pcapng 自研读写 + radiotap/802.11 解析，纯 C++ 无 Qt 依赖）
     src/capture/CaptureTypes.cpp
     src/capture/PcapReader.cpp
@@ -104,6 +113,7 @@ qt_add_qml_module(wifitools_lib
         ui/PacketToolPage.qml
         ui/PacketConvertPanel.qml
         ui/PacketFilterPanel.qml
+        ui/OnlineGuessPage.qml
     SOURCES
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h
@@ -120,6 +130,7 @@ qt_add_qml_module(wifitools_lib
         src/dict/DictSplit.h
         src/dict/DedupEngine.h
         src/dict/DictToolRunner.h
+        src/online/OnlineGuessRunner.h
         src/packet/PacketConvertEngine.h
         src/packet/PacketFilterEngine.h
         src/packet/PacketToolRunner.h
@@ -132,6 +143,24 @@ qt_add_qml_module(wifitools_lib
         src/ui/HashcatConfigModel.h
         src/ui/RanApListModel.h
         src/ui/AppInfo.h
+        src/online/OnlineProfileXml.h
+        src/online/NetshOutput.h
+        src/online/OnlinePasswordStore.h
+        src/online/OnlinePasswordStore.cpp
+        src/online/OnlineAttemptedStore.h
+        src/online/OnlineAttemptedStore.cpp
+        src/online/NetshClient.h
+        src/online/NetshClient.cpp
+        src/online/OnlineScanner.h
+        src/online/OnlineScanner.cpp
+        src/online/OnlineScanBridge.h
+        src/online/OnlineScanBridge.cpp
+        src/online/OnlineGuessRunner.h
+        src/online/OnlineGuessRunner.cpp
+        src/online/OnlineInterfaceModel.h
+        src/online/OnlineInterfaceModel.cpp
+        src/online/OnlineWifiModel.h
+        src/online/OnlineWifiModel.cpp
 )
 
 # 让生成的 QML 类型注册代码能通过 __has_include(<Xxx.h>) 找到头文件
@@ -142,6 +171,7 @@ target_include_directories(wifitools_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dict
     ${CMAKE_CURRENT_SOURCE_DIR}/src/capture
     ${CMAKE_CURRENT_SOURCE_DIR}/src/packet
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/online
 )
 
 target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)

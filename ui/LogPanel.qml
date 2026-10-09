@@ -59,6 +59,9 @@ Rectangle {
                 objectName: "copyLogButton"
                 palette.buttonText: root.themeManager.textSecondary
                 onClicked: root.logModel.copyAll()
+                ToolTip.text: qsTr("复制全部日志到剪贴板")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
             }
             Button {
                 text: qsTr("清空")
@@ -66,6 +69,9 @@ Rectangle {
                 objectName: "clearLogButton"
                 palette.buttonText: root.themeManager.textSecondary
                 onClicked: root.logModel.clear()
+                ToolTip.text: qsTr("清空当前日志显示（不影响已落盘记录）")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
             }
         }
 

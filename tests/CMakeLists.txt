@@ -45,6 +45,12 @@ function(wifitools_add_test TEST_NAME TEST_SOURCE)
         Qt6::Test
         wifitools_lib
     )
+    # QT_TESTCASE_SOURCEDIR：test_netsh_output / test_online_scanner 经它读
+    # tests/data 下的真机 golden。Qt 的 plain add_executable 不会自动定义，
+    # 此处显式钉到 tests/ 源码目录（与 WORKING_DIRECTORY 解耦：工作目录是仓库根）。
+    target_compile_definitions(${TEST_NAME} PRIVATE
+        QT_TESTCASE_SOURCEDIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     add_test(NAME ${TEST_NAME}
         COMMAND ${CMAKE_COMMAND} -E env ${_test_env} $<TARGET_FILE:${TEST_NAME}>
     )
@@ -81,6 +87,15 @@ wifitools_add_test(test_dict_runner     test_dict_runner.cpp)
 wifitools_add_test(test_pcap_reader     test_pcap_reader.cpp)
 wifitools_add_test(test_packet_convert  test_packet_convert.cpp)
 wifitools_add_test(test_packet_filter   test_packet_filter.cpp)
+wifitools_add_test(test_online_profile_xml test_online_profile_xml.cpp)
+wifitools_add_test(test_netsh_output      test_netsh_output.cpp)
+wifitools_add_test(test_online_password_store test_online_password_store.cpp)
+wifitools_add_test(test_online_attempted_store test_online_attempted_store.cpp)
+wifitools_add_test(test_netsh_client       test_netsh_client.cpp)
+wifitools_add_test(test_online_scanner     test_online_scanner.cpp)
+wifitools_add_test(test_online_guess_runner test_online_guess_runner.cpp)
+wifitools_add_test(test_online_models     test_online_models.cpp)
+wifitools_add_test(test_online_scan_bridge test_online_scan_bridge.cpp)
 
 # 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序
 # 那两份一致，故进程内路径相同），否则测不到"代码写的路径"与"实际注册的路径"是否一致。

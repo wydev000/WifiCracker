@@ -1,0 +1,22 @@
+接口名称 : WLAN
+当前可见的网络有 2 个。
+
+SSID 1 : 测试网络
+    网络类型                : Infrastructure
+    身份验证                : WPA2-Personal
+    加密                    : CCMP
+    BSSID 1                 : 8e:45:cc:64:9e:c7
+         信号               : 72%
+         无线电类型         : 802.11ax
+         频带               : 5 GHz
+         频道               : 149
+
+SSID 2 : 开放网络
+    网络类型                : Infrastructure
+    身份验证                : 开放式
+    加密                    : 无
+    BSSID 1                 : b8:80:35:6a:7f:79
+         信号               : 60%
+         无线电类型         : 802.11n
+         频带               : 2.4 GHz
+         频道               : 1

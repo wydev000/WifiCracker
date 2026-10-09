@@ -25,6 +25,10 @@ class AppConfig : public QObject {
     // 「已破解文件」：已破解 AP 导出（5 字段清单格式 cracked.txt，自带 MAC+ESSID+密码）
     Q_PROPERTY(QString crackedFile READ crackedFile WRITE setCrackedFile NOTIFY crackedFileChanged)
     Q_PROPERTY(QString outFile READ outFile WRITE setOutFile NOTIFY outFileChanged)
+    // 在线猜密码派生路径（跟随 workDir，不进 save/load JSON）：已存密码 + 已试记录
+    Q_PROPERTY(QString onlinePasswordFile READ onlinePasswordFile WRITE setOnlinePasswordFile NOTIFY onlinePasswordFileChanged)
+    Q_PROPERTY(QString onlineAttemptedFile READ onlineAttemptedFile WRITE setOnlineAttemptedFile NOTIFY onlineAttemptedFileChanged)
+    Q_PROPERTY(QString onlineProgressFile READ onlineProgressFile WRITE setOnlineProgressFile NOTIFY onlineProgressFileChanged)
     Q_PROPERTY(QVariantList dictionaryEntries READ dictionaryEntries WRITE setDictionaryEntries NOTIFY dictionaryEntriesChanged)
     // WIFI 列表「过滤跑过的」开关（持久化，启动恢复）
     Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
@@ -60,6 +64,12 @@ public:
     void setCrackedFile(const QString& v);
     QString outFile() const { return m_outFile; }
     void setOutFile(const QString& v);
+    QString onlinePasswordFile() const { return m_onlinePasswordFile; }
+    void setOnlinePasswordFile(const QString& v);
+    QString onlineAttemptedFile() const { return m_onlineAttemptedFile; }
+    void setOnlineAttemptedFile(const QString& v);
+    QString onlineProgressFile() const { return m_onlineProgressFile; }
+    void setOnlineProgressFile(const QString& v);
     QVariantList dictionaryEntries() const { return m_dictionaryEntries; }
     void setDictionaryEntries(const QVariantList& v);
     bool filterSkipped() const { return m_filterSkipped; }
@@ -116,6 +126,9 @@ signals:
     void historyFileChanged();
     void crackedFileChanged();
     void outFileChanged();
+    void onlinePasswordFileChanged();
+    void onlineAttemptedFileChanged();
+    void onlineProgressFileChanged();
     void dictionaryEntriesChanged();
     void filterSkippedChanged();
     void autoAppendRanChanged();
@@ -139,6 +152,9 @@ private:
     QString m_historyFile;
     QString m_crackedFile;
     QString m_outFile;
+    QString m_onlinePasswordFile;
+    QString m_onlineAttemptedFile;
+    QString m_onlineProgressFile;
     QVariantList m_dictionaryEntries;
     bool m_filterSkipped = false;
     bool m_autoAppendRan = false;

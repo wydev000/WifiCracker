@@ -316,6 +316,36 @@ private slots:
         QVERIFY(config.crackedFile().startsWith("C:/custom/跑过"));
     }
 
+    void testOnlineDerivedPaths() {
+        AppConfig config;
+        config.setWorkDir("C:/custom");
+        QCOMPARE(config.onlinePasswordFile(), QString("C:/custom/跑过的/online_passwords.json"));
+        QCOMPARE(config.onlineAttemptedFile(), QString("C:/custom/跑过的/online_attempted.json"));
+        QCOMPARE(config.onlineProgressFile(), QString("C:/custom/跑过的/online_progress.json"));
+    }
+
+    void testOldConfigWithoutOnlineKeysStillLoads() {
+        // 旧配置（无在线三键、在线键不进 JSON）：load 后在线路径照样由 workDir 派生
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString jsonFile = dir.filePath("app_config.json");
+        {
+            QFile f(jsonFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QJsonObject o;
+            o["workDir"] = QString("C:/old/work");
+            f.write(QJsonDocument(o).toJson());
+        }
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        QCOMPARE(loaded.onlinePasswordFile(),
+                 QString("C:/old/work/跑过的/online_passwords.json"));
+        QCOMPARE(loaded.onlineAttemptedFile(),
+                 QString("C:/old/work/跑过的/online_attempted.json"));
+        QCOMPARE(loaded.onlineProgressFile(),
+                 QString("C:/old/work/跑过的/online_progress.json"));
+    }
+
     void testFromFileUrl() {
         AppConfig config;
         // file:// URL → 本地路径

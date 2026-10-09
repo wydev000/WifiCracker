@@ -71,6 +71,9 @@ void AppConfig::deriveChildPaths()
     // 已破解文件从 hc22000 9 字段改为 password.txt 同款 5 字段清单格式（cracked.txt）
     setCrackedFile(m_workDir + QStringLiteral("/跑过的/cracked.txt"));
     setOutFile(m_workDir + QStringLiteral("/输出/password.txt"));
+    setOnlinePasswordFile(m_workDir + QStringLiteral("/跑过的/online_passwords.json"));
+    setOnlineAttemptedFile(m_workDir + QStringLiteral("/跑过的/online_attempted.json"));
+    setOnlineProgressFile(m_workDir + QStringLiteral("/跑过的/online_progress.json"));
 }
 
 QString AppConfig::ensureOutputDir() const
@@ -150,6 +153,30 @@ void AppConfig::setOutFile(const QString& v)
         return;
     m_outFile = v;
     emit outFileChanged();
+}
+
+void AppConfig::setOnlinePasswordFile(const QString& v)
+{
+    if (m_onlinePasswordFile == v)
+        return;
+    m_onlinePasswordFile = v;
+    emit onlinePasswordFileChanged();
+}
+
+void AppConfig::setOnlineAttemptedFile(const QString& v)
+{
+    if (m_onlineAttemptedFile == v)
+        return;
+    m_onlineAttemptedFile = v;
+    emit onlineAttemptedFileChanged();
+}
+
+void AppConfig::setOnlineProgressFile(const QString& v)
+{
+    if (m_onlineProgressFile == v)
+        return;
+    m_onlineProgressFile = v;
+    emit onlineProgressFileChanged();
 }
 
 void AppConfig::setDictionaryEntries(const QVariantList& v)

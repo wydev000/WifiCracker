@@ -1,0 +1,703 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import WifiTools
+
+pragma ComponentBehavior: Bound
+
+// 在线猜密码页：TabBar + StackLayout 多页签（对标 CrackWorkspace）。
+// 页 0「WiFi」：网卡 + WIFI 列表（主操作页）；页 1「字典」；页 2「日志」。
+// 猜测选项（超时/循环顺序/首停/已试记录）横排常驻在进度条上方，不占页签。
+// objectName 保持 "guessPasswordPage"（tst_MainSmoke 依赖）；workspaceStack count 不变。
+// 模型全部自建（OnlineInterfaceModel/OnlineWifiModel/DictionaryListModel/LogListModel
+// 新实例），不复用跑包页 Main.dictionaryModel/logModel；OnlineGuessRunner 由 Main.qml
+// 常驻持有、经 guessRunner 注入（与 PipelineRunner{id:runner} 同级先例）。
+Item {
+    id: root
+    objectName: "guessPasswordPage"
+
+    required property var themeManager
+    property var guessRunner: null
+    property bool running: false
+    property bool paused: false
+    property bool isAdmin: true
+    property string attemptedInfo: qsTr("已试 0 条")
+
+    readonly property alias onlineProgress: onlineProgressArea
+    readonly property alias onlineResumeDialog: resumeDialog
+    readonly property alias onlineLogModel: onlineLog
+    readonly property alias onlineWifiModel: wifiModel
+    readonly property alias onlineIfaceModel: ifaceModel
+    readonly property alias onlineDictModel: dictModel
+    property alias currentIndex: guessTabBar.currentIndex
+
+    OnlineInterfaceModel { id: ifaceModel }
+    OnlineWifiModel { id: wifiModel }
+    DictionaryListModel { id: dictModel }
+    LogListModel { id: onlineLog }
+
+    OnlineScanBridge {
+        id: scanBridge
+        onInterfacesReady: (maps, errorText, locationPermission) => {
+            if (locationPermission)
+                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2)
+            if (errorText !== "") {
+                root.appendLog(qsTr("[错误] 网卡刷新失败：") + errorText, 3)
+                return
+            }
+            ifaceModel.setInterfaceMaps(maps)
+            if (maps.length === 0)
+                root.appendLog(qsTr("[警告] 未发现可用无线网卡"), 2)
+            else
+                root.appendLog(qsTr("发现 ") + maps.length + qsTr(" 个网卡"), 0)
+        }
+        onNetworksReady: (maps, errorText, locationPermission) => {
+            if (locationPermission)
+                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2)
+            if (errorText !== "") {
+                root.appendLog(qsTr("[错误] WiFi 扫描失败：") + errorText, 3)
+                return
+            }
+            wifiModel.setNetworkMaps(maps)
+            root.appendLog(qsTr("扫描到 ") + maps.length + qsTr(" 个 WiFi"), 0)
+        }
+    }
+
+    FileDialog {
+        id: onlineDictDialog
+        // FileDialog.FileMode 没有 OpenFolder：文件走本对话框，文件夹走下方的 FolderDialog。
+        title: qsTr("选择字典文件")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: ["字典文件 (*.txt *.dic *.lst)", "所有文件 (*.*)"]
+        function openAtSaved() {
+            currentFolder = "file:///" + AppConfig.workDir
+            open()
+        }
+        onAccepted: {
+            let paths = []
+            for (const url of selectedFiles)
+                paths.push(url.toString())
+            if (paths.length > 0)
+                dictModel.addPaths(paths)
+        }
+    }
+
+    FolderDialog {
+        id: onlineDictFolderDialog
+        title: qsTr("选择字典文件夹")
+        function openAtSaved() {
+            currentFolder = "file:///" + AppConfig.workDir
+            open()
+        }
+        onAccepted: {
+            const dir = selectedFolder.toString()
+            if (dir.length > 0)
+                dictModel.addPaths([dir])
+        }
+    }
+
+    function appendLog(line, level) {
+        onlineLog.append(line, level)
+    }
+
+    function markCracked(ssid, password) {
+        wifiModel.setCracked(ssid, password)
+    }
+
+    function refreshAttempted() {
+        const n = scanBridge.attemptedEntryCount(AppConfig.onlineAttemptedFile)
+        root.attemptedInfo = qsTr("已试 ") + n + qsTr(" 条")
+    }
+
+    function setPanelStatus(s) {
+        root.onlineProgress.statusText = s
+    }
+
+    function startGuess() {
+        if (root.running)
+            return
+        const ifaces = ifaceModel.checkedNames()
+        if (ifaces.length === 0) {
+            root.setPanelStatus(qsTr("请先勾选网卡"))
+            root.appendLog(qsTr("[警告] 未勾选网卡，无法开始"), 2)
+            return
+        }
+        const targets = wifiModel.checkedTargets()
+        if (targets.length === 0) {
+            root.setPanelStatus(qsTr("请先勾选 WiFi"))
+            root.appendLog(qsTr("[警告] 未勾选 WiFi，无法开始"), 2)
+            return
+        }
+        const dicts = dictModel.enabledPaths()
+        if (dicts.length === 0) {
+            root.setPanelStatus(qsTr("请先添加并勾选字典"))
+            root.appendLog(qsTr("[警告] 未勾选字典，无法开始"), 2)
+            return
+        }
+        // 校验通过后才要求 Runner 就绪（Main.qml 常驻注入；缺失只记日志）
+        if (!root.guessRunner) {
+            root.appendLog(qsTr("[错误] 猜密码任务未就绪"), 3)
+            return
+        }
+        let nicMaps = []
+        for (const n of ifaces)
+            nicMaps.push({"name": n})
+        root.guessRunner.setConfigMap({
+            "interfaces": nicMaps,
+            "targets": targets,
+            "dictPaths": dicts,
+            "passwordFile": AppConfig.onlinePasswordFile,
+            "attemptedFile": AppConfig.onlineAttemptedFile,
+            "progressFile": AppConfig.onlineProgressFile,
+            "tempDir": "",
+            "connectTimeoutSec": timeoutSpin.value,
+            "disconnectTimeoutSec": discSpin.value,
+            "loopOrder": loopCombo.currentIndex === 1 ? "wifiOuter" : "passwordOuter",
+            "stopOnFirstSuccess": stopCheck.checked
+        })
+        // 有可续跑进度 → 弹窗询问（保持对话框内，确认后 Runner 侧从进度位置继续）
+        if (root.guessRunner.hasResumableProgress()) {
+            resumeDialog.infoText = root.guessRunner.resumeInfoText()
+            resumeDialog.open()
+            return
+        }
+        root.beginRun(false)
+    }
+
+    function beginRun(resume) {
+        // 对话框回调与 startGuess 之间 Runner 可能被 Main.qml 卸载：空 guard 保底
+        if (!root.guessRunner)
+            return
+        // 续跑选“否”= 丢弃旧进度从头计；选“是”= Runner 侧从进度位置继续
+        if (resume)
+            root.guessRunner.setResumeEnabled(true)
+        else
+            root.guessRunner.discardProgress()
+        root.guessRunner.start()
+        root.paused = false
+        root.running = true
+        root.setPanelStatus(qsTr("运行中"))
+    }
+
+    function togglePause() {
+        if (!root.running || !root.guessRunner)
+            return
+        // 按方案1：暂停只拦下一次尝试，当前 netsh 走完超时/出结果；
+        // 立即给反馈（状态格 + 日志），不干等。
+        const toPause = !root.paused
+        root.guessRunner.setPaused(toPause)
+        root.paused = toPause
+        if (toPause) {
+            root.setPanelStatus(qsTr("正在暂停（等当前尝试结束）…"))
+            root.appendLog(qsTr("已请求暂停：当前尝试结束后停住，可按恢复继续"), 0)
+        } else {
+            root.appendLog(qsTr("已恢复"), 0)
+        }
+    }
+
+    function cancelGuess() {
+        if (root.guessRunner)
+            root.guessRunner.cancel()
+    }
+
+    // 续跑确认框：有上次进度时询问是否从停止位置继续
+    // （对话框按钮是系统标准按钮，“是=从断点继续，否=从头开始”，正文 infoText 已写明进度）
+    Dialog {
+        id: resumeDialog
+        objectName: "onlineResumeDialog"
+        title: qsTr("发现上次进度")
+        modal: true
+        standardButtons: Dialog.Yes | Dialog.No
+        property string infoText: ""
+        // Qt 6.11 Dialog.contentItem 只能赋 Component/Item：内联 Label 会被整段吞掉；
+        // 用 Loader 包一层绑定文案（与 DedupPanel.dedupErrorDialog 同式）。
+        contentItem: Loader {
+            anchors.fill: parent
+            sourceComponent: Label {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: root.themeManager.textPrimary
+                text: resumeDialog.infoText
+            }
+        }
+        onAccepted: root.beginRun(true)
+        onRejected: root.beginRun(false)
+    }
+
+    Component.onCompleted: {
+        root.isAdmin = scanBridge.isElevated()
+        root.refreshAttempted()
+        scanBridge.refreshInterfaces()
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 12
+        spacing: 8
+
+        // ── 子页切换（对标 CrackWorkspace.leftTabBar 的胶囊分段样式）──
+        TabBar {
+            id: guessTabBar
+            objectName: "onlineTabBar"
+            Layout.fillWidth: true
+            implicitHeight: 32
+            spacing: 4
+            leftPadding: 3
+            rightPadding: 3
+            topPadding: 1
+            bottomPadding: 1
+
+            background: Rectangle {
+                radius: root.themeManager.radiusLarge
+                color: root.themeManager.surfaceAlt
+            }
+
+            component TabBtn: TabButton {
+                id: tabBtn
+                implicitHeight: 30
+                implicitWidth: 96
+                padding: 0
+                hoverEnabled: true
+                font.pixelSize: 13
+
+                contentItem: Text {
+                    text: tabBtn.text
+                    font: tabBtn.font
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    color: {
+                        if (tabBtn.checked) return root.themeManager.accent
+                        if (tabBtn.hovered) return root.themeManager.textPrimary
+                        return root.themeManager.textSecondary
+                    }
+                }
+                background: Rectangle {
+                    radius: root.themeManager.radiusMedium
+                    color: {
+                        if (tabBtn.down || tabBtn.checked) return root.themeManager.surfaceHover
+                        if (tabBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
+                                                           root.themeManager.textPrimary.g,
+                                                           root.themeManager.textPrimary.b, 0.06)
+                        return "transparent"
+                    }
+                }
+            }
+
+            TabBtn {
+                text: qsTr("WiFi")
+                ToolTip.text: qsTr("选网卡、扫 WiFi：猜密码的主操作页")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            TabBtn {
+                text: qsTr("字典")
+                ToolTip.text: qsTr("选密码字典：勾选哪些密码拿去试")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            TabBtn {
+                text: qsTr("日志")
+                ToolTip.text: qsTr("看运行过程与报错：试到哪、为什么失败都在这")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+        }
+
+        // 提示行：灰色说明 + 右侧非管理员徽标（只在 WiFi 页显示；
+        // 非管理员徽标仅警告不拦截，只占行尾一小块）
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: guessTabBar.currentIndex === 0
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("在线猜很慢（约数条/分钟），优先离线跑包；一个弱密码先横扫全部勾选 WiFi 再换下一个。")
+                color: root.themeManager.textSecondary
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+            Rectangle {
+                visible: !root.isAdmin
+                Layout.preferredHeight: 24
+                Layout.preferredWidth: adminBadgeLabel.implicitWidth + 20
+                Layout.alignment: Qt.AlignVCenter
+                radius: root.themeManager.radiusSmall
+                color: Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g,
+                               root.themeManager.warning.b, 0.14)
+                Label {
+                    id: adminBadgeLabel
+                    anchors.centerIn: parent
+                    text: qsTr("非管理员：连接可能失败")
+                    color: root.themeManager.warning
+                    font.pixelSize: 12
+                    ToolTip.text: qsTr("扫描可用，但连接可能失败；需管理员权限才稳")
+                    ToolTip.visible: adminBadgeHover.hovered
+                    ToolTip.delay: 600
+                    HoverHandler { id: adminBadgeHover }
+                }
+            }
+        }
+
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: guessTabBar.currentIndex
+
+            // ── 页 0: 网卡 + WiFi（主操作页）──
+            RowLayout {
+                objectName: "onlineWifiTab"
+                spacing: 8
+
+                // 左：网卡
+                Rectangle {
+                    Layout.preferredWidth: 230
+                    Layout.fillHeight: true
+                    radius: root.themeManager.radiusLarge
+                    color: root.themeManager.surfaceAlt
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 8
+
+                        RowLayout {
+                            Label {
+                                text: qsTr("网卡")
+                                font.bold: true
+                                font.pixelSize: 14
+                                color: root.themeManager.textPrimary
+                            }
+                            Item { Layout.fillWidth: true }
+                            Button {
+                                objectName: "onlineRefreshIfaceButton"
+                                text: qsTr("刷新")
+                                flat: true
+                                implicitHeight: 24
+                                enabled: !root.running && !scanBridge.scanning
+                                onClicked: scanBridge.refreshInterfaces()
+                                ToolTip.text: qsTr("重新枚举本机无线网卡")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 600
+                            }
+                        }
+                        RowLayout {
+                            Button {
+                                text: qsTr("全选")
+                                flat: true
+                                implicitHeight: 22
+                                enabled: !root.running
+                                onClicked: ifaceModel.checkAll(true)
+                                ToolTip.text: qsTr("勾选全部网卡")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 600
+                            }
+                            Button {
+                                text: qsTr("全不选")
+                                flat: true
+                                implicitHeight: 22
+                                enabled: !root.running
+                                onClicked: ifaceModel.checkAll(false)
+                                ToolTip.text: qsTr("取消勾选全部网卡")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 600
+                            }
+                        }
+
+                        ListView {
+                            id: ifaceView
+                            objectName: "onlineIfaceListView"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            model: ifaceModel
+                            delegate: RowLayout {
+                                required property var model
+                                required property int index
+                                width: ifaceView.width
+                                height: 28
+                                spacing: 6
+                                ModernCheck {
+                                    themeManager: root.themeManager
+                                    checked: model.checked
+                                    enabled: !root.running
+                                    onToggled: ifaceModel.setChecked(index, checked)
+                                    ToolTip.text: qsTr("勾选此网卡参与猜密码（可多选轮流试）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Label {
+                                    text: model.label
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    font.pixelSize: 12
+                                    color: root.themeManager.textPrimary
+                                }
+                                Label {
+                                    text: model.state
+                                    font.pixelSize: 11
+                                    color: root.themeManager.textSecondary
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 右：WiFi（过滤框 + 扫描）
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: root.themeManager.radiusLarge
+                    color: root.themeManager.surfaceAlt
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 8
+
+                        RowLayout {
+                            Label {
+                                text: qsTr("WIFI 列表")
+                                font.bold: true
+                                font.pixelSize: 14
+                                color: root.themeManager.textPrimary
+                            }
+                            Item { Layout.fillWidth: true }
+                            Button {
+                                objectName: "onlineScanButton"
+                                text: scanBridge.scanning ? qsTr("扫描中…") : qsTr("扫描")
+                                implicitHeight: 24
+                                enabled: !root.running && !scanBridge.scanning
+                                onClicked: {
+                                    const ifs = ifaceModel.checkedNames()
+                                    if (ifs.length === 0) {
+                                        root.appendLog(qsTr("[警告] 请先勾选网卡再扫描"), 2)
+                                        return
+                                    }
+                                    scanBridge.scanNetworks(ifs)
+                                }
+                                ToolTip.text: qsTr("用已勾选网卡扫描周围 WiFi（需先勾网卡）")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 600
+                            }
+                        }
+
+                        TextField {
+                            id: wifiFilter
+                            objectName: "onlineWifiFilter"
+                            Layout.fillWidth: true
+                            implicitHeight: 26
+                            placeholderText: qsTr("过滤 SSID…")
+                            enabled: !root.running
+                            onTextChanged: wifiModel.filterText = text
+                            ToolTip.text: qsTr("按名字过滤 WiFi 列表（只隐藏不取消勾选）")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                        }
+
+                        ListView {
+                            id: wifiView
+                            objectName: "onlineWifiListView"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            model: wifiModel
+                            delegate: RowLayout {
+                                required property var model
+                                required property int index
+                                // 过滤只隐藏行（visible + 高度归零），不删行、勾选保留
+                                property bool rowShown: wifiFilter.text === ""
+                                    || model.ssid.toLowerCase().indexOf(wifiFilter.text.toLowerCase()) >= 0
+                                visible: rowShown
+                                width: wifiView.width
+                                height: visible ? 28 : 0
+                                spacing: 6
+                                ModernCheck {
+                                    themeManager: root.themeManager
+                                    checked: model.checked
+                                    enabled: !root.running
+                                    onToggled: wifiModel.setChecked(index, checked)
+                                    ToolTip.text: qsTr("勾选此 WiFi 作为猜密码目标（绿点=已连上过）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5
+                                    color: model.cracked ? root.themeManager.success
+                                                         : root.themeManager.textDisabled
+                                }
+                                Label {
+                                    text: model.ssid
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    font.pixelSize: 12
+                                    color: model.cracked ? root.themeManager.success
+                                                         : root.themeManager.textPrimary
+                                }
+                                Label {
+                                    text: model.signal + "%"
+                                    font.pixelSize: 11
+                                    color: root.themeManager.textSecondary
+                                }
+                                Label {
+                                    text: model.cracked ? qsTr("已破解") : ""
+                                    font.pixelSize: 11
+                                    color: root.themeManager.success
+                                    visible: model.cracked
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 页 1: 字典（独立实例，不回写跑包页配置）──
+            DictionaryPanel {
+                objectName: "onlineDictTab"
+                dictionaryModel: dictModel
+                themeManager: root.themeManager
+                addDictDialog: onlineDictDialog
+                addDictFolderDialog: onlineDictFolderDialog
+                running: root.running
+            }
+
+            // ── 页 2: 运行日志 ──
+            LogPanel {
+                objectName: "onlineLogTab"
+                logModel: onlineLog
+                themeManager: root.themeManager
+            }
+        }
+
+        // ── 猜测选项（横排常驻，进度条上方）──
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                text: qsTr("连接超时")
+                font.pixelSize: 12
+                color: root.themeManager.textSecondary
+            }
+            ModernSpinBox {
+                id: timeoutSpin
+                themeManager: root.themeManager
+                from: 1
+                to: 120
+                value: 12
+                enabled: !root.running
+                ToolTip.text: qsTr("每次连接等待的最长时间（秒），弱信号可调大；默认 12")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            Label {
+                text: qsTr("断开超时")
+                font.pixelSize: 12
+                color: root.themeManager.textSecondary
+            }
+            ModernSpinBox {
+                id: discSpin
+                themeManager: root.themeManager
+                from: 1
+                to: 60
+                value: 5
+                enabled: !root.running
+                ToolTip.text: qsTr("每次断开等待恢复的最长时间（秒）；默认 5")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            ModernCombo {
+                id: loopCombo
+                themeManager: root.themeManager
+                Layout.preferredWidth: 150
+                model: [qsTr("一码扫全网"), qsTr("一网跑全码")]
+                enabled: !root.running
+                ToolTip.text: qsTr("一码扫全网：一个密码横扫全部 WiFi 再换下一个；一网跑全码：一个 WiFi 跑完字典再换下一个")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            ModernCheck {
+                id: stopCheck
+                themeManager: root.themeManager
+                text: qsTr("首个成功即停")
+                checked: false
+                enabled: !root.running
+                ToolTip.text: qsTr("连上任意一个 WiFi 就结束；不勾则扫完所有组合（默认不勾）")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+        }
+
+        // ── 操作栏：已试记录 + 开始/暂停/取消（进度条上方；状态只留进度面板里的「状态」格）──
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                objectName: "onlineAttemptedLabel"
+                text: root.attemptedInfo
+                font.pixelSize: 12
+                color: root.themeManager.textSecondary
+                ToolTip.text: qsTr("历史累计已试过的（WiFi+密码）组合数；下次跑会自动跳过这些组合")
+                ToolTip.visible: attemptedHover.hovered
+                ToolTip.delay: 600
+                HoverHandler { id: attemptedHover }
+            }
+            Button {
+                objectName: "onlineClearAttemptedButton"
+                text: qsTr("清空已试记录")
+                flat: true
+                implicitHeight: 24
+                enabled: !root.running
+                onClicked: {
+                    scanBridge.clearAttempted(AppConfig.onlineAttemptedFile)
+                    root.refreshAttempted()
+                    root.appendLog(qsTr("已清空已试记录"), 0)
+                }
+                ToolTip.text: qsTr("清空历史已试记录；之后重跑会把以前试过的组合再试一遍")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                objectName: "onlineStartButton"
+                text: qsTr("开始")
+                implicitHeight: 26
+                enabled: !root.running && !scanBridge.scanning
+                onClicked: root.startGuess()
+                ToolTip.text: qsTr("用已勾选的网卡/WiFi/字典开始猜密码；有上次进度时会先问是否续跑")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            Button {
+                objectName: "onlinePauseButton"
+                text: root.paused ? qsTr("恢复") : qsTr("暂停")
+                implicitHeight: 26
+                enabled: root.running
+                onClicked: root.togglePause()
+                ToolTip.text: root.paused ? qsTr("从暂停处继续（当前尝试结束后停住，可随时恢复）")
+                                           : qsTr("暂停：当前这次尝试走完就停住，进度不断，可恢复继续")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+            Button {
+                objectName: "onlineCancelButton"
+                text: qsTr("取消")
+                implicitHeight: 26
+                enabled: root.running
+                onClicked: root.cancelGuess()
+                ToolTip.text: qsTr("终止本次任务；进度已落盘，下次开始时可选择从停止位置续跑")
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+            }
+        }
+
+        // ── 进度条（最底部）──
+        CrackProgressPanel {
+            id: onlineProgressArea
+            objectName: "onlineProgressArea"
+            themeManager: root.themeManager
+            running: root.running
+            Layout.fillWidth: true
+        }
+    }
+}

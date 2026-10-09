@@ -1,0 +1,150 @@
+#include "OnlineInterfaceModel.h"
+
+#include <QVariantMap>
+
+namespace wifitools {
+
+OnlineInterfaceModel::OnlineInterfaceModel(QObject* parent)
+    : QAbstractListModel(parent)
+{
+}
+
+int OnlineInterfaceModel::rowCount(const QModelIndex& parent) const
+{
+    if (parent.isValid())
+        return 0;
+    return m_rows.size();
+}
+
+QVariant OnlineInterfaceModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return {};
+    const Row& r = m_rows[index.row()];
+    switch (role) {
+    case NameRole:        return r.name;
+    case DescriptionRole: return r.description;
+    case LabelRole:       return labelOf(r.name, r.description);
+    case StateRole:       return r.state;
+    case CheckedRole:     return r.checked;
+    default:              return {};
+    }
+}
+
+QHash<int, QByteArray> OnlineInterfaceModel::roleNames() const
+{
+    return {
+        {NameRole,        "name"},
+        {DescriptionRole, "description"},
+        {LabelRole,       "label"},
+        {StateRole,       "state"},
+        {CheckedRole,     "checked"},
+    };
+}
+
+bool OnlineInterfaceModel::setData(const QModelIndex& index, const QVariant& value, int role)
+{
+    if (role != CheckedRole || !index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return false;
+    const bool checked = value.toBool();
+    if (m_rows[index.row()].checked == checked)
+        return true;
+    m_rows[index.row()].checked = checked;
+    m_hadChecked = true;
+    emit dataChanged(index, index, {CheckedRole});
+    emit checkedChanged();
+    return true;
+}
+
+Qt::ItemFlags OnlineInterfaceModel::flags(const QModelIndex& index) const
+{
+    Qt::ItemFlags f = QAbstractListModel::flags(index);
+    if (index.isValid())
+        f |= Qt::ItemIsUserCheckable;
+    return f;
+}
+
+void OnlineInterfaceModel::setInterfaces(const std::vector<OnlineInterface>& ifs)
+{
+    QSet<QString> keep;
+    if (m_hadChecked) {
+        for (const Row& r : m_rows) {
+            if (r.checked)
+                keep.insert(r.name);
+        }
+    }
+    beginResetModel();
+    m_rows.clear();
+    for (size_t i = 0; i < ifs.size(); ++i) {
+        Row r;
+        r.name = QString::fromStdString(ifs[i].name);
+        r.description = QString::fromStdString(ifs[i].description);
+        r.state = QString::fromStdString(ifs[i].state);
+        if (m_hadChecked)
+            r.checked = keep.contains(r.name);
+        else
+            r.checked = (i == 0); // 首次默认只勾首个（§6.1）
+        m_rows.push_back(r);
+    }
+    endResetModel();
+    emit checkedChanged();
+}
+
+QStringList OnlineInterfaceModel::checkedNames() const
+{
+    QStringList out;
+    for (const Row& r : m_rows) {
+        if (r.checked)
+            out << r.name;
+    }
+    return out;
+}
+
+void OnlineInterfaceModel::setInterfaceMaps(const QVariantList& ifs)
+{
+    std::vector<OnlineInterface> vec;
+    vec.reserve(static_cast<size_t>(ifs.size()));
+    for (const QVariant& v : ifs) {
+        const QVariantMap m = v.toMap();
+        OnlineInterface fi;
+        fi.name = m.value(QStringLiteral("name")).toString().toStdString();
+        fi.description = m.value(QStringLiteral("description")).toString().toStdString();
+        fi.state = m.value(QStringLiteral("state")).toString().toStdString();
+        vec.push_back(std::move(fi));
+    }
+    setInterfaces(vec);
+}
+
+void OnlineInterfaceModel::setChecked(int row, bool checked)
+{
+    if (row < 0 || row >= m_rows.size())
+        return;
+    setData(index(row, 0), checked, CheckedRole);
+}
+
+void OnlineInterfaceModel::checkAll(bool checked)
+{
+    bool changed = false;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].checked != checked) {
+            m_rows[i].checked = checked;
+            changed = true;
+        }
+    }
+    if (changed) {
+        m_hadChecked = true;
+        emit dataChanged(index(0, 0), index(m_rows.size() - 1, 0), {CheckedRole});
+        emit checkedChanged();
+    }
+}
+
+QString OnlineInterfaceModel::labelOf(const QString& name, const QString& description)
+{
+    if (!description.isEmpty())
+        return description;
+    if (!name.isEmpty())
+        return name;
+    return QStringLiteral("-");
+}
+
+} // namespace wifitools

@@ -184,6 +184,43 @@ ApplicationWindow {
         }
     }
 
+    // ── 在线猜密码 Runner（与 PipelineRunner 同级常驻单例，QML 引擎托管生命期）──
+    OnlineGuessRunner {
+        id: guessRunner
+        onLogMessage: (line) => {
+            // 染色口径照抄跑包页 onLogMessage（顺序不得调换）：
+            // Runner 侧措辞保证失败行不含"成功"子串。
+            let level = 0
+            if (line.includes("成功")) level = 1
+            else if (line.includes("警告")) level = 2
+            else if (line.includes("错误")) level = 3
+            onlineGuessPage.appendLog(line, level)
+        }
+        onProgressChanged: (msg) => {
+            // 短状态进进度面板的「状态」格（按钮行不再设状态文字，状态只留一处）
+            onlineGuessPage.setPanelStatus(msg)
+        }
+        onGuessStatusChanged: (info) => {
+            onlineGuessPage.onlineProgress.dictName = info.dict
+            onlineGuessPage.onlineProgress.speedText = info.speed
+            onlineGuessPage.onlineProgress.progressValue = info.progress
+            onlineGuessPage.onlineProgress.progressText = info.progressText
+            onlineGuessPage.onlineProgress.crackedCount = info.cracked
+            onlineGuessPage.onlineProgress.totalCount = info.total
+            onlineGuessPage.onlineProgress.statusText = info.status
+            onlineGuessPage.onlineProgress.etaText = info.eta
+        }
+        onNetworkCracked: (ssid, password) => {
+            onlineGuessPage.markCracked(ssid, password)
+        }
+        onFinished: (code) => {
+            onlineGuessPage.running = false
+            onlineGuessPage.paused = false
+            onlineGuessPage.setPanelStatus(code === 0 ? qsTr("完成") : qsTr("已停止"))
+            onlineGuessPage.refreshAttempted()
+        }
+    }
+
     property bool running: false
     property bool paused: false
 
@@ -293,6 +330,7 @@ ApplicationWindow {
                 themeManager: themeManager
                 addHandshakeDialog: addHandshakeDialog
                 addDictDialog: addDictDialog
+                addDictFolderDialog: addDictFolderDialog
                 runner: runner
                 running: root.running
                 paused: root.paused
@@ -325,12 +363,13 @@ ApplicationWindow {
                 }
             }
 
-            // ── 版块 1: 猜密码（占位，后续加真实工具页）──
-            ToolPlaceholderPage {
+            // ── 版块 1: 猜密码（在线猜密码真实页）──
+            OnlineGuessPage {
+                id: onlineGuessPage
                 objectName: "guessPasswordPage"
                 themeManager: themeManager
-                toolTitle: qsTr("猜密码")
-                toolHint: qsTr("常见弱口令、默认密码的快速猜解工具即将上线，敬请期待。")
+                guessRunner: guessRunner
+                running: false
                 Layout.fillWidth: true
                 Layout.fillHeight: true
             }
@@ -441,11 +480,13 @@ ApplicationWindow {
 
     FileDialog {
         id: addDictDialog
-        // 必须允许选文件夹：hashcat 把「文件夹」当词表时走字典索引缓存，秒开 GPU；
-        // 而直接传单个 .txt 文件会每次重新扫描整个字典建索引（21 GiB 字典实测
-        // 要 3~9 分钟才启动 GPU）。详见 PathUtils::toNativeSeparators 的说明。
-        title: qsTr("选择字典文件或文件夹")
-        fileMode: FileDialog.OpenFiles | FileDialog.OpenFolder
+        // FileDialog.FileMode 只有 OpenFile/OpenFiles/SaveFile，没有 OpenFolder：
+        // 文件走本对话框多选，文件夹走下面的 addDictFolderDialog（FolderDialog）。
+        // 文件夹当词表时 hashcat 走字典索引缓存秒开 GPU；直接传单个 .txt 会每次
+        // 重新扫描整个字典建索引（21 GiB 实测 3~9 分钟才启动 GPU）。
+        // 详见 PathUtils::toNativeSeparators 的说明。
+        title: qsTr("选择字典文件")
+        fileMode: FileDialog.OpenFiles
         nameFilters: ["字典文件 (*.txt *.dic *.lst)", "所有文件 (*.*)"]
         property url lastFolder: {
             const saved = AppConfig.lastDialogDir("dict")
@@ -467,6 +508,24 @@ ApplicationWindow {
                     AppConfig.saveDefault()
                 }
                 dictionaryModel.addPaths(paths)
+            }
+        }
+    }
+
+    FolderDialog {
+        id: addDictFolderDialog
+        title: qsTr("选择字典文件夹")
+        function openAtSaved() {
+            const saved = AppConfig.lastDialogDir("dict")
+            currentFolder = saved.length > 0 ? saved : ("file:///" + AppConfig.workDir)
+            open()
+        }
+        onAccepted: {
+            const dir = selectedFolder.toString()
+            if (dir.length > 0) {
+                AppConfig.setLastDialogDir("dict", dir)
+                AppConfig.saveDefault()
+                dictionaryModel.addPaths([dir])
             }
         }
     }

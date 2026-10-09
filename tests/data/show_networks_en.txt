@@ -1,0 +1,71 @@
+Interface name : WLAN
+There are 15 networks currently visible.
+
+SSID 1 : TP-LINK_C5BD
+    Network type            : Infrastructure
+    Authentication          : WPA2-Personal
+    Encryption              : CCMP
+    BSSID 1                 : 8e:45:cc:64:9e:c7
+         Signal             : 72%
+         Radio type         : 802.11ax
+         Band               : 5 GHz
+         Channel            : 149
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 6 12 24
+         Other rates (Mbps) : 9 18 36 48 54
+
+SSID 2 : scjwf
+    Network type            : Infrastructure
+    Authentication          : WPA2-Personal
+    Encryption              : CCMP
+    BSSID 1                 : b8:80:35:6a:7f:79
+         Signal             : 60%
+         Radio type         : 802.11n
+         Band               : 2.4 GHz
+         Channel            : 1
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 1 2 5.5 11
+         Other rates (Mbps) : 6 9 12 18 24 36 48 54
+
+SSID 3 :
+    Network type            : Infrastructure
+    Authentication          : WPA2-Personal
+    Encryption              : CCMP
+    BSSID 1                 : ba:80:35:4a:7f:79
+         Signal             : 60%
+         Radio type         : 802.11n
+         Band               : 2.4 GHz
+         Channel            : 1
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 1 2 5.5 11
+         Other rates (Mbps) : 6 9 12 18 24 36 48 54
+    BSSID 2                 : 34:2e:b6:68:2a:dd
+         Signal             : 50%
+         Radio type         : 802.11n
+         Band               : 2.4 GHz
+         Channel            : 11
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 1 2 5.5 11
+         Other rates (Mbps) : 6 9 12 18 24 36 48 54
+    BSSID 3                 : f6:fc:49:10:7a:c6
+         Signal             : 28%
+         Radio type         : 802.11ax
+         Band               : 2.4 GHz
+         Channel            : 1
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 1 2 5.5 11
+         Other rates (Mbps) : 6 9 12 18 24 36 48 54
+    BSSID 4                 : ba:80:35:4a:7f:7b
+         Signal             : 26%
+         Radio type         : 802.11ac
+         Band               : 5 GHz
+         Channel            : 36
+         QoS MSCS Supported : No
+         QoS Map Supported  : No
+         Basic rates (Mbps) : 6 12 24
+         Other rates (Mbps) : 9 18 36 48 54

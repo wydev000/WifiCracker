@@ -1523,13 +1523,15 @@ function test_crackedRowFilteredByFilterSkipped() {
             let theme = root.makeTheme()
             let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root)
             let dialog = root.makeFakeDialog()
+            let folderDialog = root.makeFakeDialog()
             let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryPanel.qml", {
                 dictionaryModel: model,
                 themeManager: theme,
                 addDictDialog: dialog,
+                addDictFolderDialog: folderDialog,
                 running: running || false
             })
-            return { panel: panel, theme: theme, model: model, dialog: dialog }
+            return { panel: panel, theme: theme, model: model, dialog: dialog, folderDialog: folderDialog }
         }
 
         function test_createInstance() {
@@ -1539,6 +1541,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.theme.destroy()
             ctx.model.destroy()
             ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
         }
 
         function test_addButtonOpensDialog() {
@@ -1552,6 +1555,22 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.theme.destroy()
             ctx.model.destroy()
             ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
+        }
+
+        function test_folderButtonOpensFolderDialog() {
+            let ctx = makePanel()
+            verify(!!ctx.panel, "DictionaryPanel loads")
+            let btn = root.findByName(ctx.panel, "addDictFolderButton")
+            verify(!!btn, "addDictFolderButton exists")
+            verify(btn.visible, "folder button visible when folder dialog injected")
+            mouseClick(btn)
+            verify(ctx.folderDialog.opened, "addDictFolderDialog opened")
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
         }
 
         function test_moveUpDownButtons() {
@@ -1576,6 +1595,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.theme.destroy()
             ctx.model.destroy()
             ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
         }
 
         function test_runningDisablesInputs() {
@@ -1586,7 +1606,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             verify(!!list, "dictListView exists")
             list.currentIndex = 1
 
-            for (const n of ["selectAllDictButton", "addDictButton", "clearDictButton",
+            for (const n of ["selectAllDictButton", "addDictButton", "addDictFolderButton", "clearDictButton",
                              "moveUpDictButton", "moveDownDictButton"]) {
                 let b = root.findByName(ctx.panel, n)
                 verify(!!b, n + " exists")
@@ -1597,6 +1617,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.theme.destroy()
             ctx.model.destroy()
             ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
         }
 
         function test_deleteButtonRemovesSelected() {
@@ -1632,6 +1653,7 @@ function test_crackedRowFilteredByFilterSkipped() {
             ctx.theme.destroy()
             ctx.model.destroy()
             ctx.dialog.destroy()
+            ctx.folderDialog.destroy()
         }
     }
 

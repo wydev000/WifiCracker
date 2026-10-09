@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import WifiTools
@@ -9,6 +9,9 @@ Rectangle {
     required property var dictionaryModel
     required property var themeManager
     required property var addDictDialog
+    // 文件夹选择框（可选）：FileDialog.FileMode 只有 OpenFile/OpenFiles/SaveFile，
+    // 不存在 OpenFolder，文件与文件夹必须拆成 FileDialog + FolderDialog 两个对话框
+    property var addDictFolderDialog: null
     property bool running: false
 
     /// 第一列（文件名）宽度，可拖拽分隔条调整
@@ -74,7 +77,7 @@ Rectangle {
 
                 // ── 编辑 ──
                 Button {
-                    text: qsTr("+ 添加")
+                    text: qsTr("+ 文件")
                     flat: true
                     implicitWidth: 56
                     implicitHeight: 22
@@ -83,10 +86,31 @@ Rectangle {
                     objectName: "addDictButton"
                     Layout.fillHeight: true
                     enabled: !root.running
-                    ToolTip.text: qsTr("添加字典文件或文件夹（推荐选文件夹：hashcat 可直接命中字典索引，秒开 GPU）")
+                    ToolTip.text: qsTr("添加字典文件（多选）；选文件夹请用旁边的 + 目录")
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
                     onClicked: root.addDictDialog.openAtSaved()
+                }
+                Button {
+                    text: qsTr("+ 目录")
+                    flat: true
+                    implicitWidth: 56
+                    implicitHeight: 22
+                    padding: 4
+                    palette.highlight: root.themeManager.accent
+                    objectName: "addDictFolderButton"
+                    Layout.fillHeight: true
+                    enabled: !root.running
+                    visible: root.addDictFolderDialog !== null
+                    ToolTip.text: qsTr("添加字典文件夹（推荐：hashcat 可直接命中字典索引，秒开 GPU）")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    onClicked: {
+                        if (root.addDictFolderDialog.openAtSaved)
+                            root.addDictFolderDialog.openAtSaved()
+                        else
+                            root.addDictFolderDialog.open()
+                    }
                 }
                 Button {
                     text: qsTr("清空")
