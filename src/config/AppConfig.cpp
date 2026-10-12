@@ -187,6 +187,14 @@ void AppConfig::setDictionaryEntries(const QVariantList& v)
     emit dictionaryEntriesChanged();
 }
 
+void AppConfig::setOnlineDictionaryEntries(const QVariantList& v)
+{
+    if (m_onlineDictionaryEntries == v)
+        return;
+    m_onlineDictionaryEntries = v;
+    emit onlineDictionaryEntriesChanged();
+}
+
 void AppConfig::setFilterSkipped(bool v)
 {
     if (m_filterSkipped == v)
@@ -332,6 +340,18 @@ bool AppConfig::load(const QString& jsonFile)
         }
         setDictionaryEntries(entries);
     }
+    if (obj.contains(QStringLiteral("onlineDictionaryEntries"))) {
+        QVariantList entries;
+        const QJsonArray arr = obj[QStringLiteral("onlineDictionaryEntries")].toArray();
+        for (const auto& v : arr) {
+            const QJsonObject o = v.toObject();
+            QVariantMap m;
+            m[QStringLiteral("path")] = o.value(QStringLiteral("path")).toString();
+            m[QStringLiteral("enabled")] = o.value(QStringLiteral("enabled")).toBool(true);
+            entries.append(m);
+        }
+        setOnlineDictionaryEntries(entries);
+    }
     return true;
 }
 
@@ -360,6 +380,17 @@ bool AppConfig::save(const QString& jsonFile) const
         dictArr.append(o);
     }
     obj[QStringLiteral("dictionaryEntries")] = dictArr;
+
+    // 在线猜密码字典条目（路径 + 勾选状态，与跑包页字典互不干扰）
+    QJsonArray onlineDictArr;
+    for (const auto& e : m_onlineDictionaryEntries) {
+        const auto map = e.toMap();
+        QJsonObject o;
+        o[QStringLiteral("path")] = map.value(QStringLiteral("path")).toString();
+        o[QStringLiteral("enabled")] = map.value(QStringLiteral("enabled"), true).toBool();
+        onlineDictArr.append(o);
+    }
+    obj[QStringLiteral("onlineDictionaryEntries")] = onlineDictArr;
 
     const QJsonDocument doc(obj);
     const QByteArray data = doc.toJson(QJsonDocument::Indented);

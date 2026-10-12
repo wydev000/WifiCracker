@@ -30,6 +30,8 @@ class AppConfig : public QObject {
     Q_PROPERTY(QString onlineAttemptedFile READ onlineAttemptedFile WRITE setOnlineAttemptedFile NOTIFY onlineAttemptedFileChanged)
     Q_PROPERTY(QString onlineProgressFile READ onlineProgressFile WRITE setOnlineProgressFile NOTIFY onlineProgressFileChanged)
     Q_PROPERTY(QVariantList dictionaryEntries READ dictionaryEntries WRITE setDictionaryEntries NOTIFY dictionaryEntriesChanged)
+    // 在线猜密码页字典列表（独立实例，持久化，启动恢复；与跑包页 dictionaryEntries 互不干扰）
+    Q_PROPERTY(QVariantList onlineDictionaryEntries READ onlineDictionaryEntries WRITE setOnlineDictionaryEntries NOTIFY onlineDictionaryEntriesChanged)
     // WIFI 列表「过滤跑过的」开关（持久化，启动恢复）
     Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
     // 跑包结束后自动把已破解 AP 追加到 跑过文件 / 已破解文件
@@ -72,6 +74,8 @@ public:
     void setOnlineProgressFile(const QString& v);
     QVariantList dictionaryEntries() const { return m_dictionaryEntries; }
     void setDictionaryEntries(const QVariantList& v);
+    QVariantList onlineDictionaryEntries() const { return m_onlineDictionaryEntries; }
+    void setOnlineDictionaryEntries(const QVariantList& v);
     bool filterSkipped() const { return m_filterSkipped; }
     void setFilterSkipped(bool v);
     bool autoAppendRan() const { return m_autoAppendRan; }
@@ -130,6 +134,7 @@ signals:
     void onlineAttemptedFileChanged();
     void onlineProgressFileChanged();
     void dictionaryEntriesChanged();
+    void onlineDictionaryEntriesChanged();
     void filterSkippedChanged();
     void autoAppendRanChanged();
     void autoExportCrackedChanged();
@@ -156,6 +161,7 @@ private:
     QString m_onlineAttemptedFile;
     QString m_onlineProgressFile;
     QVariantList m_dictionaryEntries;
+    QVariantList m_onlineDictionaryEntries;
     bool m_filterSkipped = false;
     bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;

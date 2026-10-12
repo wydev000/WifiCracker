@@ -244,5 +244,40 @@ Item {
             page.destroy()
             theme.destroy()
         }
+
+        function test_onlineDictPersistsToConfig() {
+            // 在线字典改动落盘 AppConfig.onlineDictionaryEntries（含勾选），与跑包页互不干扰
+            let theme = makeTheme()
+            let page = loadComponent(
+                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        {"themeManager": theme, "width": 1024, "height": 700})
+            verify(!!page, "OnlineGuessPage loads")
+            const savedOnline = AppConfig.onlineDictionaryEntries
+            const savedOffline = AppConfig.dictionaryEntries
+            AppConfig.onlineDictionaryEntries = []
+            try {
+                page.onlineDictModel.clear()
+                page.onlineDictModel.addPaths(["C:/dicts/online_keep.txt", "C:/dicts/online_skip.txt"])
+                page.onlineDictModel.setEnabled(1, false)
+                tryVerify(function() {
+                    return AppConfig.onlineDictionaryEntries.length === 2
+                }, 1000, "online dict entries saved to config")
+                compare(AppConfig.onlineDictionaryEntries[0].path, "C:/dicts/online_keep.txt")
+                compare(AppConfig.onlineDictionaryEntries[0].enabled, true)
+                compare(AppConfig.onlineDictionaryEntries[1].path, "C:/dicts/online_skip.txt")
+                compare(AppConfig.onlineDictionaryEntries[1].enabled, false)
+                // 恢复链路：配置条目能原样装回模型（深拷贝快照：clear 会触发
+                // 自动保存把配置置空，浅拷贝快照会被连带清空）
+                const entries = JSON.parse(JSON.stringify(AppConfig.onlineDictionaryEntries))
+                page.onlineDictModel.clear()
+                page.onlineDictModel.restoreFromEntries(entries)
+                compare(page.onlineDictModel.rowCount(), 2)
+            } finally {
+                AppConfig.onlineDictionaryEntries = savedOnline
+                AppConfig.dictionaryEntries = savedOffline
+                page.destroy()
+                theme.destroy()
+            }
+        }
     }
 }

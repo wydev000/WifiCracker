@@ -100,6 +100,15 @@ private slots:
             entries.append(b);
         }
         config.setDictionaryEntries(entries);
+        // 在线猜密码字典与跑包页字典互不干扰：各自独立存取
+        QVariantList onlineEntries;
+        {
+            QVariantMap a;
+            a["path"] = QString("C:/dicts/online.txt");
+            a["enabled"] = false;
+            onlineEntries.append(a);
+        }
+        config.setOnlineDictionaryEntries(onlineEntries);
 
         QString jsonFile = dir.filePath("app_config.json");
         QVERIFY(config.save(jsonFile));
@@ -117,6 +126,10 @@ private slots:
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["path"].toString(), QString("C:/dicts/rockyou.txt"));
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["enabled"].toBool(), false);
         QCOMPARE(loaded.dictionaryEntries()[1].toMap()["enabled"].toBool(), true);
+        // 在线字典独立往返：同路径不同勾选也不串
+        QCOMPARE(loaded.onlineDictionaryEntries().size(), 1);
+        QCOMPARE(loaded.onlineDictionaryEntries()[0].toMap()["path"].toString(), QString("C:/dicts/online.txt"));
+        QCOMPARE(loaded.onlineDictionaryEntries()[0].toMap()["enabled"].toBool(), false);
 
         // 路径不持久化：加载后一律按工作目录动态派生
         QCOMPARE(loaded.historyFile(), QString("C:/test/work/跑过的/ran.hc22000"));

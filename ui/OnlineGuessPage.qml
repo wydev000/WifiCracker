@@ -38,6 +38,26 @@ Item {
     DictionaryListModel { id: dictModel }
     LogListModel { id: onlineLog }
 
+    // 在线字典恢复中标志：恢复时跳过自动保存（与跑包页 loadingDicts 同式）
+    property bool loadingOnlineDicts: false
+
+    function saveOnlineDictList() {
+        if (loadingOnlineDicts)
+            return
+        AppConfig.onlineDictionaryEntries = dictModel.allEntries()
+        AppConfig.saveDefault()
+    }
+
+    // ── 在线字典变化 → 自动保存到配置（启动恢复时跳过，与跑包页字典互不干扰）──
+    Connections {
+        target: dictModel
+        function onRowsInserted() { root.saveOnlineDictList() }
+        function onRowsRemoved() { root.saveOnlineDictList() }
+        function onRowsMoved() { root.saveOnlineDictList() }
+        function onModelReset() { root.saveOnlineDictList() }
+        function onDataChanged() { root.saveOnlineDictList() }
+    }
+
     OnlineScanBridge {
         id: scanBridge
         onInterfacesReady: (maps, errorText, locationPermission) => {
@@ -230,6 +250,10 @@ Item {
         root.isAdmin = scanBridge.isElevated()
         root.refreshAttempted()
         scanBridge.refreshInterfaces()
+        // 启动恢复：在线字典（路径 + 勾选，与跑包页字典互不干扰）
+        root.loadingOnlineDicts = true
+        dictModel.restoreFromEntries(AppConfig.onlineDictionaryEntries)
+        root.loadingOnlineDicts = false
     }
 
     ColumnLayout {
