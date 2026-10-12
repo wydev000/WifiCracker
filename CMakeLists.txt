@@ -198,6 +198,11 @@ qt_add_resources(WifiTools "wifitools_changelog_app"
 target_link_libraries(WifiTools PRIVATE wifitools_lib wifitools_libplugin)
 target_compile_definitions(WifiTools PRIVATE WIFITOOLS_VERSION="${PROJECT_VERSION}")
 
+# 无边框窗口 DWM 系统阴影（main.cpp 的 enableDwmWindowShadow）：dwmapi + Win32 缺一不可
+if(WIN32)
+    target_link_libraries(WifiTools PRIVATE dwmapi)
+endif()
+
 # 强制 GUI 子系统（无控制台黑窗口）
 set_target_properties(WifiTools PROPERTIES WIN32_EXECUTABLE TRUE)
 

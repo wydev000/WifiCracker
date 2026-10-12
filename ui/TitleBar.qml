@@ -242,6 +242,13 @@ Rectangle {
         }
 
         WinBtn {
+            objectName: "themeToggleButton"
+            glyph: root.themeManager.isDark ? "☀" : "☾"
+            ToolTip.visible: hovered
+            ToolTip.text: root.themeManager.isDark ? qsTr("切换为亮色") : qsTr("切换为暗色")
+            onClicked: root.themeModeRequested(root.themeManager.isDark ? 1 : 2)
+        }
+        WinBtn {
             objectName: "minimizeButton"
             glyph: "─"
             ToolTip.visible: hovered

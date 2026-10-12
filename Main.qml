@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import WifiTools
@@ -247,8 +248,9 @@ ApplicationWindow {
         anchors.fill: parent
         radius: root.visibility === Window.Maximized ? 0 : themeManager.radiusLarge
         color: themeManager.surface
-        // 不描边：浅色下 1px 描边（themeManager.border 是很浅的灰紫）贴着窗口轮廓
-        // 看起来就是一圈"白边"，圆角本身已经交代了边界，不需要再补一条线。
+        // 本体不描边：轮廓线由末尾顶层的 windowFrame 统一画（透明填充 + 1px 描边）。
+        // 分开画是因为父级的 border 会被子项（标题栏等贴边内容）盖住顶边，
+        // 顶层覆盖才能保证四边都可见。最大化时描边归零（见 windowFrame）。
         // ⚠️ 必须显式写 border.width: 0 —— 该属性默认值就是 1，只删绑定等于留着一条
         // 默认黑色的描边，比原来更显眼。
         border.width: 0
@@ -256,6 +258,17 @@ ApplicationWindow {
         // 顶部两角由 TitleBar 自己的 topLeftRadius/topRightRadius 画，
         // 底部两角由贴边卡片（SideRail 等）自带的 radius 画。
         clip: true
+        // QML 自绘阴影（叠在 DWM 系统阴影之上）：系统阴影浓度不可调，
+        // 无边框窗口那层太淡。RectangularShadow 跟着容器的圆角走，
+        // 最大化时隐藏（全屏不需要阴影）。边距/模糊走 themeManager。
+        layer.enabled: root.visibility !== Window.Maximized
+        layer.effect: MultiEffect {
+            shadowEnabled: root.visibility !== Window.Maximized
+            shadowColor: themeManager.windowShadowColor
+            shadowOpacity: themeManager.windowShadowOpacity
+            shadowBlur: themeManager.windowShadowBlur
+            shadowScale: 1.0
+        }
 
     ColumnLayout {
         anchors.fill: parent
@@ -422,14 +435,30 @@ ApplicationWindow {
     EdgeZone { objectName: "edgeLeft";   edge: Qt.LeftEdge;   width: 5;  anchors.left: parent.left;   anchors.top: parent.top;    anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
     // 右边沿：从标题栏（34px）下方起算，上方留给窗口按钮
     EdgeZone { objectName: "edgeRight";  edge: Qt.RightEdge;  width: 5;  anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
-    // 顶边沿：右端在窗口按钮区（右起 3×40=120px）前截断，避免盖住按钮点击
-    EdgeZone { objectName: "edgeTop";    edge: Qt.TopEdge;    height: 5; anchors.top: parent.top;      anchors.left: parent.left;  anchors.right: parent.right; anchors.rightMargin: 120; visible: root.visibility !== Window.Maximized }
+    // 顶边沿：右端在窗口按钮区（右起 4×40=160px）前截断，避免盖住按钮点击
+    EdgeZone { objectName: "edgeTop";    edge: Qt.TopEdge;    height: 5; anchors.top: parent.top;      anchors.left: parent.left;  anchors.right: parent.right; anchors.rightMargin: 160; visible: root.visibility !== Window.Maximized }
     EdgeZone { objectName: "edgeBottom"; edge: Qt.BottomEdge; height: 5; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; visible: root.visibility !== Window.Maximized }
     EdgeZone { objectName: "cornerLT"; edge: Qt.LeftEdge | Qt.TopEdge;     width: 14; height: 14; anchors.left: parent.left;   anchors.top: parent.top;       visible: root.visibility !== Window.Maximized }
     EdgeZone { objectName: "cornerRT"; edge: Qt.RightEdge | Qt.TopEdge;    width: 14; height: 14; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; visible: root.visibility !== Window.Maximized }
     EdgeZone { objectName: "cornerLB"; edge: Qt.LeftEdge | Qt.BottomEdge;  width: 14; height: 14; anchors.left: parent.left;   anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
     EdgeZone { objectName: "cornerRB"; edge: Qt.RightEdge | Qt.BottomEdge; width: 14; height: 14; anchors.right: parent.right; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
     } // windowSurface（圆角卡片）
+
+    // ── 窗口轮廓线顶层覆盖（A 方案：1px 描边管轮廓，B 方案的 DWM 阴影管层次）──
+    // 透明填充 + 1px 描边，与 windowSurface 同圆角、最大化时同步归零。
+    // 不直接画在 windowSurface 上：父级 border 会被贴边子项（标题栏/侧栏等）
+    // 盖住顶边与侧边，顶层覆盖才能保证四边都可见。本层无 MouseArea，
+    // 不拦截点击/缩放（事件透传给下方的 EdgeZone 与内容）。
+    Rectangle {
+        id: windowFrame
+        objectName: "windowFrame"
+        anchors.fill: parent
+        radius: root.visibility === Window.Maximized ? 0 : themeManager.radiusLarge
+        color: "transparent"
+        border.width: root.visibility === Window.Maximized ? 0 : 1
+        border.color: themeManager.windowFrame
+        z: 999
+    }
 
     // 工作目录变化 → 跑过/已破解文件重新加载 → 重算 WIFI 状态
     Connections {

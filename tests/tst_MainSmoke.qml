@@ -208,7 +208,14 @@ Item {
             verify(surface.radius > 0, "容器有圆角（radius=" + surface.radius + "）")
             verify(surface.clip, "容器裁剪（限制子项不越出窗口边界）")
             verify(win.color.a === 0, "窗口底色透明（圆角外透出桌面，alpha=" + win.color.a + "）")
-            compare(surface.border.width, 0, "容器不描边（浅色 1px 描边看起来是一圈「白边」）")
+            compare(surface.border.width, 0, "容器本体不描边（轮廓线由顶层 windowFrame 统一画）")
+            // 窗口轮廓线顶层覆盖：透明填充 + 1px 描边，与容器同圆角。
+            // 不画在容器本体上——父级 border 会被贴边子项（标题栏/侧栏）盖住顶边与侧边。
+            const frame = findInWindow(win, "windowFrame")
+            verify(!!frame, "窗口轮廓线覆盖层存在")
+            compare(frame.border.width, 1, "轮廓线宽 1px")
+            verify(frame.radius === surface.radius,
+                   "轮廓线与容器同圆角（frame=" + frame.radius + " surface=" + surface.radius + "）")
 
             // 标题栏三段式：最左图标 + 菜单 / 中间标题 + 右侧窗口按钮
             const bar = findInWindow(win, "titleBar")
@@ -282,6 +289,7 @@ Item {
             const edgeLeft = findInWindow(win, "edgeLeft")
             const maxBtn = findInWindow(win, "maximizeButton")
             const surface = findInWindow(win, "windowSurface")
+            const frame = findInWindow(win, "windowFrame")
             verify(edgeLeft.visible, "非最大化时缩放热区可用")
             compare(maxBtn.contentItem.text, "□", "非最大化时按钮字形为「□」")
 
@@ -292,6 +300,7 @@ Item {
                       3000, "窗口已最大化（visibility=" + win.visibility + "）")
             verify(!edgeLeft.visible, "最大化后缩放热区隐藏（边缘行为交回系统）")
             compare(surface.radius, 0, "最大化后圆角归零（屏幕四角不露透明缺口）")
+            compare(frame.border.width, 0, "最大化后轮廓线隐藏")
             compare(maxBtn.contentItem.text, "❐", "最大化后按钮字形变「❐」")
 
             maxBtn.clicked()
@@ -301,8 +310,54 @@ Item {
             win.destroy()
         }
 
-        function test_changelogRendersBundledMarkdown() {
+        function test_themeToggleButtonLeftOfWindowButtons() {
             let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
+            let win = comp.createObject()
+            verify(!!win, "Main window instantiates")
+            const bar = findInWindow(win, "titleBar")
+            verify(!!bar, "自绘标题栏存在")
+            const toggle = findInWindow(win, "themeToggleButton")
+            const minBtn = findInWindow(win, "minimizeButton")
+            const maxBtn = findInWindow(win, "maximizeButton")
+            const closeBtn = findInWindow(win, "closeButton")
+            verify(!!toggle, "主题切换按钮存在")
+            verify(toggle.x < minBtn.x && minBtn.x < maxBtn.x && maxBtn.x < closeBtn.x,
+                   "主题按钮在三个窗口按钮左侧（toggle=" + toggle.x + " min=" + minBtn.x + "）")
+            compare(toggle.contentItem.text, bar.themeManager.isDark ? "☀" : "☾",
+                    "按钮字形跟随当前主题")
+            const edgeTop = findInWindow(win, "edgeTop")
+            compare(edgeTop.anchors.rightMargin, 160, "顶边缩放热区避开 4 个按钮（160px）")
+            win.destroy()
+
+            // 隔离信号测试：亮色下点击请求暗色（2），暗色下点击请求亮色（1）
+            const stubWindow = Qt.createQmlObject("import QtQuick; QtObject { property int visibility: 2 }", root)
+            const barComp = Qt.createComponent("qrc:/qt/qml/WifiTools/ui/TitleBar.qml")
+            verify(barComp.status === Component.Ready, "TitleBar compiles: " + barComp.errorString())
+            function makeTheme(mode) {
+                return Qt.createQmlObject("import WifiTools; ThemeManager { themeMode: " + mode + " }", root)
+            }
+            let theme = makeTheme(1)
+            let bar2 = barComp.createObject(root, { "themeManager": theme, "window": stubWindow })
+            verify(!!bar2, "TitleBar instantiates standalone")
+            let requested = -1
+            bar2.themeModeRequested.connect((mode) => { requested = mode })
+            const toggle2 = findByName(bar2, "themeToggleButton")
+            verify(!!toggle2, "隔离标题栏含主题切换按钮")
+            compare(toggle2.contentItem.text, "☾", "亮色主题下显示月亮")
+            toggle2.clicked()
+            compare(requested, 2, "亮色下点击请求暗色（2）")
+            theme.themeMode = 2
+            tryVerify(function() { return toggle2.contentItem.text === "☀" }, 1000, "暗色主题下显示太阳")
+            requested = -1
+            toggle2.clicked()
+            compare(requested, 1, "暗色下点击请求亮色（1）")
+            bar2.destroy()
+            theme.destroy()
+            stubWindow.destroy()
+        }
+
+        function test_changelogRendersBundledMarkdown() {            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")

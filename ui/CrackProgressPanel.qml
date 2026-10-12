@@ -19,6 +19,9 @@ ColumnLayout {
     property string etaText: "—"
     // 状态格固定宽度（保持各列对齐）
     property int cellWidth: 160
+    // 紧凑模式（在线猜密码页）：压薄卡片高度、收紧边距，给上方双卡让空间；
+    // 跑包页默认 false 保持原样。
+    property bool compact: false
 
     Layout.fillWidth: true
     spacing: 0
@@ -47,21 +50,21 @@ ColumnLayout {
 
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: 62
+        Layout.preferredHeight: root.compact ? 48 : 62
         radius: root.themeManager.radiusMedium
         color: root.themeManager.surfaceAlt
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 10
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 8
+            anchors.margins: root.compact ? 6 : 10
+            anchors.topMargin: root.compact ? 4 : 8
+            anchors.bottomMargin: root.compact ? 4 : 8
+            spacing: root.compact ? 4 : 8
 
             // 固定格宽的 Flow：各列对齐 + 放不下自动换行
             Flow {
                 Layout.fillWidth: true
-                spacing: 20
+                spacing: root.compact ? 12 : 20
 
                 StatusItem {
                     label: qsTr("状态")
@@ -111,7 +114,7 @@ ColumnLayout {
             // 进度条 + 百分比叠加
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 16
+                Layout.preferredHeight: root.compact ? 12 : 16
 
                 ModernProgress {
                     id: bar

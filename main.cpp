@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QWindow>
 
 #include <filesystem>
 
@@ -10,6 +11,49 @@
 #include "src/tools/HcxHashTool.h"
 #include "src/tools/PcapConverter.h"
 #include "src/utils/PathUtils.h"
+
+#ifdef Q_OS_WINDOWS
+#include <windows.h>
+
+#include <dwmapi.h>
+
+// 旧版 MinGW SDK 可能缺窗口圆角偏好枚举，补上（Win11 才有效，失败忽略）
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_DONOTROUND
+#define DWMWCP_DONOTROUND 1
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+
+// 无边框窗口的 DWM 系统阴影：Frameless 去掉厚边框时 DWM 连阴影一起撤掉，
+// 补回 WS_THICKFRAME 只取回阴影，不带回标题栏/边框（Frameless 仍在）。
+// MARGINS 1px 仅为激活阴影，不改变客户区绘制（QML 仍是透明底 + 圆角卡片）。
+// 圆角偏好设为系统画圆（之前是方形 DONOTROUND）：方形会让最外圈 DWM 框
+// 永远是直角，QML 内容是圆的，四角对不上。系统圆角半径约 8px，与 QML 的
+// 12px 不完全同心，但至少两层都是圆的，看着比一方一圆顺。
+static void enableDwmWindowShadow(QWindow* window)
+{
+    if (!window)
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd)
+        return;
+    const LONG style = ::GetWindowLongW(hwnd, GWL_STYLE);
+    if ((style & WS_THICKFRAME) == 0) {
+        ::SetWindowLongW(hwnd, GWL_STYLE, style | WS_THICKFRAME);
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+    MARGINS margins{1, 1, 1, 1};
+    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
+    const int corner = DWMWCP_ROUND;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner,
+                            sizeof(corner));
+}
+#endif
 
 using namespace wifitools;
 
@@ -53,6 +97,15 @@ int main(int argc, char* argv[])
     HashcatRunner::setToolPath(PathUtils::toPath(appConfig->hashcatTool()));
 
     engine.loadFromModule("WifiTools", "Main");
+
+#ifdef Q_OS_WINDOWS
+    // 主窗口创建后再挂 DWM 阴影：winId 在窗口创建前无效。
+    // 失败不报错——无阴影只是视觉降级，不影响功能。
+    if (!engine.rootObjects().isEmpty()) {
+        if (auto* window = qobject_cast<QWindow*>(engine.rootObjects().first()))
+            enableDwmWindowShadow(window);
+    }
+#endif
 
     return app.exec();
 }
