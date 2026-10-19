@@ -54,8 +54,9 @@ set(WIFITOOLS_LIB_SOURCES
     src/dict/DictSplit.cpp
     src/dict/DictToolRunner.cpp
     # 在线猜密码（netsh 在线连接尝试，见 .plans/2026-10-08_185500-online-guess.md）
-    src/online/OnlinePasswordStore.cpp
-    src/online/OnlineAttemptedStore.cpp
+    src/online/OnlineAtomicFile.cpp
+    src/online/OnlineProgressStore.cpp
+    src/online/OnlineResultStore.cpp
     src/online/NetshClient.cpp
     src/online/OnlineScanner.cpp
     src/online/OnlineScanBridge.cpp
@@ -145,10 +146,13 @@ qt_add_qml_module(wifitools_lib
         src/ui/AppInfo.h
         src/online/OnlineProfileXml.h
         src/online/NetshOutput.h
-        src/online/OnlinePasswordStore.h
-        src/online/OnlinePasswordStore.cpp
-        src/online/OnlineAttemptedStore.h
-        src/online/OnlineAttemptedStore.cpp
+        src/online/OnlineAtomicFile.h
+        src/online/OnlineAtomicFile.cpp
+        src/online/OnlineProgressStore.h
+        src/online/OnlineProgressStore.cpp
+        src/online/OnlineResultStore.h
+        src/online/OnlineResultStore.cpp
+        src/online/OnlineProfileGuard.h
         src/online/NetshClient.h
         src/online/NetshClient.cpp
         src/online/OnlineScanner.h

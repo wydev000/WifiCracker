@@ -1,718 +1,630 @@
-// OnlineGuessRunner 测试（对标 NeTools ConnectPlanner::run/try_network）
+// OnlineGuessRunner 测试：钉住 §5 修补清单里「会误伤用户 / 会丢数据」的几条契约。
 //
-// netsh 经 OnlineNetshOps 注入 Fake：connect 行为可编程（第 N 次成功/永不成功），
-// 不碰真实网卡。后台线程 + QSignalSpy + QTRY_COMPARE 等 finished。
+//   P0-1 取消不吞候选（游标不动、不写已试）
+//   P0-2 三态结果：Hit / Rejected / Unresolved（读不到状态 ≠ 密码错）
+//   P0-3 成功判定要核对 profile 名（本机已有同名配置时不能算我们连上）
+//   P0-4 临时 profile 用唯一名，删的永远是自己那份（不删用户配置）
+//   P0-5 不支持的安全类型零 netsh 调用
+//   P0-6 身份键是 BSSID，同名 AP 各记各的
+//   P1-5 写配置文件失败 → 非 0 退出，且不把候选记成「已试」
+//   P1-6 猜中后进度直接到 100%（不能永远差最后几条）
+//   P2-1 已猜中结果落盘（5 列 TSV）且重复运行不重复追加
 
 #include "../src/online/OnlineGuessRunner.h"
-
-#include <QtTest/QtTest>
+#include "../src/online/OnlineProgressStore.h"
+#include "../src/online/OnlineResultStore.h"
 
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
+#include <QTextStream>
 
-#include <map>
+#include <atomic>
+#include <QPair>
+#include <QSet>
+#include <QThread>
+#include <functional>
 #include <mutex>
-#include <thread>
 
 using namespace wifitools;
 
 namespace {
 
-QString mkFile(const QTemporaryDir& dir, const QString& rel, const QString& content)
+NetshResult okResult(const QString& text = {})
 {
-    const QString full = dir.path() + QLatin1Char('/') + rel;
-    QDir().mkpath(QFileInfo(full).absolutePath());
-    QFile f(full);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return {};
-    f.write(content.toUtf8());
-    f.close();
-    return full;
+    NetshResult r;
+    r.ok = true;
+    r.stdoutText = text;
+    r.exitCode = 0;
+    return r;
 }
 
-std::filesystem::path toFsPath(const QString& s)
+NetshResult failResult()
 {
-    return std::filesystem::path(s.toStdWString());
+    NetshResult r;
+    r.ok = false;
+    r.exitCode = 1;
+    return r;
 }
 
-/// 可编程 Fake netsh：connect 记录 (password, ssid) 顺序，第 succeedAt 次调用成功。
+/// 可编程 fake netsh：把「网卡状态」当成一个可切换的开关。
+/// 并行测试会从多个工作线程同时调用，计数用原子、字符串/连接状态用 mu 保护。
 struct FakeNetsh {
-    std::mutex mutex;
-    std::map<QString, QString> connected; // iface -> ssid
-    QStringList order;                    // "password\x1Fssid"
+    std::atomic<int> showCalls{0};
     std::atomic<int> connectCalls{0};
-    int succeedAt = -1; // 1-based；-1 = 永不成功
+    std::atomic<int> deleteCalls{0};
+    std::atomic<int> writeCalls{0};
+    std::atomic<int> addCalls{0};
+    /// 每次 connect 耗时（毫秒）：并行测试用它制造重叠窗口。
+    std::atomic<int> connectDelayMs{0};
+    /// 同时在跑的 connect 数 / 历史峰值（验证「真的并行」）。
+    std::atomic<int> activeAttempts{0};
+    std::atomic<int> maxActiveAttempts{0};
 
-    int calls() const { return connectCalls.load(); }
+    mutable std::mutex mu;
+    QSet<QString> usedIfaces;
+    /// 按发生顺序记录 (SSID, 密码)：用来验证「一码扫全网」的轮次顺序。
+    QVector<QPair<QString, QString>> attemptLog;
+    QString lastConnectProfile;
+    QString lastConnectSsid;
+    QString lastDeleteProfile;
+    QString lastWriteProfile;
 
-    OnlineNetshOps makeOps()
-    {
-        OnlineNetshOps ops;
-        ops.disconnect = [this](const QString& iface) -> NetshResult {
-            std::lock_guard<std::mutex> lk(mutex);
-            connected.erase(iface);
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r;
-        };
-        ops.deleteProfile = [](const QString&, const QString&) -> NetshResult {
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r;
-        };
-        ops.writeProfile = [](const std::filesystem::path&, const std::string&, const std::string&,
-                              const std::optional<std::string>&, const std::string&,
-                              const std::string&) -> bool { return true; };
-        ops.addProfile = [](const QString&, const QString&) -> NetshResult {
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r;
-        };
-        ops.connect = [this](const QString& ssid, const QString& iface) -> NetshResult {
-            const int calls = ++connectCalls; // atomic：runner 线程写、主线程读无竞争
-            std::lock_guard<std::mutex> lk(mutex);
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            if (calls == succeedAt)
-                connected[iface] = ssid;
-            return r;
-        };
-        ops.showInterfaces = [this](const QString& iface) -> NetshResult {
-            std::lock_guard<std::mutex> lk(mutex);
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            const auto it = connected.find(iface);
-            QString text = QStringLiteral("    Name                   : %1\n").arg(iface);
-            if (it != connected.end()) {
-                text += QStringLiteral("    State                  : connected\n"
-                                       "    SSID                   : %1\n")
-                            .arg(it->second);
-            } else {
-                text += QStringLiteral("    State                  : disconnected\n");
-            }
-            r.stdoutText = text;
-            return r;
-        };
-        return ops;
-    }
+    bool showOk = true;
+    bool writeOk = true;
+    bool addOk = true;
+    bool connectOk = true;
+    /// connect 成功返回后是否真的连上（false = 认证被拒，接口回到断开）。
+    bool hitOnConnect = true;
 
-    // connect 包装：额外记录密码顺序（Runner 的 ops.connect 只有 ssid+iface，
-    // 密码顺序改由 Fake 的“第几次调用”反推——调用方按已知顺序断言）。
+    bool connected = false;
+    QString connProfile;
+    QString connSsid;
+    QString connState = QStringLiteral("已断开连接");
+    QString foreignSsid; // 非空 = 网卡一直连着别人的网络
+
+    std::function<void()> onConnect;
 };
 
-OnlineGuessConfig baseConfig(const QTemporaryDir& dir, const QString& dictContent)
+OnlineNetshOps makeOps(FakeNetsh& f)
+{
+    OnlineNetshOps ops;
+    ops.disconnect = [&f](const QString&) { return okResult(); };
+    ops.deleteProfile = [&f](const QString& profileName, const QString&) {
+        ++f.deleteCalls;
+        std::scoped_lock lk(f.mu);
+        f.lastDeleteProfile = profileName;
+        return okResult();
+    };
+    ops.writeProfile = [&f](const OnlineProfileWriteRequest& req) {
+        ++f.writeCalls;
+        std::scoped_lock lk(f.mu);
+        f.lastWriteProfile = QString::fromStdString(req.profileName);
+        f.attemptLog.append({QString::fromStdString(req.ssid),
+                             req.password.has_value()
+                                 ? QString::fromStdString(*req.password)
+                                 : QString()});
+        return f.writeOk;
+    };
+    ops.addProfile = [&f](const QString&, const QString&) {
+        ++f.addCalls;
+        return f.addOk ? okResult() : failResult();
+    };
+    ops.connect = [&f](const QString& profileName, const QString& ssid, const QString& iface) {
+        ++f.connectCalls;
+        const int active = ++f.activeAttempts;
+        int prev = f.maxActiveAttempts.load();
+        while (active > prev && !f.maxActiveAttempts.compare_exchange_weak(prev, active)) {
+        }
+        {
+            std::scoped_lock lk(f.mu);
+            f.usedIfaces.insert(iface);
+            f.lastConnectProfile = profileName;
+            f.lastConnectSsid = ssid;
+        }
+        if (const int delay = f.connectDelayMs.load(); delay > 0)
+            QThread::msleep(static_cast<unsigned long>(delay));
+        if (f.onConnect)
+            f.onConnect();
+        --f.activeAttempts;
+        if (!f.connectOk)
+            return failResult();
+        if (!f.hitOnConnect) {
+            f.connected = false;
+            return okResult();
+        }
+        f.connected = true;
+        {
+            std::scoped_lock lk(f.mu);
+            f.connProfile = profileName;
+            f.connSsid = ssid;
+            f.connState = QStringLiteral("已连接");
+        }
+        return okResult();
+    };
+    ops.showInterfaces = [&f](const QString& iface) {
+        ++f.showCalls;
+        if (!f.showOk)
+            return failResult();
+        std::scoped_lock lk(f.mu);
+        QString state = QStringLiteral("已断开连接");
+        QString ssid;
+        QString profile;
+        if (!f.foreignSsid.isEmpty()) {
+            state = QStringLiteral("已连接");
+            ssid = f.foreignSsid;
+            profile = QStringLiteral("UserOwnProfile");
+        } else if (f.connected) {
+            state = f.connState;
+            ssid = f.connSsid;
+            profile = f.connProfile;
+        }
+        QString text = QStringLiteral("    Name                   : %1\n"
+                                      "    State                  : %2\n")
+                           .arg(iface, state);
+        if (!ssid.isEmpty())
+            text += QStringLiteral("    SSID                   : %1\n").arg(ssid);
+        if (!profile.isEmpty())
+            text += QStringLiteral("    配置文件            : %1\n").arg(profile);
+        return okResult(text);
+    };
+    return ops;
+}
+
+QString writeDict(const QTemporaryDir& dir, const QStringList& lines,
+                  const QString& name = QStringLiteral("dict.txt"))
+{
+    const QString path = dir.filePath(name);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return path;
+    QTextStream out(&f);
+    out.setEncoding(QStringConverter::Utf8);
+    for (const QString& line : lines)
+        out << line << '\n';
+    return path;
+}
+
+OnlineGuessConfig baseConfig(const QTemporaryDir& dir, const QStringList& dict)
 {
     OnlineGuessConfig cfg;
-    cfg.interfaces.push_back(OnlineGuessNic{"WLAN", "Test Adapter"});
-    cfg.targets.push_back(OnlineGuessTarget{"TestNet", "WPA2-Personal", "AES"});
-    const QString dict = mkFile(dir, QStringLiteral("dict/a.txt"), dictContent);
-    cfg.dictPaths.push_back(toFsPath(dict));
-    cfg.passwordFile = toFsPath(dir.path() + QStringLiteral("/pw.json"));
-    cfg.attemptedFile = toFsPath(dir.path() + QStringLiteral("/att.json"));
-    cfg.tempDir = toFsPath(dir.path() + QStringLiteral("/temp"));
-    cfg.connectTimeoutSec = 2;
+    cfg.interfaces.push_back(OnlineGuessNic{"WLAN", "Intel AX200"});
+    cfg.targets.push_back(OnlineGuessTarget{"TestNet", "WPA2-Personal", "AES",
+                                            "aa:bb:cc:dd:ee:01"});
+    cfg.dictPaths.push_back(std::filesystem::path(writeDict(dir, dict).toStdWString()));
+    cfg.resultFile = std::filesystem::path(dir.filePath(QStringLiteral("已猜中.txt")).toStdWString());
+    cfg.progressFile = std::filesystem::path(dir.filePath(QStringLiteral("进度.json")).toStdWString());
+    cfg.tempDir = std::filesystem::path(dir.filePath(QStringLiteral("tmp")).toStdWString());
+    cfg.connectTimeoutSec = 1;
+    cfg.connectPollMs = 2;
     cfg.disconnectTimeoutSec = 1;
-    cfg.connectPollMs = 10;
-    cfg.disconnectPollMs = 10;
+    cfg.disconnectPollMs = 2;
+    cfg.intervalMs = 0;
+    cfg.retryCount = 0;
+    cfg.retryIntervalMs = 0;
+    cfg.resumeEnabled = false;
     return cfg;
 }
 
-QStringList logTexts(QSignalSpy& spy)
-{
-    QStringList out;
-    for (const auto& args : spy)
-        out << args.at(0).toString();
-    return out;
-}
+/// 一套最小运行环境：临时目录 + fake + runner + 信号记录。
+struct Harness {
+    QTemporaryDir dir;
+    FakeNetsh fake;
+    OnlineGuessRunner runner;
+    QSignalSpy finished{&runner, &OnlineGuessRunner::finished};
+    QSignalSpy cracked{&runner, &OnlineGuessRunner::networkCracked};
+    QSignalSpy attempts{&runner, &OnlineGuessRunner::attemptFinished};
+    QSignalSpy statuses{&runner, &OnlineGuessRunner::guessStatusChanged};
+    QStringList logs;
+
+    Harness()
+    {
+        QObject::connect(&runner, &OnlineGuessRunner::logMessage, &runner,
+                         [this](const QString& line) { logs << line; });
+    }
+
+    bool valid() const { return dir.isValid(); }
+
+    /// 跑一轮，返回 finished 的退出码；超时返回 -999。
+    int run(const OnlineGuessConfig& cfg)
+    {
+        finished.clear();
+        runner.setConfig(cfg);
+        runner.setNetshOps(makeOps(fake));
+        runner.start();
+        if (!finished.wait(60000))
+            return -999;
+        return finished.at(0).at(0).toInt();
+    }
+
+    OnlineProgressStore progress(const OnlineGuessConfig& cfg) const
+    {
+        OnlineProgressStore store(cfg.progressFile);
+        store.load();
+        return store;
+    }
+};
 
 } // namespace
 
-class TestOnlineGuessRunner : public QObject
-{
+class TestOnlineGuessRunner : public QObject {
     Q_OBJECT
 
 private slots:
-    void formatEtaChinese()
+    void formatEtaAndConnectedStates()
     {
         QCOMPARE(OnlineGuessRunner::formatEta(0), QStringLiteral("约 0 秒"));
         QCOMPARE(OnlineGuessRunner::formatEta(45), QStringLiteral("约 45 秒"));
         QCOMPARE(OnlineGuessRunner::formatEta(125), QStringLiteral("约 2 分 5 秒"));
         QCOMPARE(OnlineGuessRunner::formatEta(3725), QStringLiteral("约 1 小时 2 分"));
-    }
-
-    void connectedStates()
-    {
         QVERIFY(OnlineGuessRunner::isConnectedState("connected"));
         QVERIFY(OnlineGuessRunner::isConnectedState("已连接"));
         QVERIFY(OnlineGuessRunner::isConnectedState("已連線"));
-        QVERIFY(!OnlineGuessRunner::isConnectedState("disconnected"));
+        QVERIFY(!OnlineGuessRunner::isConnectedState("已断开连接"));
         QVERIFY(!OnlineGuessRunner::isConnectedState(""));
     }
 
-    void rejectsEmptyConfig()
+    /// P0-5：企业级/不支持类型 → 一次 netsh 都不调，直接跳过。
+    void unsupportedTargetMakesNoNetshCalls()
     {
-        OnlineGuessRunner runner;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        OnlineGuessConfig cfg; // 全空
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 1);
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"12345678"});
+        cfg.targets = {OnlineGuessTarget{"CorpNet", "WPA2-Enterprise", "AES",
+                                         "aa:bb:cc:dd:ee:02"}};
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.showCalls.load(), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 0);
+        QCOMPARE(h.fake.writeCalls.load(), 0);
+        bool sawSkip = false;
+        for (const QString& line : h.logs)
+            sawSkip = sawSkip || line.contains(QStringLiteral("不会尝试任何密码"));
+        QVERIFY(sawSkip);
     }
 
-    void rejectsEmptyDictWithoutSaved()
+    /// P0-2/P0-3：连着的 profile 不是我们导入的那份 → 不能判定成功。
+    void foreignProfileIsNotAHit()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral(""));
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 1);
-        QVERIFY(logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("没有可用密码")));
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"12345678"});
+        cfg.retryCount = 0;
+        h.fake.foreignSsid = QStringLiteral("TestNet"); // 本机用户自己已有该 SSID 的配置
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.cracked.count(), 0);
+        QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("不能判定")));
+        // 不确定 ≠ 已试：下次还要再试，所以游标不能算「这条密码已经判过了」以外的东西。
+        const auto store = h.progress(cfg);
+        QCOMPARE(store.totalTried(), qint64(0));
+        QCOMPARE(store.totalPending(), qint64(1));
     }
 
-    void savedPasswordGoesFirstAndDedups()
+    /// P0-6：同名 SSID 不同 BSSID，两个目标各记各的，不能只记一条。
+    void bssidIdentitySeparatesSameSsid()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        // passwordFile 预置已存密码；字典首行与已存相同（应去重只试一次）
-        const QString pwFile = dir.path() + QStringLiteral("/pw.json");
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        cfg.targets = {
+            OnlineGuessTarget{"CMCC", "WPA2-Personal", "AES", "aa:aa:aa:aa:aa:01"},
+            OnlineGuessTarget{"CMCC", "WPA2-Personal", "AES", "aa:aa:aa:aa:aa:02"},
+        };
+        // 只有第二个 BSSID 对应的连接会成功：Fake 无法区分 BSSID，改用「第一次失败、
+        // 第二次成功」表达，成功记录必须带上第二个目标的 BSSID。
+        int n = 0;
+        h.fake.onConnect = [&h, &n] { h.fake.hitOnConnect = (++n > 1); };
+        h.fake.connected = false;
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.cracked.count(), 1);
+        QCOMPARE(h.cracked.at(0).at(0).toString(), QStringLiteral("aa:aa:aa:aa:aa:02"));
+        const auto store = h.progress(cfg);
+        QCOMPARE(store.targets().size(), std::size_t(2));
+    }
+
+    /// P0-1：取消不吞候选——游标不前进，下一轮同一条密码还会再试。
+    void cancelDoesNotConsumeCandidate()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111", "pw-22222"});
+        h.fake.onConnect = [&h] { h.runner.cancel(); };
+        QCOMPARE(h.run(cfg), 1);
+        QCOMPARE(h.attempts.count(), 0); // 取消不算一次结论
+        const auto store = h.progress(cfg);
+        QCOMPARE(store.totalTraversed(), qint64(0));
+
+        // 再跑一轮（这次不取消）：第一条密码必须重新被尝试。
+        h.fake.onConnect = nullptr;
+        h.fake.connected = false;
+        cfg.resumeEnabled = true;
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.lastConnectSsid, QStringLiteral("TestNet"));
+        QVERIFY(h.attempts.count() >= 1);
+    }
+
+    /// P0-2：读得到状态、结束时仍断开 → Rejected，游标推进且落盘；续跑不再重试。
+    void rejectedAdvancesCursorAndResumes()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111", "pw-22222"});
+        h.fake.hitOnConnect = false; // 一律「连不上」，模拟密码被拒
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 2); // 两条字典都试了
+        auto store = h.progress(cfg);
+        QCOMPARE(store.totalTraversed(), qint64(2));
+        QCOMPARE(store.totalTried(), qint64(2));
+        QVERIFY(!store.hasResumable()); // 跑完 = 无可续跑
+
+        // 续跑：从头到尾都已遍历，不应该再发连接。
+        h.fake.connectCalls = 0;
+        cfg.resumeEnabled = true;
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 0);
+    }
+
+    /// P0-2：读不到状态 = 无法判定 → 原地重试后进 pending，且不算「已试」。
+    void unresolvedRetriedThenPending()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        cfg.retryCount = 1; // 首次 + 1 次重试 = 2 次
+        h.fake.showOk = false;
+        QCOMPARE(h.run(cfg), 0);
+        // 主循环 retryCount=1 → 每个候选 2 次；收尾还会把 pending 区间整体再试一遍 → 共 4 次。
+        QCOMPARE(h.fake.connectCalls.load(), 4);
+        const auto store = h.progress(cfg);
+        QCOMPARE(store.totalTried(), qint64(0)); // 不确定不算已试
+        QCOMPARE(store.totalPending(), qint64(1));
+        QVERIFY(store.hasResumable());
+    }
+
+    /// P1-5：写临时配置文件失败 → 非 0 退出，且不把候选当成「已试」。
+    void writeProfileFailureStopsRun()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        h.fake.writeOk = false;
+        QCOMPARE(h.run(cfg), 1);
+        QCOMPARE(h.fake.connectCalls.load(), 0);
+        QCOMPARE(h.fake.addCalls.load(), 0);
+        QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("临时目录不可写")));
+        // 失败发生在「写临时配置」这一步，不能把候选算成已试。
+        const auto store = h.progress(cfg);
+        QCOMPARE(store.totalTraversed(), qint64(0));
+        QCOMPARE(store.totalTried(), qint64(0));
+    }
+
+    /// 开放网络：单次尝试、无需密码，成功也不写「已猜中」（没有密码可存）。
+    void openNetworkSucceedsWithoutPassword()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"unused-1"});
+        cfg.targets = {OnlineGuessTarget{"FreeWiFi", "开放式", "无", "aa:bb:cc:dd:ee:03"}};
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 1);
+        QCOMPARE(h.cracked.count(), 1);
+        QCOMPARE(h.cracked.at(0).at(0).toString(), QStringLiteral("aa:bb:cc:dd:ee:03"));
+        QCOMPARE(h.cracked.at(0).at(2).toString(), QString());
+        OnlineResultStore store(cfg.resultFile);
+        QCOMPARE(store.count(), 0);
+    }
+
+    /// P0-4：临时 profile 名必须是唯一名，绝不能等于 SSID（否则会删用户配置）。
+    void temporaryProfileNameIsUnique()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.writeCalls.load(), 1);
+        const QString profile = h.fake.lastWriteProfile;
+        QVERIFY(profile.startsWith(QStringLiteral("WiFiTools-")));
+        QVERIFY(profile != QStringLiteral("TestNet"));
+        QCOMPARE(h.fake.lastConnectProfile, profile);
+        QCOMPARE(h.fake.lastDeleteProfile, profile);
+        QCOMPARE(h.fake.lastConnectSsid, QStringLiteral("TestNet"));
+    }
+
+    /// P1-6 + P2-1：猜中即进度到 100%，结果按 BSSID 落盘，二次运行不重复追加。
+    void crackedReachesFullProgressAndPersistsOnce()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111", "pw-22222", "pw-33333"});
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.cracked.count(), 1);
+        QCOMPARE(h.cracked.at(0).at(1).toString(), QStringLiteral("TestNet"));
+        QCOMPARE(h.cracked.at(0).at(2).toString(), QStringLiteral("pw-11111"));
+
+        // 进度必须到 100（不能停在 1/3）。
+        QVERIFY(!h.statuses.isEmpty());
+        QCOMPARE(h.statuses.last().at(0).toMap().value(QStringLiteral("progress")).toInt(), 100);
+
+        OnlineResultStore store(cfg.resultFile);
+        QCOMPARE(store.count(), 1);
+        const auto records = store.records();
+        QCOMPARE(QString::fromStdString(records.front().bssid), QStringLiteral("aa:bb:cc:dd:ee:01"));
+        QCOMPARE(QString::fromStdString(records.front().password), QStringLiteral("pw-11111"));
+
+        // 二次运行：已猜中目标直接跳过，不重复发连接、不重复写结果。
+        h.fake.connectCalls = 0;
+        cfg.resumeEnabled = true;
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 0);
+        OnlineResultStore again(cfg.resultFile);
+        QCOMPARE(again.count(), 1);
+    }
+
+    /// P2-18 / P2-9：字典文件夹要展开成文件；不足 8 位（非 64 hex）的候选直接跳过。
+    void dictDirectoryExpandsAndShortCandidatesSkipped()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        const QString folder = h.dir.filePath(QStringLiteral("dictdir"));
+        QVERIFY(QDir().mkpath(folder));
         {
-            QFile f(pwFile);
+            QFile f(folder + QStringLiteral("/a.txt"));
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-            f.write("{\"TestNet\": \"savedpw\"}");
-            f.close();
+            f.write("pw-11111\n1234\n"); // 1234 太短，必然试不中
         }
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        fake.succeedAt = 2; // 第二次 connect 成功 → 第一次是 savedpw 去重后的 d1？
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("savedpw\nd1\n"));
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy crackedSpy(&runner, &OnlineGuessRunner::networkCracked);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        // connect 两次：savedpw 置顶先试，字典去重后只剩 d1 且第二次成功
-        QCOMPARE(fake.calls(), 2);
-        QCOMPARE(crackedSpy.count(), 1);
-        QCOMPARE(crackedSpy.at(0).at(0).toString(), QStringLiteral("TestNet"));
-        QCOMPARE(crackedSpy.at(0).at(1).toString(), QStringLiteral("d1"));
+        {
+            QFile f(folder + QStringLiteral("/b.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("pw-22222\n");
+        }
+        auto cfg = baseConfig(h.dir, {});
+        cfg.dictPaths = {std::filesystem::path(folder.toStdWString())};
+        QCOMPARE(h.run(cfg), 0);
+        const QString joined = h.logs.join(QLatin1Char('\n'));
+        QVERIFY(joined.contains(QStringLiteral("展开 2 个文件")));
+        QVERIFY(joined.contains(QStringLiteral("过短候选")));
+        QCOMPARE(h.fake.connectCalls.load(), 1); // 第一条有效候选就猜中
+        QCOMPARE(h.cracked.count(), 1);
+        QCOMPARE(h.cracked.at(0).at(2).toString(), QStringLiteral("pw-11111"));
     }
 
-    void stopOnFirstSuccessEndsTask()
+    /// P1-1：多网卡并行——N 张网卡 = N 个目标同时跑，不再是「一张卡一张卡轮试」。
+    void parallelNicsDriveTargetsConcurrently()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        fake.succeedAt = 1;
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("good\nother\n"));
-        cfg.stopOnFirstSuccess = true;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        QCOMPARE(fake.calls(), 1); // 首个成功即结束，不试 other
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111", "pw-22222"});
+        cfg.interfaces = {OnlineGuessNic{"WLAN-A", "NIC A"},
+                          OnlineGuessNic{"WLAN-B", "NIC B"}};
+        cfg.targets = {
+            OnlineGuessTarget{"AP-1", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:01"},
+            OnlineGuessTarget{"AP-2", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:02"},
+        };
+        cfg.connectTimeoutSec = 3;
+        h.fake.hitOnConnect = false; // 全部判失败 → 4 次真实尝试
+        h.fake.connectDelayMs = 120; // 制造重叠窗口
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 4);
+        QVERIFY2(h.fake.maxActiveAttempts.load() >= 2, "两张网卡必须同时在尝试");
+        {
+            std::scoped_lock lk(h.fake.mu);
+            QVERIFY(h.fake.usedIfaces.contains(QStringLiteral("WLAN-A")));
+            QVERIFY(h.fake.usedIfaces.contains(QStringLiteral("WLAN-B")));
+        }
+        const QString joined = h.logs.join(QLatin1Char('\n'));
+        QVERIFY(joined.contains(QStringLiteral("多网卡并行")));
+        // 诊断文件（P2-10）：跑完就有一份可给人看的现场记录
+        const QFileInfo diag(h.dir.filePath(QStringLiteral("最近一次运行.txt")));
+        QVERIFY(diag.exists());
     }
 
-    void passwordOuterSweepsAllTargetsPerPassword()
+    /// P1-1：并行时每个目标各自独立记结果，互不顶替。
+    void parallelCracksEachTargetIndependently()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        // 记录每次 connect 的 ssid 顺序
-        QStringList ssidOrder;
-        FakeNetsh fake;
-        OnlineNetshOps ops = fake.makeOps();
-        ops.connect = [&fake, &ssidOrder](const QString& ssid,
-                                          const QString& iface) -> NetshResult {
-            std::lock_guard<std::mutex> lk(fake.mutex);
-            ++fake.connectCalls;
-            ssidOrder << ssid;
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r; // 永不成功 → 跑完所有组合
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        cfg.interfaces = {OnlineGuessNic{"WLAN-A", "NIC A"},
+                          OnlineGuessNic{"WLAN-B", "NIC B"}};
+        cfg.targets = {
+            OnlineGuessTarget{"AP-1", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:01"},
+            OnlineGuessTarget{"AP-2", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:02"},
         };
-        ops.showInterfaces = [&fake](const QString& iface) -> NetshResult {
-            Q_UNUSED(iface);
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            r.stdoutText = QStringLiteral("    Name                   : WLAN\n"
-                                          "    State                  : disconnected\n");
-            return r;
-        };
-        runner.setNetshOps(ops);
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\n"));
-        cfg.targets.push_back(OnlineGuessTarget{"SecondNet", "WPA2-Personal", "AES"});
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.cracked.count(), 2); // 两个目标都猜中
+        OnlineResultStore results(cfg.resultFile);
+        QCOMPARE(results.status(), OnlineResultStore::LoadStatus::Ok);
+        QCOMPARE(results.count(), 2);
+        QCOMPARE(results.records().at(0).bssid != results.records().at(1).bssid, true);
+    }
+
+    /// 「一码扫全网」并行：同一轮的多个 WiFi 分给各卡同时试，轮次顺序不变。
+    void parallelPasswordOuterCoversAllTargetsPerPassword()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-aaaa111", "pw-bbbb222"});
         cfg.loopOrder = QStringLiteral("passwordOuter");
-        cfg.stopOnFirstSuccess = false;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        QCOMPARE(fake.calls(), 4);
-        // 密码在外：p1 扫完两网 → p2 扫完两网
-        QCOMPARE(ssidOrder,
-                 QStringList({QStringLiteral("TestNet"), QStringLiteral("SecondNet"),
-                              QStringLiteral("TestNet"), QStringLiteral("SecondNet")}));
+        cfg.interfaces = {OnlineGuessNic{"WLAN-A", "NIC A"},
+                          OnlineGuessNic{"WLAN-B", "NIC B"}};
+        cfg.targets = {
+            OnlineGuessTarget{"AP-1", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:01"},
+            OnlineGuessTarget{"AP-2", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:02"},
+        };
+        cfg.connectTimeoutSec = 3;
+        h.fake.hitOnConnect = false;
+        h.fake.connectDelayMs = 120;
+        QCOMPARE(h.run(cfg), 0);
+
+        QVector<QPair<QString, QString>> log;
+        {
+            std::scoped_lock lk(h.fake.mu);
+            log = h.fake.attemptLog;
+        }
+        QCOMPARE(log.size(), 4);
+        // 前两条必须是同一个密码 + 两个不同 WiFi（这就是「一码扫全网」）
+        QCOMPARE(log[0].second, log[1].second);
+        QCOMPARE(log[2].second, log[3].second);
+        QVERIFY(log[0].second != log[2].second);
+        QVERIFY(log[0].first != log[1].first);
+        QVERIFY2(h.fake.maxActiveAttempts.load() >= 2, "同一轮的多个 WiFi 必须同时在试");
+        QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("一码扫全网")));
     }
 
-    void wifiOuterFinishesOneTargetBeforeNext()
+    /// 「一网跑全码」并行：每张卡各自把一个 WiFi 跑完。
+    void parallelWifiOuterRunsTargetsIndependently()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        QStringList ssidOrder;
-        FakeNetsh fake;
-        OnlineNetshOps ops = fake.makeOps();
-        ops.connect = [&fake, &ssidOrder](const QString& ssid,
-                                          const QString& iface) -> NetshResult {
-            std::lock_guard<std::mutex> lk(fake.mutex);
-            ++fake.connectCalls;
-            ssidOrder << ssid;
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r;
-        };
-        ops.showInterfaces = [](const QString&) -> NetshResult {
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            r.stdoutText = QStringLiteral("    Name                   : WLAN\n"
-                                          "    State                  : disconnected\n");
-            return r;
-        };
-        runner.setNetshOps(ops);
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\n"));
-        cfg.targets.push_back(OnlineGuessTarget{"SecondNet", "WPA2-Personal", "AES"});
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-aaaa111", "pw-bbbb222"});
         cfg.loopOrder = QStringLiteral("wifiOuter");
-        cfg.stopOnFirstSuccess = false;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        QCOMPARE(fake.calls(), 4);
-        // WiFi 在外：TestNet 跑完两密码 → SecondNet 跑完两密码
-        QCOMPARE(ssidOrder,
-                 QStringList({QStringLiteral("TestNet"), QStringLiteral("TestNet"),
-                              QStringLiteral("SecondNet"), QStringLiteral("SecondNet")}));
-    }
-
-    void crackedTargetSkippedLater()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        QStringList ssidOrder;
-        FakeNetsh fake;
-        OnlineNetshOps ops = fake.makeOps();
-        // good 让 TestNet 成功、SecondNet 失败：按 (ssid,密码) 决定
-        ops.connect = [&fake, &ssidOrder](const QString& ssid,
-                                          const QString& iface) -> NetshResult {
-            std::lock_guard<std::mutex> lk(fake.mutex);
-            ++fake.connectCalls;
-            ssidOrder << ssid;
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            if (ssid == QStringLiteral("TestNet"))
-                fake.connected[iface] = ssid;
-            return r;
+        cfg.interfaces = {OnlineGuessNic{"WLAN-A", "NIC A"},
+                          OnlineGuessNic{"WLAN-B", "NIC B"}};
+        cfg.targets = {
+            OnlineGuessTarget{"AP-1", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:01"},
+            OnlineGuessTarget{"AP-2", "WPA2-Personal", "AES", "aa:bb:cc:dd:ee:02"},
         };
-        runner.setNetshOps(ops);
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("good\nother\n"));
-        cfg.targets.push_back(OnlineGuessTarget{"SecondNet", "WPA2-Personal", "AES"});
-        cfg.loopOrder = QStringLiteral("passwordOuter");
-        cfg.stopOnFirstSuccess = false;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        // good 轮：TestNet 成功；other 轮：TestNet 已破解跳过，只试 SecondNet
-        QCOMPARE(ssidOrder,
-                 QStringList({QStringLiteral("TestNet"), QStringLiteral("SecondNet"),
-                              QStringLiteral("SecondNet")}));
-        QVERIFY(logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("已破解，跳过")));
+        cfg.connectTimeoutSec = 3;
+        h.fake.hitOnConnect = false;
+        h.fake.connectDelayMs = 120;
+        QCOMPARE(h.run(cfg), 0);
+        QCOMPARE(h.fake.connectCalls.load(), 4);
+        QVERIFY2(h.fake.maxActiveAttempts.load() >= 2, "两张网卡必须同时在试");
+        QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("一网跑全码")));
     }
 
-    void attemptedFileDedupsAcrossRuns()
+    /// 配置映射：新键（结果/进度/间隔/重试）必须能通过 QML 的 setConfigMap 传进来。
+    void configMapParsesNewKeys()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString attFile = dir.path() + QStringLiteral("/att.json");
-        // 第一轮：p1 失败 → 落盘
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\n"));
-            cfg.attemptedFile = toFsPath(attFile);
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            runner.setConfig(cfg);
-            runner.start();
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-            QCOMPARE(fake.calls(), 1);
-        }
-        // 第二轮：同 attemptedFile，p1 应跳过，只试 p2
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\n"));
-            cfg.attemptedFile = toFsPath(attFile);
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-            runner.setConfig(cfg);
-            runner.start();
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-            QCOMPARE(fake.calls(), 1); // 只有 p2 真连
-            QVERIFY(
-                logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("已尝试过，跳过")));
-        }
-    }
-
-    void openNetworkSingleAttempt()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
+        Harness h;
+        QVERIFY(h.valid());
         OnlineGuessRunner runner;
-        FakeNetsh fake;
-        fake.succeedAt = 1;
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\n"));
-        cfg.targets.clear();
-        cfg.targets.push_back(OnlineGuessTarget{"OpenNet", "Open", ""});
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy attemptSpy(&runner, &OnlineGuessRunner::attemptFinished);
-        QSignalSpy crackedSpy(&runner, &OnlineGuessRunner::networkCracked);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        QCOMPARE(fake.calls(), 1); // 开放网络单次尝试，不吃字典
-        QCOMPARE(attemptSpy.count(), 1);
-        QCOMPARE(crackedSpy.count(), 1); // 成功但不写 passwordFile（open 无密码）
-    }
-
-    void cancelInterruptsRun()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake; // 永不成功
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\np4\np5\n"));
-        cfg.connectTimeoutSec = 30; // 单次很长，靠 cancel 中断
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-        runner.setConfig(cfg);
-        runner.start();
-        std::thread canceller([&runner] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
-            runner.cancel();
+        runner.setConfigMap(QVariantMap{
+            {QStringLiteral("resultFile"), h.dir.filePath(QStringLiteral("r.txt"))},
+            {QStringLiteral("progressFile"), h.dir.filePath(QStringLiteral("p.json"))},
+            {QStringLiteral("legacyPasswordFile"), h.dir.filePath(QStringLiteral("old.json"))},
+            {QStringLiteral("legacyAttemptedFile"), h.dir.filePath(QStringLiteral("att.json"))},
+            {QStringLiteral("intervalMs"), 1234},
+            {QStringLiteral("retryCount"), 5},
+            {QStringLiteral("retryIntervalMs"), 678},
+            {QStringLiteral("loopOrder"), QStringLiteral("wifiOuter")},
+            {QStringLiteral("stopOnFirstSuccess"), true},
+            {QStringLiteral("resumeEnabled"), true},
         });
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-        canceller.join();
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 1);
-        QVERIFY(logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("任务已取消")));
-        QVERIFY(fake.calls() < 5); // 没跑完
-    }
-
-    void statusKeysCompleteAndProgressMonotonic()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\n"));
-        cfg.stopOnFirstSuccess = false;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy statusSpy(&runner, &OnlineGuessRunner::guessStatusChanged);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-        QVERIFY(statusSpy.count() > 0);
-        int lastProgress = -1;
-        for (const auto& args : statusSpy) {
-            const QVariantMap m = args.at(0).toMap();
-            for (const char* key : {"dict", "speed", "progress", "progressText", "cracked",
-                                    "total", "status", "eta"})
-                QVERIFY2(m.contains(QString::fromLatin1(key)), key);
-            const int p = m.value(QStringLiteral("progress")).toInt();
-            QVERIFY(p >= lastProgress); // 单调不减
-            lastProgress = p;
-        }
-    }
-
-    void logLinesAvoidSuccessSubstringOnFailure()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake; // 永不成功
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\n"));
-        cfg.stopOnFirstSuccess = false;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-        // 失败收尾行不得含"成功"子串（会被判绿染色）
-        const QString all = logTexts(logSpy).join(QLatin1Char('\n'));
-        QVERIFY(all.contains(QStringLiteral("均连接失败")));
-        QVERIFY(!all.contains(QStringLiteral("均未连接成功")));
-    }
-
-    void pauseStopsBetweenCombosAndResumes()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake; // 永不成功
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\np4\np5\n"));
-        // 单次 2s（base 默认）：够长到“暂停时 in-flight 还在跑”，又够短到全程约 10s 能跑完
-        cfg.connectPollMs = 10;
-        cfg.disconnectPollMs = 10;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy pausedSpy(&runner, &OnlineGuessRunner::pausedChanged);
-        runner.setConfig(cfg);
-        runner.start();
-        // 等第一轮 connect 进场后再暂停（避免停在字典读取阶段）
-        QTRY_VERIFY_WITH_TIMEOUT(fake.calls() >= 1, 15000);
-        runner.setPaused(true);
-        QTRY_COMPARE_WITH_TIMEOUT(pausedSpy.count(), 1, 5000);
-        QCOMPARE(pausedSpy.at(0).at(0).toBool(), true);
-        QVERIFY(runner.isPaused());
-        const int callsAtPause = fake.calls();
-        // 暂停期间：in-flight 那次走完后不再发起新组合（只允许多 1 次收尾）
-        QTest::qWait(400);
-        QVERIFY(fake.calls() <= callsAtPause + 1);
-        QCOMPARE(finishedSpy.count(), 0); // 暂停不是结束
-        runner.setPaused(false);
-        QTRY_COMPARE_WITH_TIMEOUT(pausedSpy.count(), 2, 5000);
-        QCOMPARE(pausedSpy.at(1).at(0).toBool(), false);
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0); // 恢复后跑完
-        QCOMPARE(fake.calls(), 5);
-    }
-
-    void progressResumesFromSavedPosition()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString progFile = dir.path() + QStringLiteral("/prog.json");
-        // 第一轮：3 密码全失败 → 进度落盘（doneCombos=3）
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\n"));
-            cfg.progressFile = toFsPath(progFile);
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            runner.setConfig(cfg);
-            runner.start();
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 15000);
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-            QCOMPARE(fake.calls(), 3);
-        }
-        // 正常跑完应清进度：hasResumable 为假
-        {
-            OnlineGuessRunner runner;
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\n"));
-            cfg.progressFile = toFsPath(progFile);
-            runner.setConfig(cfg);
-            QVERIFY(!runner.hasResumableProgress());
-        }
-    }
-
-    void resumeSkipsDoneCombos()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString progFile = dir.path() + QStringLiteral("/prog.json");
-        const QString attFile1 = dir.path() + QStringLiteral("/att1.json");
-        const QString attFile2 = dir.path() + QStringLiteral("/att2.json");
-        // 第一轮：cancel 中断 → 进度残留（attempted 用独立文件，避免干扰第二轮断言；
-        // 超时用 baseConfig 默认值，保证两轮指纹一致）
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\np4\np5\n"));
-            cfg.attemptedFile = toFsPath(attFile1);
-            cfg.progressFile = toFsPath(progFile);
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            runner.setConfig(cfg);
-            runner.start();
-            std::thread canceller([&runner, &fake] {
-                // 等第 2 次 connect 进场（= 第 1 个组合已落盘 done>=1）再取消，
-                // 保证续跑有可跳过的位置；atomic 读无竞争
-                for (int i = 0; i < 400 && fake.calls() < 2; ++i)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                runner.cancel();
-            });
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-            canceller.join();
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 1);
-            QVERIFY(runner.hasResumableProgress()); // 中断后进度残留
-        }
-        // 第二轮：同配置 + resumeEnabled → 跳过已完成组合，connect 次数更少
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\np4\np5\n"));
-            cfg.attemptedFile = toFsPath(attFile2); // 空 attempted：只验证进度跳过
-            cfg.progressFile = toFsPath(progFile);
-            cfg.resumeEnabled = true;
-            runner.setConfig(cfg);
-            QVERIFY(runner.hasResumableProgress());
-            QVERIFY(!runner.resumeInfoText().isEmpty());
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-            runner.start();
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-            QVERIFY(logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("从上次进度继续")));
-            QVERIFY(fake.calls() < 5); // 跳过了已完成组合
-            QVERIFY(!runner.hasResumableProgress()); // 跑完清进度
-        }
-    }
-
-    void progressInvalidatedOnConfigChange()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString progFile = dir.path() + QStringLiteral("/prog.json");
-        const QString attFile = dir.path() + QStringLiteral("/att_inv.json");
-        // 先跑一轮中断留进度（超时用 baseConfig 默认值，指纹与“换字典”轮仅差字典）
-        {
-            OnlineGuessRunner runner;
-            FakeNetsh fake;
-            runner.setNetshOps(fake.makeOps());
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("p1\np2\np3\n"));
-            cfg.attemptedFile = toFsPath(attFile);
-            cfg.progressFile = toFsPath(progFile);
-            QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-            runner.setConfig(cfg);
-            runner.start();
-            std::thread canceller([&runner, &fake] {
-                for (int i = 0; i < 400 && fake.calls() < 2; ++i)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                runner.cancel();
-            });
-            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-            canceller.join();
-            QCOMPARE(finishedSpy.at(0).at(0).toInt(), 1);
-            QVERIFY(runner.hasResumableProgress()); // 中断后确有进度
-        }
-        // 换字典 → 指纹变化 → 不可续跑
-        {
-            OnlineGuessRunner runner;
-            OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("DIFFERENT\n"));
-            cfg.attemptedFile = toFsPath(attFile);
-            cfg.progressFile = toFsPath(progFile);
-            runner.setConfig(cfg);
-            QVERIFY(!runner.hasResumableProgress());
-            QVERIFY(runner.resumeInfoText().isEmpty());
-        }
-    }
-
-    void gbkDictNormalizedToUtf8()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        OnlineNetshOps ops = fake.makeOps();
-        ops.connect = [&fake](const QString&, const QString&) -> NetshResult {
-            ++fake.connectCalls;
-            NetshResult r;
-            r.ok = true;
-            r.exitCode = 0;
-            return r;
-        };
-        runner.setNetshOps(ops);
-        OnlineGuessConfig cfg = baseConfig(dir, QStringLiteral("placeholder\n"));
-        // 用 GBK 字节覆盖字典文件：0xB2E2CAD4 = "测试" 的 GBK 编码
-        {
-            QFile f(dir.path() + QStringLiteral("/dict/a.txt"));
-            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-            f.write(QByteArray::fromHex("b2e2cad4"));
-            f.write("\n");
-            f.close();
-        }
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        // attempted 落盘应为 UTF-8 的"测试"（e6b58be8af95），而非 U+FFFD
-        QFile att(QString::fromStdWString(cfg.attemptedFile.wstring()));
-        QVERIFY(att.open(QIODevice::ReadOnly));
-        const QByteArray data = att.readAll();
-        QVERIFY(data.contains(QByteArray::fromHex("e6b58be8af95")));
-        QVERIFY(!data.contains(QByteArray::fromHex("efbfbd"))); // 无 replacement char
-    }
-
-    void dictCappedAtMaxPasswords()
-    {
-        // kMaxPasswords 上限口径：常量钉死 2M；常规字典不触发截断、全部跑完。
-        // （2M 行真造字典太重，此处只钉常量 + 无截断路径；截断分支由代码审查覆盖。
-        // 超时压到 0：Fake 永不成功，waitConnected 预算为 0 即刻失败，避免
-        // 每组合空等 2s——3000 组合 × 2s 会跑爆测试超时。）
-        QCOMPARE(OnlineGuessRunner::kMaxPasswords, static_cast<size_t>(2000000));
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        QString big;
-        for (int i = 0; i < 50; ++i)
-            big += QStringLiteral("pw%1\n").arg(i);
-        OnlineGuessRunner runner;
-        FakeNetsh fake;
-        runner.setNetshOps(fake.makeOps());
-        OnlineGuessConfig cfg = baseConfig(dir, big);
-        cfg.connectTimeoutSec = 0;
-        cfg.disconnectTimeoutSec = 0;
-        QSignalSpy finishedSpy(&runner, &OnlineGuessRunner::finished);
-        QSignalSpy logSpy(&runner, &OnlineGuessRunner::logMessage);
-        runner.setConfig(cfg);
-        runner.start();
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 120000);
-        QCOMPARE(finishedSpy.at(0).at(0).toInt(), 0);
-        QCOMPARE(fake.calls(), 50); // 上限远未触发，全部尝试
-        QVERIFY(!logTexts(logSpy).join(QLatin1Char('\n')).contains(QStringLiteral("已截断")));
+        const auto cfg = runner.config();
+        QCOMPARE(QString::fromStdWString(cfg.resultFile.wstring()),
+                 h.dir.filePath(QStringLiteral("r.txt")));
+        QCOMPARE(QString::fromStdWString(cfg.progressFile.wstring()),
+                 h.dir.filePath(QStringLiteral("p.json")));
+        QCOMPARE(cfg.intervalMs, 1234);
+        QCOMPARE(cfg.retryCount, 5);
+        QCOMPARE(cfg.retryIntervalMs, 678);
+        QCOMPARE(cfg.loopOrder, QStringLiteral("wifiOuter"));
+        QVERIFY(cfg.stopOnFirstSuccess);
+        QVERIFY(cfg.resumeEnabled);
     }
 };
 
-QTEST_MAIN(TestOnlineGuessRunner)
+QTEST_GUILESS_MAIN(TestOnlineGuessRunner)
 #include "test_online_guess_runner.moc"

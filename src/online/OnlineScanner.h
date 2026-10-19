@@ -16,6 +16,7 @@
 #include "NetshOutput.h"
 
 #include <QStringList>
+#include <atomic>
 #include <functional>
 #include <vector>
 
@@ -41,6 +42,11 @@ public:
 
     explicit OnlineScanner(RunFn run = {});
 
+    /// 取消位（可选）：默认走真实 NetshClient 时，置位会在 200ms 切片内杀掉 in-flight
+    /// netsh 子进程，关闭窗口不再干等 25s 超时（P2-21）。注入 RunFn 的测试不受影响。
+    void setCancel(std::atomic<bool>* cancel) { m_cancel = cancel; }
+    bool cancelled() const { return m_cancel && m_cancel->load(); }
+
     OnlineInterfacesResult interfaces();
     OnlineScanResult scan(const QString& iface);
     OnlineScanResult scanForInterfaces(const QStringList& ifaces);
@@ -53,6 +59,7 @@ public:
 
 private:
     RunFn m_run;
+    std::atomic<bool>* m_cancel = nullptr;
 };
 
 } // namespace wifitools

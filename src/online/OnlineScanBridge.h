@@ -1,18 +1,15 @@
 #pragma once
 
-// 在线扫描桥：QML 可调的扫描外观（Task 8 最小形态）。
+// 在线扫描桥：QML 可调的扫描外观 + 进度/结果只读门面。
 //
-// 现状缺口：OnlineScanner 是纯 C++（无 QObject/QML_ELEMENT），QML 调不到；
-// OnlineInterfaceModel 只有 setInterfaces(std::vector)，QML 喂不进结果。
-// 本桥是薄外观，不碰 Scanner/Runner 现有语义：
 // - 后台 std::thread 跑 OnlineScanner（RunFn 可注入，测试喂录制文本）；
-// - scanning 属性忙时拒收第二次调用（QML 据此禁用扫描按钮）；
-// - refreshInterfaces() → interfacesReady([{name,description,state}], errorText,
-//   locationPermission)；
+// - scanning 忙时拒收第二次调用；
+// - refreshInterfaces() → interfacesReady([{name,description,state}], errorText, locationPermission)
 // - scanNetworks(ifaces) → networksReady([{ssid,signal,authentication,encryption,
-//   bssids:[{bssid,signal}]}], errorText, locationPermission)
-//   （口径与 OnlineWifiModel::setNetworkMaps 输入一致，QML 直接喂模型）；
-// - clearAttempted(filePath) + attemptedEntryCount(filePath)（已试记录管理门面）。
+//   bssids:[{bssid,signal,rssi}]}], errorText, locationPermission)
+// - progressSummary(file) / clearProgress(file)：进度文件（v2，每 BSSID 游标）
+// - resultRecords(file) / resultCount(file)：已猜中.txt（启动回灌绿标）
+// - openFolder(path)：资源管理器打开结果目录
 
 #include "NetshOutput.h"
 #include "OnlineScanner.h"
@@ -44,13 +41,21 @@ public:
     void setRunFn(OnlineScanner::RunFn run);
 
     /// 是否管理员提权运行：仅行内警告条用（非管理员只警告不拦截）。
-    /// Windows 下用 CheckTokenMembership 查 Administrators SID；非 Windows 恒 true。
     Q_INVOKABLE bool isElevated() const;
 
     Q_INVOKABLE void refreshInterfaces();
     Q_INVOKABLE void scanNetworks(const QStringList& ifaces);
-    Q_INVOKABLE void clearAttempted(const QString& filePath);
-    Q_INVOKABLE qlonglong attemptedEntryCount(const QString& filePath);
+
+    /// 进度摘要：{traversed, total, pending, targets, savedAt, resumable}
+    Q_INVOKABLE QVariantMap progressSummary(const QString& filePath);
+    Q_INVOKABLE void clearProgress(const QString& filePath);
+
+    /// 已猜中记录：[{ssid,bssid,encryption,password,crackedAt}]
+    Q_INVOKABLE QVariantList resultRecords(const QString& filePath);
+    Q_INVOKABLE int resultCount(const QString& filePath);
+
+    /// 用资源管理器打开目录（不存在则创建）。
+    Q_INVOKABLE void openFolder(const QString& path);
 
 signals:
     void scanningChanged();
@@ -72,6 +77,7 @@ private:
     std::mutex m_lifeMutex;
     std::thread m_worker;
     std::atomic<bool> m_scanning{false};
+    std::atomic<bool> m_cancelScan{false};
 };
 
 } // namespace wifitools

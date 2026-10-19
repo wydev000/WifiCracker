@@ -1223,3 +1223,84 @@ Phase 6 — UI 模型层 + QML 界面
 | UI 交互（拖拽即自动转换合并） | 转换结果直接进模型 | `PcapConverter` + `HashMerger` + `WifiListModel`（自动，无独立按钮） |
 | UI 交互（破解状态实时显示） | hashcat 输出 → WIFI 列表变绿 | `HashcatRunner` + `WifiListModel`（破解状态角色） |
 | UI 交互（打开输出位置） | 打开 password.txt 所在目录 | QML `Qt.openUrlExternally` |
+
+---
+
+## 11. 在线猜密码模块（src/online/）
+
+> 与跑包管线**完全解耦**：不碰 `PipelineRunner` / `HashcatRunner`，不复用跑包的数据文件。
+> 本模块用 `netsh wlan` 把候选密码逐个写成临时 profile 尝试连接，速度约「数条 / 分钟」，
+> 定位是离线跑不到时的兜底。
+
+### 11.1 文件与职责
+
+| 文件 | 职责 |
+|------|------|
+| `OnlineGuessRunner.h/.cpp` | 编排（后台 `std::thread` + Qt 队列信号）：候选并集、每目标游标、三态判定、结果落盘、暂停/取消/续跑 |
+| `OnlineProfileXml.h` | 临时 WLAN profile XML 生成；`classify()` **安全类型白名单**（开放 / WPA(2/3)-Personal，含中文「个人/预共享」），其余判「不可猜」 |
+| `OnlineProfileGuard.h` | 一次性 profile 唯一名 `WiFiTools-<20hex>`、`.owner.json` 归属标记、RAII 清理、崩溃残留清理（只清「能证明车主已死」的） |
+| `OnlineProgressStore.h/.cpp` | 进度 v2：`{version:2, fingerprint, completed, targets:{identity:{ssid,bssid,cursor,tried,total,pending,status}}}` |
+| `OnlineResultStore.h/.cpp` | `已猜中.txt`：Tab 5 字段 `ssid/bssid/encryption/password/crackedAt`，`\\ \t \r \n` 转义，去重键 `identity+密码` |
+| `OnlineAtomicFile.h/.cpp` | tmp → flush/fsync → 原子替换；损坏文件隔离成 `<名>.broken-<时间戳>` |
+| `NetshClient.h/.cpp` / `NetshOutput.h` | netsh 参数拼装 + 输出解析（含 `配置文件`/`Profile` 列、过渡态/断开态判定） |
+| `OnlineScanner.h/.cpp` / `OnlineScanBridge.h/.cpp` | 网卡 / WiFi 扫描与合并；QML 门面（扫描 + 进度摘要 + 已猜中回灌 + 取消 in-flight netsh） |
+| `OnlineWifiModel.h/.cpp` | 在线 WiFi 列表模型（身份键 BSSID；`status/tried/total` 角色；绿标按 BSSID） |
+
+### 11.2 关键不变量（改代码前先读）
+
+1. **身份键 = BSSID**（空才退回 SSID）。同名不同 AP 的密码、进度、绿标都不得互相串。
+2. **profile 名永远不等于 SSID**。删配置只删 `WiFiTools-*` 且带归属标记的那份——历史上
+   用 SSID 当 profile 名会把用户自己的无线配置删掉。
+3. **判定三态**：`Hit` 必须同时满足「连上 + profile 名是我们导入的 + SSID 匹配」；
+   `Rejected` = 全程读得到状态、没出现别家 SSID、超时后仍断开；其余（读不到状态 /
+   被别家配置抢占 / 未收敛）一律 `Unresolved`，原地重试后进 `pending`，**绝不算密码错**。
+4. **取消不吞候选**：`Cancelled` 不推进游标、不写「已试」；下次同样的候选还会再试。
+5. **netssh 清理忽略取消**：cancel 后仍要删掉临时 profile，否则残留在系统里。
+6. 不可猜类型（企业级/OWE/未知）**一次 netsh 都不调用**，并从进度总数里剔除。
+7. 候选合法性：<8 位（非 64 hex）与 >63 位（非 64 hex）的候选直接跳过并汇总提示。
+8. 字典可以给**文件夹**：展开成文件后再流式读取（读取器只吃文件）。
+
+### 11.3 数据文件
+
+| 文件 | 位置 | 说明 |
+|------|------|------|
+| 进度 | `工作目录/在线猜密码/进度.json` | v2 + 指纹；换字典/WiFi 指纹不匹配则从头计；损坏 → 隔离 + 新建 |
+| 已猜中 | `工作目录/在线猜密码/已猜中.txt` | 人可读、可导出；损坏 → 隔离并**拒绝运行**（防覆盖唯一现场） |
+| 临时 profile | `%TEMP%/WiFiTools/WiFiTools-<20hex>.xml` + `.owner.json` | 结束/启动时清理 |
+| 旧数据 | `跑过的/online_passwords.json` → 迁移后 `.migrated`；`online_attempted.json` → `.retired` | 迁移失败一律保留旧文件 |
+
+### 11.4 多网卡并行模型
+
+- **并行单位 = 目标（WiFi）或「同一轮的 WiFi」**，绝不是候选：候选一旦分片，游标就得按分片
+  存（进度格式升 v3）。所以两种循环方式各自有一套调度，且都保持「每目标游标只被一个线程
+  推进」：
+  - `wifiOuter`：目标用原子下标领取（`nextTarget.fetch_add`），一个目标同一时刻只归一个线程，
+    线程内把一个 WiFi 的候选全跑完（含 pending 重试）再领下一个。
+  - `passwordOuter`：外层按并集密码序号 `k` 递增（与串行一致），每轮把「第 k 个密码对应的
+    WiFi」收集成任务表，N 个线程按原子下标抢任务，`join` 后进下一轮。屏障保证「第一轮覆盖
+    全部 WiFi」的发现顺序；代价是慢卡（Unresolved 会原地重试）会拖住同轮其它卡。
+  - `passwordOuter` 下轮与轮之间睡 `intervalMs`（每卡每轮各试一次，等价串行的全局节流）。
+  - 两种模式下开放网络（不占并集序号）都在主循环后补一次，pending 候选就地补跑。
+- 每线程各自持有本卡名（`tryCombo(..., ifaces)` 只传这一张），互不干扰；间隔（`intervalMs`）
+  按线程各自计时，N 卡各发各的节奏。
+- 共享量：`m_traversed / m_samples / m_triedTotal / m_crackedCount / m_setupFailures`、
+  进度落盘、结果文件 → `m_stateMutex`（`std::recursive_mutex`，helpers 会互相调用）。
+  目标自身状态只由拥有它的线程读写，无需额外锁。
+- 「首个成功即停」用 `m_stopAll`（与 `m_cancel` 分开：前者不是用户取消，不写「已取消」）。
+- 多卡时两种 `loopOrder` 都保留、都并行（分别走上面两套调度），日志会写明当前用的是哪套。
+- 进度/结果文件全局一份：写入受 `m_stateMutex` 串行化。按线程拆文件会让续跑变成「合并多份
+  游标 + 同一目标重复归属」的歧义问题，而尝试速率（十几秒一次）决定锁竞争根本不存在。
+- ⚠️ 已知边界：**单目标 + 多卡仍是串行**（一个 WiFi 只能由一张卡持有）。要再快只能在
+  单目标内按候选分片并行，代价是游标要按分片存（进度格式要升 v3），本期不做。
+
+### 11.5 诊断文件
+
+每次运行写 `工作目录/在线猜密码/最近一次运行.txt`（UTF-8 + BOM）：时间、网卡与并行度、
+目标数 / 候选数 / 真实尝试数 / 已猜中数、结束原因、逐目标状态与已试数量。**不含密码**。
+用户报「猜不动」时直接要这份文件即可判断是网卡、权限还是密码全错。
+
+### 11.6 线程与信号
+
+- 工作线程内同步调用 netsh（`NetshClient` 的 200ms 切片 cancel），跨线程只用 Qt 队列信号。
+- 信号：`logMessage/progressChanged/guessStatusChanged/attemptFinished/networkCracked/targetStatusChanged/pausedChanged/finished`。
+- 析构/关窗：置 cancel 并 join；扫描桥同样置 cancel，避免关窗干等 25s 超时。

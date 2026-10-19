@@ -189,12 +189,13 @@ ApplicationWindow {
     OnlineGuessRunner {
         id: guessRunner
         onLogMessage: (line) => {
-            // 染色口径照抄跑包页 onLogMessage（顺序不得调换）：
-            // Runner 侧措辞保证失败行不含"成功"子串。
+            // 在线猜密码按行首标记分级（P2-23）：与跑包侧「包含成功」的宽松口径分开，
+            // 避免「连接成功：xxx」这类正常行被当成失败、也避免警告被吞。
             let level = 0
-            if (line.includes("成功")) level = 1
-            else if (line.includes("警告")) level = 2
-            else if (line.includes("错误")) level = 3
+            if (line.startsWith("[错误]")) level = 3
+            else if (line.startsWith("[警告]")) level = 2
+            else if (line.startsWith("[信息]")) level = 0
+            else if (line.includes("成功")) level = 1
             onlineGuessPage.appendLog(line, level)
         }
         onProgressChanged: (msg) => {
@@ -211,14 +212,14 @@ ApplicationWindow {
             onlineGuessPage.onlineProgress.statusText = info.status
             onlineGuessPage.onlineProgress.etaText = info.eta
         }
-        onNetworkCracked: (ssid, password) => {
-            onlineGuessPage.markCracked(ssid, password)
+        onNetworkCracked: (bssid, ssid, password) => {
+            onlineGuessPage.markCracked(bssid, ssid, password)
         }
         onFinished: (code) => {
             onlineGuessPage.running = false
             onlineGuessPage.paused = false
             onlineGuessPage.setPanelStatus(code === 0 ? qsTr("完成") : qsTr("已停止"))
-            onlineGuessPage.refreshAttempted()
+            onlineGuessPage.refreshProgress()
         }
     }
 

@@ -128,14 +128,22 @@ NetshResult NetshClient::addProfile(const QString& filePath, const QString& ifac
     return run(addProfileArgs(filePath, iface));
 }
 
-NetshResult NetshClient::deleteProfile(const QString& ssid, const QString& iface)
+NetshResult NetshClient::deleteProfile(const QString& profileName, const QString& iface)
 {
-    return run(deleteProfileArgs(ssid, iface));
+    return run(deleteProfileArgs(profileName, iface));
+}
+
+NetshResult NetshClient::connect(const QString& profileName, const QString& ssid,
+                                 const QString& iface)
+{
+    // 生产路径：name= 是临时 profile 的唯一名、ssid= 是真实 SSID，两者必须分开传（P0-3/P0-4）。
+    return run(connectArgs(profileName, ssid, iface), 40000);
 }
 
 NetshResult NetshClient::connect(const QString& ssid, const QString& iface)
 {
-    return run(connectArgs(ssid, iface), 40000);
+    // 兼容重载（等价 profileName = ssid）：只给旧测试/旧调用用，生产路径走三参版。
+    return connect(ssid, ssid, iface);
 }
 
 NetshResult NetshClient::disconnect(const QString& iface)
@@ -166,21 +174,31 @@ QStringList NetshClient::addProfileArgs(const QString& filePath, const QString& 
                          iface);
 }
 
-QStringList NetshClient::deleteProfileArgs(const QString& ssid, const QString& iface)
+QStringList NetshClient::deleteProfileArgs(const QString& profileName, const QString& iface)
 {
+    // 删的是 **profile 名**（临时配置的唯一名），不是 SSID：拿 SSID 当参数会删掉用户的既有配置。
     return withInterface({QStringLiteral("wlan"), QStringLiteral("delete"),
                           QStringLiteral("profile"),
-                          QStringLiteral("name=") + ssid},
+                          QStringLiteral("name=") + profileName},
+                         iface);
+}
+
+QStringList NetshClient::connectArgs(const QString& profileName, const QString& ssid,
+                                     const QString& iface)
+{
+    // 必须同时传 name= 与 ssid= 双参数（对齐 netsh.py::connect），但两者**不是同一个串**：
+    // name= 是 profile 名（我们自己的临时配置，WiFiTools-<20hex>），ssid= 是真实 SSID。
+    // P0-3/P0-4 的根因之一就是旧实现把 SSID 同时塞给了这两个参数。
+    return withInterface({QStringLiteral("wlan"), QStringLiteral("connect"),
+                          QStringLiteral("name=") + profileName,
+                          QStringLiteral("ssid=") + ssid},
                          iface);
 }
 
 QStringList NetshClient::connectArgs(const QString& ssid, const QString& iface)
 {
-    // 必须同时传 name= 与 ssid= 双参数（对齐 netsh.py::connect）
-    return withInterface({QStringLiteral("wlan"), QStringLiteral("connect"),
-                          QStringLiteral("name=") + ssid,
-                          QStringLiteral("ssid=") + ssid},
-                         iface);
+    // 兼容重载（等价 profileName = ssid）：只给旧测试/旧调用用，生产路径走三参版。
+    return connectArgs(ssid, ssid, iface);
 }
 
 QStringList NetshClient::disconnectArgs(const QString& iface)

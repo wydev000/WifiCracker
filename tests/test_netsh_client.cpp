@@ -86,7 +86,7 @@ private slots:
 
     void connectBuildsDualParams()
     {
-        // 参数拼装是纯函数，可直接断言
+        // 参数拼装是纯函数，可直接断言（旧两参重载：profileName = ssid）
         QCOMPARE(NetshClient::connectArgs(QStringLiteral("MySsid"), {}),
                  QStringList({QStringLiteral("wlan"), QStringLiteral("connect"),
                               QStringLiteral("name=MySsid"), QStringLiteral("ssid=MySsid")}));
@@ -95,6 +95,31 @@ private slots:
                  QStringList({QStringLiteral("wlan"), QStringLiteral("connect"),
                               QStringLiteral("name=MySsid"), QStringLiteral("ssid=MySsid"),
                               QStringLiteral("interface=WLAN")}));
+    }
+
+    void connectArgsSeparatesProfileFromSsid()
+    {
+        // 生产路径三参版：name= 是临时 profile 的唯一名，ssid= 是真实 SSID。
+        // P0-3/P0-4 的根因之一就是旧实现把 SSID 同时塞给了这两个参数。
+        const QStringList args = NetshClient::connectArgs(
+            QStringLiteral("WiFiTools-0123456789abcdef0123"), QStringLiteral("RealSSID"),
+            QStringLiteral("WLAN"));
+        QCOMPARE(args, QStringList({QStringLiteral("wlan"), QStringLiteral("connect"),
+                                    QStringLiteral("name=WiFiTools-0123456789abcdef0123"),
+                                    QStringLiteral("ssid=RealSSID"),
+                                    QStringLiteral("interface=WLAN")}));
+        // 顺序与内容都钉死：name= 在前、ssid= 在后，且两者不是同一个值
+        QCOMPARE(args[2].left(5), QStringLiteral("name="));
+        QCOMPARE(args[3].left(5), QStringLiteral("ssid="));
+        QCOMPARE(args[2].mid(5), QStringLiteral("WiFiTools-0123456789abcdef0123"));
+        QCOMPARE(args[3].mid(5), QStringLiteral("RealSSID"));
+
+        // 不传 iface 时不追加 interface=（interface= 是可选尾巴）
+        const QStringList noIface = NetshClient::connectArgs(
+            QStringLiteral("WiFiTools-0123456789abcdef0123"), QStringLiteral("RealSSID"), {});
+        QVERIFY(noIface.size() == 4);
+        QCOMPARE(noIface[2], QStringLiteral("name=WiFiTools-0123456789abcdef0123"));
+        QCOMPARE(noIface[3], QStringLiteral("ssid=RealSSID"));
     }
 
     void addProfileUsesAbsolutePath()
@@ -106,6 +131,17 @@ private slots:
         QVERIFY(args.size() == 4);
         QVERIFY(args[3].startsWith(QStringLiteral("filename=")));
         QVERIFY(QFileInfo(args[3].mid(9)).isAbsolute());
+    }
+
+    void deleteProfileUsesProfileName()
+    {
+        // delete profile name= 必须是 profile 名（临时配置的唯一名），不是 SSID
+        const QStringList args = NetshClient::deleteProfileArgs(
+            QStringLiteral("WiFiTools-0123456789abcdef0123"), QStringLiteral("WLAN"));
+        QCOMPARE(args, QStringList({QStringLiteral("wlan"), QStringLiteral("delete"),
+                                    QStringLiteral("profile"),
+                                    QStringLiteral("name=WiFiTools-0123456789abcdef0123"),
+                                    QStringLiteral("interface=WLAN")}));
     }
 };
 

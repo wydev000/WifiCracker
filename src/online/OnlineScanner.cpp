@@ -8,9 +8,9 @@ OnlineScanner::OnlineScanner(RunFn run)
     : m_run(std::move(run))
 {
     if (!m_run) {
-        m_run = [](const QStringList& args, int timeoutMs) {
+        m_run = [this](const QStringList& args, int timeoutMs) {
             NetshClient client;
-            return client.run(args, timeoutMs);
+            return client.run(args, timeoutMs, m_cancel);
         };
     }
 }

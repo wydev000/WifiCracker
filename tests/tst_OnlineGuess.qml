@@ -236,10 +236,14 @@ Item {
             verify(!!dlg, "resume dialog alias exists")
             // 对话框初始关闭；infoText 绑定后续由 startGuess 写入
             compare(dlg.visible, false, "resume dialog hidden initially")
+            // 三态：不是「是/否」二选一，取消必须只是关窗（旧版会把 Esc 当「删断点并开跑」）
+            compare(dlg.standardButtons, 0, "dialog has no standard yes/no buttons")
             dlg.infoText = "上次已完成 3 个组合，是否从停止位置继续？"
             dlg.open()
             compare(dlg.visible, true, "resume dialog opens on demand")
             verify(dlg.infoText.length > 0, "info text bound")
+            verify(!!dlg.footer, "custom footer exists")
+            compare(dlg.footer.contentChildren.length, 3, "three choices: continue / restart / cancel")
             dlg.close()
             page.destroy()
             theme.destroy()

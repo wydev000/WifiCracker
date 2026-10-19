@@ -334,7 +334,8 @@ private slots:
         config.setWorkDir("C:/custom");
         QCOMPARE(config.onlinePasswordFile(), QString("C:/custom/跑过的/online_passwords.json"));
         QCOMPARE(config.onlineAttemptedFile(), QString("C:/custom/跑过的/online_attempted.json"));
-        QCOMPARE(config.onlineProgressFile(), QString("C:/custom/跑过的/online_progress.json"));
+        QCOMPARE(config.onlineProgressFile(), QString("C:/custom/在线猜密码/进度.json"));
+        QCOMPARE(config.onlineResultFile(), QString("C:/custom/在线猜密码/已猜中.txt"));
     }
 
     void testOldConfigWithoutOnlineKeysStillLoads() {
@@ -356,7 +357,9 @@ private slots:
         QCOMPARE(loaded.onlineAttemptedFile(),
                  QString("C:/old/work/跑过的/online_attempted.json"));
         QCOMPARE(loaded.onlineProgressFile(),
-                 QString("C:/old/work/跑过的/online_progress.json"));
+                 QString("C:/old/work/在线猜密码/进度.json"));
+        QCOMPARE(loaded.onlineResultFile(),
+                 QString("C:/old/work/在线猜密码/已猜中.txt"));
     }
 
     void testFromFileUrl() {

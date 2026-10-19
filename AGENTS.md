@@ -48,8 +48,9 @@ WifiTools/
 │   ├── config/             # 应用配置 (AppConfig, app_config.json)
 │   ├── tools/              # 外部工具封装 (hcxpcapngtool, hashcat) + HashcatConfig/HashcatConfigKeys
 │   ├── pipeline/           # 流程编排 (PipelineRunner, 后台线程)
+│   ├── online/             # 在线猜密码（netsh 在线连接尝试 + 进度/结果存储）
 │   └── ui/                 # QML 数据模型 (5 个 QAbstractListModel + HashcatConfigModel + AppInfo)
-└── tests/                  # 所有测试用例统一放在此文件夹 (26 个测试文件 + 2 个 QML)
+└── tests/                  # 所有测试用例统一放在此文件夹 (37 个 C++ 测试文件 + 2 个 QML)
 ```
 
 ---
@@ -216,11 +217,81 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `DictSplit` | `src/dict/DictSplit.h/.cpp` | 字典工具：拆分核心（按份数两遍 / 按大小单遍，内存 O(1)） |
 | `DictToolRunner` | `src/dict/DictToolRunner.h/.cpp` | 字典工具：QML 门面（去重/过滤/合并/拆分四入口 + 预估分派，后台线程 + 信号，与 `PipelineRunner` 同构但独立实现） |
 | `AppInfo` | `src/ui/AppInfo.h/.cpp` | QML 单例：读 `:/CHANGELOG.md` 供「帮助 → 更新日志」渲染（裁掉文档一级标题） |
+| `OnlineGuessRunner` | `src/online/OnlineGuessRunner.h/.cpp` | 在线猜密码编排：**多网卡并行**（一码扫全网按密码轮、一网跑全码按目标）+ 三态结果（Hit/Rejected/Unresolved）+ 每 BSSID 游标 + 诊断文件；netsh 操作可注入（测试用 Fake） |
+| `OnlineProfileXml` | `src/online/OnlineProfileXml.h` | 临时 WLAN profile XML 生成 + `classify()` 安全类型白名单（企业级/OWE/未知直接判不可猜） |
+| `OnlineProfileGuard` | `src/online/OnlineProfileGuard.h` | 临时 profile 唯一名（`WiFiTools-<20hex>`）+ 归属标记 + RAII 清理 + 崩溃残留清理 |
+| `OnlineProgressStore` | `src/online/OnlineProgressStore.h/.cpp` | 进度 v2（每 BSSID 游标 + pending 区间 + 指纹），原子写、损坏隔离 |
+| `OnlineResultStore` | `src/online/OnlineResultStore.h/.cpp` | 已猜中.txt（Tab 5 字段、转义、去重、旧 JSON 迁移），原子写、损坏隔离 |
+| `OnlineAtomicFile` | `src/online/OnlineAtomicFile.h/.cpp` | tmp+fsync+原子替换 / 损坏文件隔离（`.broken-时间戳`）通用原语 |
+| `OnlineScanBridge` | `src/online/OnlineScanBridge.h/.cpp` | QML 门面：网卡/WiFi 扫描 + 进度摘要 + 已猜中记录回灌；关闭时取消 in-flight netsh |
+| `OnlineWifiModel` | `src/online/OnlineWifiModel.h/.cpp` | 在线 WiFi 列表（身份键 BSSID；status/tried/total 角色；绿标按 BSSID） |
 
 > ⚠️ **字典工具与跑包完全解耦**：不碰 `PipelineRunner` / `HashcatRunner`、不复用跑包页的
 > 模型实例与配置项，仅复用 `PathUtils`、`DictionaryListModel`（类）、`LogListModel` 通用底座。
 > ⚠️ **字典工具四个功能行顺序绝不修改**：任一结果文件的内容是其源文件的子序列
 > （只删不排）；去重合并文件 = 各结果按处理顺序拼接；过滤/合并同样保序；拆分各片拼回即源行序。
+
+### 📶 在线猜密码（在线弱口令猜解）
+
+> 用 `netsh wlan` 把每个候选密码写成临时 profile 逐个连接尝试——**成功率极低、速度极慢**
+> （约数条/分钟）。页面已明示「能离线跑包优先离线跑包」，此功能只作离线跑不到时的兜底。
+
+**为什么不能直接把 SSID 当 profile 名（历史事故）**：旧实现用 SSID 作 profile 名，
+`netsh wlan delete profile` 删的是**机器上该 SSID 的既有配置**（用户自己的），
+一次失败尝试就把用户的网络配置删了。现在一律用 `WiFiTools-<20 位 hex>` 唯一名，
+删的永远是自己创建的那份（`OnlineProfileGuard` 写 `.owner.json` 标记，崩溃残留启动时清）。
+
+**身份键 = BSSID**（`aa:bb:cc:dd:ee:01`），不是 SSID：同名不同 AP 的密码不能互相顶替。
+只有旧数据没有 BSSID 时才退回 SSID。
+
+**三态结果**（`AttemptOutcome`）——「读不到状态」绝不能当「密码错」：
+
+| 结果 | 触发条件 | 游标 | 记录 |
+|------|----------|------|------|
+| `Hit` | 连上 + profile 名是我们导入的那份 + SSID 匹配 | 推进 | 写已猜中 |
+| `Rejected` | 轮询全程读得到状态、没出现别家 SSID、超时后仍断开 | 推进 | 计「已试」 |
+| `Unresolved` | 读不到状态 / 被别家配置抢占 / 未收敛 | 推进 | 记入 pending，**不算已试** |
+| `Cancelled` | 用户取消 | **不动** | 不记（下次还试这条） |
+| `SetupFailed` | 写临时配置/导入失败 | 不动 | 计数，全失败则非 0 退出 |
+
+**数据文件（与离线跑包零共享）**：`工作目录/在线猜密码/进度.json`（v2：每 BSSID 游标 +
+pending 区间 + 配置指纹，原子写、损坏隔离成 `.broken-<时间戳>`）与
+`工作目录/在线猜密码/已猜中.txt`（Tab 5 字段 `ssid/bssid/encryption/password/crackedAt`，
+去重键 = identity+密码，**刻意不并进 `跑过的/cracked.txt`**：那是「持有握手包」的密码学证据，
+混写会让 `RanApExcluder` 把在线猜过的 AP 当「已跑过」跳过）。
+旧版的 `跑过的/online_passwords.json` 启动时迁移进 `已猜中.txt`（旧文件改名 `.migrated`，
+失败不删旧文件）；旧 `online_attempted.json` 改名 `.retired`（明文密码不再保存）。
+
+**不可猜的类型一律零 netsh 调用**：`OnlineProfileXml::classify()` 白名单只认
+开放 / WPA-Personal / WPA2-Personal / WPA3-Personal（含中文「个人」「预共享」）；
+企业级、OWE、未知类型直接标「不可猜」并从进度总数里剔除。
+
+**多网卡并行（P1-1）**：勾选 N 张网卡 → N 个工作线程，两种循环方式都真并行、且**发现顺序与
+串行一致**：
+
+- **一码扫全网（`passwordOuter`，默认）**：外层仍是密码（并集序号 `k` 严格递增），把「第 k 个
+  密码要试的那些 WiFi」分给各卡同时试，一轮跑完再进 k+1。所以第一轮就覆盖全部 WiFi，
+  常见弱口令立刻命中。屏障只在同一轮的多个 WiFi 之间，**一轮耗时 = 最慢那张卡**。
+- **一网跑全码（`wifiOuter`）**：并行单位是目标，每张卡各领一个 WiFi 跑完（含 pending 重试）
+  再领下一个。单目标时利用率最高。
+
+两者都不按候选分片，因此**每目标游标永远只被一个线程推进**（「已处理前缀」语义不变，
+不需要进度格式 v3）；统计量、进度落盘、结果文件由 `m_stateMutex`（递归锁）保护。
+「首个成功即停」用独立 `m_stopAll` 置位（与 `m_cancel` 区分，不写「已取消」）。
+⚠️ 单目标 + 多卡：一码扫全网下该轮只有 1 个任务，退化为一张卡在试（其余卡空等）——目标数少于
+网卡数时本就无并行可言；要单目标提速只能按候选分片，那会让游标变成「分片游标」，本期不做。
+⚠️ 进度/结果文件**全局只有一份**（`进度.json`、`已猜中.txt`），由一把锁串行化写入。按线程拆
+文件是错的：尝试速率被 netsh 连接超时限制在「十几秒一次」，N 卡也就每几秒一次写，锁竞争为零；
+拆开反而要在续跑时合并多份游标、处理「同一目标出现在两份文件」的歧义，并把界面上的续跑汇总
+改成扫目录。只有写入频率到每秒上千次时拆分才有意义，本功能永远到不了那个量级。
+
+**诊断文件**：每次运行在 `工作目录/在线猜密码/最近一次运行.txt` 写一份 UTF-8（带 BOM）现场记录：
+时间、网卡与并行度、目标数/候选数/真实尝试数/已猜中数、结束原因、每目标状态与已试数量
+（**不含密码**）。
+
+**其它约定**：日志前缀 `[信息]/[警告]/[错误]`（`Main.qml` 按前缀着色）；猜中即进度 100%；
+已猜中记录里的密码在页面上默认打码（`••••••`），点按钮才显示；关闭窗口会取消
+in-flight netsh（200ms 切片），不会干等 25s 超时。
 
 ### 版本号与更新日志（v0.3 起）
 
@@ -431,11 +502,13 @@ hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 220
 - [x] Phase 4: 外部工具层（PcapConverter, HashcatRunner）
 - [x] Phase 5: 编排 + 配置（AppConfig, PipelineRunner 后台线程 + 信号）
 - [x] Phase 6: UI 模型层 + QML 界面（src/ui/ 5 个模型 + Main.qml）
-- [x] Phase 7: 单元测试（26 个 C++ 测试文件 + 2 个 QML，ctest 全绿）
+- [x] Phase 7: 单元测试（37 个 C++ 测试文件 + 2 个 QML，ctest 全绿）
 - [x] Phase 8: 代码审查修复（`doc/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
 - [x] v0.3: 正式发行说明（`doc/CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
 - [x] 字典去重工具（2026-10-03，见 `doc/PLAN-DICT-DEDUP-2026-10-03.md`）
 - [x] 字典工具 Phase2（2026-10-05，去重保序重构 + 过滤/合并/拆分，见 `doc/PLAN-DICT-TOOLS-PHASE2-2026-10-05.md`）
+- [x] 在线猜密码修补（2026-10-19，见 `doc/COMPARE-ONLINE-GUESS-2026-10-19.md`：临时 profile 唯一名 / 三态判定 / 进度 v2 / 已猜中独立文件）
+- [x] 在线猜密码多网卡并行 + 诊断文件（2026-10-19：一码扫全网按密码轮并行 / 一网跑全码按目标并行、最近一次运行.txt、串行路径零改动）
 
 ---
 

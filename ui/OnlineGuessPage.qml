@@ -23,7 +23,9 @@ Item {
     property bool running: false
     property bool paused: false
     property bool isAdmin: true
-    property string attemptedInfo: qsTr("已试 0 条")
+    property bool showPasswords: false
+    property string progressInfo: qsTr("进度 0/0")
+    property string resultInfo: qsTr("已猜中 0 个")
 
     readonly property alias onlineProgress: onlineProgressArea
     readonly property alias onlineResumeDialog: resumeDialog
@@ -122,13 +124,20 @@ Item {
         onlineLog.append(line, level)
     }
 
-    function markCracked(ssid, password) {
-        wifiModel.setCracked(ssid, password)
+    function markCracked(bssid, ssid, password) {
+        wifiModel.setCracked(bssid, ssid, password)
     }
 
-    function refreshAttempted() {
-        const n = scanBridge.attemptedEntryCount(AppConfig.onlineAttemptedFile)
-        root.attemptedInfo = qsTr("已试 ") + n + qsTr(" 条")
+    // 进度/结果概览：进度文件是「每 WiFi 游标」，不是历史累计组合数。
+    function refreshProgress() {
+        const s = scanBridge.progressSummary(AppConfig.onlineProgressFile)
+        root.progressInfo = qsTr("进度 ") + s.traversed + "/" + s.total
+        root.resultInfo = qsTr("已猜中 ") + scanBridge.resultCount(AppConfig.onlineResultFile) + qsTr(" 个")
+    }
+
+    // 启动时把 已猜中.txt 回灌绿标（按 BSSID，不按 SSID）
+    function loadCrackedRecords() {
+        wifiModel.applyCrackedRecords(scanBridge.resultRecords(AppConfig.onlineResultFile))
     }
 
     function setPanelStatus(s) {
@@ -168,12 +177,17 @@ Item {
             "interfaces": nicMaps,
             "targets": targets,
             "dictPaths": dicts,
-            "passwordFile": AppConfig.onlinePasswordFile,
-            "attemptedFile": AppConfig.onlineAttemptedFile,
+            // 结果/进度都在 工作目录/在线猜密码/ 下，与跑包侧零共享
+            "resultFile": AppConfig.onlineResultFile,
             "progressFile": AppConfig.onlineProgressFile,
+            // 旧版文件只用于一次性迁移 / 停用（不参与新逻辑）
+            "legacyPasswordFile": AppConfig.onlinePasswordFile,
+            "legacyAttemptedFile": AppConfig.onlineAttemptedFile,
             "tempDir": "",
             "connectTimeoutSec": timeoutSpin.value,
             "disconnectTimeoutSec": discSpin.value,
+            "intervalMs": intervalSpin.value * 1000,
+            "retryCount": retrySpin.value,
             "loopOrder": loopCombo.currentIndex === 1 ? "wifiOuter" : "passwordOuter",
             "stopOnFirstSuccess": stopCheck.checked
         })
@@ -222,14 +236,15 @@ Item {
             root.guessRunner.cancel()
     }
 
-    // 续跑确认框：有上次进度时询问是否从停止位置继续
-    // （对话框按钮是系统标准按钮，“是=从断点继续，否=从头开始”，正文 infoText 已写明进度）
+    // 续跑确认框：三态——继续上次 / 从头开始 / 取消（不是「是/否」二选一）
+    // 旧版把 Esc 与「否」都接到「删断点 + 立刻开跑」，用户想取消反而丢了进度并开始跑。
     Dialog {
         id: resumeDialog
         objectName: "onlineResumeDialog"
         title: qsTr("发现上次进度")
         modal: true
-        standardButtons: Dialog.Yes | Dialog.No
+        standardButtons: Dialog.NoButton
+        closePolicy: Popup.CloseOnEscape
         property string infoText: ""
         // Qt 6.11 Dialog.contentItem 只能赋 Component/Item：内联 Label 会被整段吞掉；
         // 用 Loader 包一层绑定文案（与 DedupPanel.dedupErrorDialog 同式）。
@@ -242,13 +257,46 @@ Item {
                 text: resumeDialog.infoText
             }
         }
-        onAccepted: root.beginRun(true)
-        onRejected: root.beginRun(false)
+        footer: DialogButtonBox {
+            Button {
+                objectName: "onlineResumeContinueButton"
+                text: qsTr("继续上次")
+                onClicked: {
+                    resumeDialog.close()
+                    root.beginRun(true)
+                }
+            }
+            Button {
+                objectName: "onlineResumeRestartButton"
+                text: qsTr("从头开始")
+                onClicked: {
+                    resumeDialog.close()
+                    root.beginRun(false)
+                }
+            }
+            Button {
+                objectName: "onlineResumeCancelButton"
+                text: qsTr("取消")
+                onClicked: resumeDialog.close()
+            }
+        }
+    }
+
+    // Runner 的每 WiFi 状态直接回填模型（不等刷新列表）；日志/进度在 Main.qml 汇总。
+    Connections {
+        target: root.guessRunner
+        function onTargetStatusChanged(identity, ssid, status, tried, total, note) {
+            wifiModel.setTargetStatus(identity, ssid, status, tried, total, note)
+        }
+        function onAttemptFinished(identity, ssid, outcome, tried, total) {
+            wifiModel.setTargetStatus(identity, ssid, "", tried, total, "")
+        }
     }
 
     Component.onCompleted: {
         root.isAdmin = scanBridge.isElevated()
-        root.refreshAttempted()
+        root.loadCrackedRecords()
+        root.refreshProgress()
         scanBridge.refreshInterfaces()
         // 启动恢复：在线字典（路径 + 勾选，与跑包页字典互不干扰）
         root.loadingOnlineDicts = true
@@ -463,7 +511,7 @@ Item {
                                         || model.ssid.toLowerCase().indexOf(wifiFilter.text.toLowerCase()) >= 0
                                     visible: rowShown
                                     width: wifiView.width
-                                    height: visible ? 28 : 0
+                                    height: visible ? 34 : 0
                                     spacing: 6
                                     ModernCheck {
                                         themeManager: root.themeManager
@@ -479,13 +527,33 @@ Item {
                                         color: model.cracked ? root.themeManager.success
                                                              : root.themeManager.textDisabled
                                     }
-                                    Label {
-                                        text: model.ssid
-                                        elide: Text.ElideRight
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        font.pixelSize: 12
-                                        color: model.cracked ? root.themeManager.success
-                                                             : root.themeManager.textPrimary
+                                        spacing: 0
+                                        Label {
+                                            text: model.ssid
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                            font.pixelSize: 12
+                                            color: model.cracked ? root.themeManager.success
+                                                                 : root.themeManager.textPrimary
+                                        }
+                                        Label {
+                                            // BSSID 是身份键：同名 AP 靠它区分（缺 BSSID 时才退回 SSID）
+                                            text: {
+                                                let s = (model.bssid === "-" ? qsTr("无 BSSID") : model.bssid)
+                                                if (model.tried > 0)
+                                                    s += qsTr(" · 已试 ") + model.tried + "/" + model.total
+                                                if (model.cracked && model.password !== "")
+                                                    s += qsTr(" · ") + (root.showPasswords ? model.password : "••••••")
+                                                return s
+                                            }
+                                            font.pixelSize: 10
+                                            color: model.cracked ? root.themeManager.success
+                                                                 : root.themeManager.textSecondary
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
                                     }
                                     Label {
                                         text: model.signal + "%"
@@ -493,41 +561,65 @@ Item {
                                         color: root.themeManager.textSecondary
                                     }
                                     Label {
-                                        text: model.cracked ? qsTr("已破解") : ""
+                                        text: model.cracked ? qsTr("已猜中") : model.status
                                         font.pixelSize: 11
-                                        color: root.themeManager.success
-                                        visible: model.cracked
+                                        color: model.cracked ? root.themeManager.success
+                                                             : (model.status === "待重试" ? root.themeManager.warning
+                                                                                          : root.themeManager.textSecondary)
+                                        Layout.preferredWidth: 52
+                                        horizontalAlignment: Text.AlignRight
+                                        elide: Text.ElideRight
                                     }
                                 }
                             }
                         }
                     }
-                    // ── 操作栏：已试记录 + 开始/暂停/取消（进度条上方；状态只留进度面板里的「状态」格）──
+                    // ── 操作栏：进度/已猜中 + 清进度/打开目录 + 开始/暂停/取消（状态只留进度面板里的「状态」格）──
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
                         Label {
                             objectName: "onlineAttemptedLabel"
-                            text: root.attemptedInfo
+                            text: root.progressInfo + qsTr(" · ") + root.resultInfo
                             font.pixelSize: 12
                             color: root.themeManager.textSecondary
-                            ToolTip.text: qsTr("历史累计已试过的（WiFi+密码）组合数；下次跑会自动跳过这些组合")
+                            ToolTip.text: qsTr("进度=已遍历的候选数（按每个 WiFi 各自的游标累计）；已猜中=已猜中.txt 里的条数")
                             ToolTip.visible: attemptedHover.hovered
                             ToolTip.delay: 600
                             HoverHandler { id: attemptedHover }
                         }
                         Button {
                             objectName: "onlineClearAttemptedButton"
-                            text: qsTr("清空已试记录")
+                            text: qsTr("清空进度")
                             flat: true
                             implicitHeight: 24
                             enabled: !root.running
                             onClicked: {
-                                scanBridge.clearAttempted(AppConfig.onlineAttemptedFile)
-                                root.refreshAttempted()
-                                root.appendLog(qsTr("已清空已试记录"), 0)
+                                scanBridge.clearProgress(AppConfig.onlineProgressFile)
+                                root.refreshProgress()
+                                root.appendLog(qsTr("已清空进度；下次从头开始试（已猜中记录不受影响）"), 0)
                             }
-                            ToolTip.text: qsTr("清空历史已试记录；之后重跑会把以前试过的组合再试一遍")
+                            ToolTip.text: qsTr("清空每个 WiFi 的断点进度；之后重跑会从第一个密码开始")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                        }
+                        Button {
+                            objectName: "onlineTogglePasswordButton"
+                            text: root.showPasswords ? qsTr("隐藏密码") : qsTr("显示密码")
+                            flat: true
+                            implicitHeight: 24
+                            onClicked: root.showPasswords = !root.showPasswords
+                            ToolTip.text: qsTr("密码默认打码，点这里才显示明文")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                        }
+                        Button {
+                            objectName: "onlineOpenResultButton"
+                            text: qsTr("结果目录")
+                            flat: true
+                            implicitHeight: 24
+                            onClicked: scanBridge.openFolder(AppConfig.workDir + "/在线猜密码")
+                            ToolTip.text: qsTr("打开 已猜中.txt 所在目录（与跑包的 cracked.txt 分开存放）")
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
@@ -757,13 +849,55 @@ Item {
                                     ToolTip.delay: 600
                                 }
                             }
+                            RowLayout {
+                                spacing: 8
+                                Label {
+                                    text: qsTr("尝试间隔")
+                                    font.pixelSize: 12
+                                    color: root.themeManager.textSecondary
+                                    Layout.preferredWidth: 56
+                                }
+                                ModernSpinBox {
+                                    id: intervalSpin
+                                    themeManager: root.themeManager
+                                    Layout.fillWidth: true
+                                    from: 0
+                                    to: 60
+                                    value: 3
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("两次尝试之间至少间隔多少秒；0=不停顿（太快容易被系统限流）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                            }
+                            RowLayout {
+                                spacing: 8
+                                Label {
+                                    text: qsTr("重试次数")
+                                    font.pixelSize: 12
+                                    color: root.themeManager.textSecondary
+                                    Layout.preferredWidth: 56
+                                }
+                                ModernSpinBox {
+                                    id: retrySpin
+                                    themeManager: root.themeManager
+                                    Layout.fillWidth: true
+                                    from: 0
+                                    to: 10
+                                    value: 3
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("结果无法判定（读不到状态/网卡异常）时同一密码重试几次，仍不确定就留到收尾再试")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                            }
                             ModernCombo {
                                 id: loopCombo
                                 themeManager: root.themeManager
                                 Layout.fillWidth: true
                                 model: [qsTr("一码扫全网"), qsTr("一网跑全码")]
                                 enabled: !root.running
-                                ToolTip.text: qsTr("一码扫全网：一个密码横扫全部 WiFi 再换下一个；一网跑全码：一个 WiFi 跑完字典再换下一个")
+                                ToolTip.text: qsTr("一码扫全网：一个密码横扫全部 WiFi 再换下一个；一网跑全码：一个 WiFi 跑完字典再换下一个。勾选多张网卡时两种都会并行：一码扫全网 = 同一个密码分给多张卡同时试不同 WiFi；一网跑全码 = 每张卡各自跑完一个 WiFi")
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 600
                             }

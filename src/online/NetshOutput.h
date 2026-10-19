@@ -22,6 +22,10 @@ struct OnlineInterface {
     std::string state;
     std::string ssid;
     std::string bssid;
+    /// netsh 的「配置文件 / Profile」列：当前连着的 profile 名。
+    /// 在线猜密码靠它核对「连上的到底是不是我们刚导入的临时 profile」（P0-3），
+    /// 只看 ssid + state==connected 会把「本机原本就自动连着该 SSID」误判成破解成功。
+    std::string profile;
     std::string signal;
     std::string radioType;
     std::string channel;
@@ -125,6 +129,11 @@ public:
                 current.ssid = value;
             } else if (lower == "bssid") {
                 current.bssid = value;
+            } else if (lower == "profile" || hasUtf8(line, "\xe9\x85\x8d\xe7\xbd\xae\xe6\x96\x87\xe4\xbb\xb6")) { // 配置文件
+                // 必须排在 name/description/state/ssid/bssid 之后：
+                // 「名称」行已被上面的 keyContains(lower,"name") 提前 continue 掉，
+                // 这里精确比 "profile" + 中文「配置文件」，不会误吃别的列（P0-3）。
+                current.profile = value;
             } else if (keyContains(lower, "signal") || hasUtf8(line, "\xe4\xbf\xa1\xe5\x8f\xb7")) { // 信号
                 current.signal = value;
             } else if (keyContains(lower, "radio type")
@@ -216,6 +225,37 @@ public:
             return a.signal > b.signal;
         });
         return merged;
+    }
+
+    /// 过渡状态：正在验证/正在关联/正在连接/authenticating/associating（中英双语）。
+    /// 这些状态下既不能判成功也不能判失败——猜密码的成功判定必须继续等（Unresolved 的前奏）。
+    static bool isTransitionState(const std::string& state)
+    {
+        const std::string lower = toLowerAscii(state);
+        for (const char* needle : {"authenticating", "associating", "connecting"}) {
+            // "connecting" 顺带覆盖 "disconnecting"：后者同样是过渡态，不是失败。
+            if (lower.find(needle) != std::string::npos)
+                return true;
+        }
+        // 中文按原串 contains（UTF-8 字节串没有大小写概念）
+        for (const char* needle : {"\xe6\xad\xa3\xe5\x9c\xa8\xe9\xaa\x8c\xe8\xaf\x81", // 正在验证
+                                   "\xe6\xad\xa3\xe5\x9c\xa8\xe5\x85\xb3\xe8\x81\x94", // 正在关联
+                                   "\xe6\xad\xa3\xe5\x9c\xa8\xe8\xbf\x9e\xe6\x8e\xa5", // 正在连接
+                                   "\xe6\xad\xa3\xe5\x9c\xa8\xe6\x96\xad\xe5\xbc\x80"}) { // 正在断开
+            if (hasUtf8(state, needle))
+                return true;
+        }
+        return false;
+    }
+
+    /// 断开状态：已断开/disconnected（中英双语）。
+    /// 注意别写成子串 "connected"：那样 "disconnected" 也会命中，而两者语义相反。
+    static bool isDisconnectedState(const std::string& state)
+    {
+        const std::string lower = toLowerAscii(state);
+        if (lower.find("disconnected") != std::string::npos)
+            return true;
+        return hasUtf8(state, "\xe5\xb7\xb2\xe6\x96\xad\xe5\xbc\x80"); // 已断开
     }
 
 private:

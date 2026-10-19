@@ -3,6 +3,9 @@
 // parse_networks 在 NeTools 中零调用者（死代码），无对照行为可抄：
 // 解析语义以真机抓的 tests/data/show_networks_{en,cn}.txt 为 golden。
 // parse_interfaces 对标 parse_interfaces + parse_key_value_line + parse_percent。
+//
+// 另钉住 P0-3 需要的两样东西：「配置文件 / Profile」列的解析，以及
+// 「正在验证/正在关联」这类过渡态与「已断开」的识别（成功判定不能把它们当成失败）。
 
 #include "../src/online/NetshOutput.h"
 
@@ -49,7 +52,9 @@ private slots:
         const auto nets = NetshOutput::parseNetworks(readFile("data/show_networks_cn.txt"));
         QCOMPARE(nets.size(), size_t(2));
         QCOMPARE(nets[0].ssid, std::string("测试网络"));
-        QCOMPARE(nets[0].authentication, std::string("WPA2-Personal"));
+        // golden 里就是 zh-CN 的真实值（不是英文）——P0-5b 的教训：写英文的 golden
+        // 永远抓不到 locale 相关的分类错误。
+        QCOMPARE(nets[0].authentication, std::string("WPA2-个人"));
         QCOMPARE(nets[0].signal, 72);
         QCOMPARE(nets[1].ssid, std::string("开放网络"));
         QCOMPARE(nets[1].authentication, std::string("开放式"));
@@ -86,6 +91,62 @@ private slots:
         QCOMPARE(ifs[0].ssid, std::string("TP-LINK_C5BD"));
         QCOMPARE(ifs[0].signal, std::string("68%"));
         QCOMPARE(ifs[0].macAddress, std::string("50:89:65:1a:86:ae"));
+    }
+
+    void parseInterfacesProfileEn()
+    {
+        // 「Profile」列 = 当前连着的 profile 名。P0-3 靠它核对「连上的到底是不是
+        // 我们刚导入的临时 profile」，只看 ssid + state 会把本机原本自动连着的网络判成功。
+        const std::string text =
+            "    Name                   : WLAN\n"
+            "    State                  : connected\n"
+            "    SSID                   : TP-LINK_C5BD\n"
+            "    BSSID                  : 8e:45:cc:64:9e:c7\n"
+            "    Profile                : MyProfile\n";
+        const auto ifs = NetshOutput::parseInterfaces(text);
+        QCOMPARE(ifs.size(), size_t(1));
+        QCOMPARE(ifs[0].profile, std::string("MyProfile"));
+        // profile 分支排在 name 之后：「名称」行不能被它抢走
+        QCOMPARE(ifs[0].name, std::string("WLAN"));
+    }
+
+    void parseInterfacesProfileCn()
+    {
+        const std::string text =
+            "    名称                    : WLAN\n"
+            "    状态                    : 已连接\n"
+            "    SSID                    : 测试网络\n"
+            "    BSSID                   : 8e:45:cc:64:9e:c7\n"
+            "    配置文件                : WiFiTools-0123456789abcdef0123\n";
+        const auto ifs = NetshOutput::parseInterfaces(text);
+        QCOMPARE(ifs.size(), size_t(1));
+        QCOMPARE(ifs[0].name, std::string("WLAN"));
+        QCOMPARE(ifs[0].state, std::string("已连接"));
+        QCOMPARE(ifs[0].profile, std::string("WiFiTools-0123456789abcdef0123"));
+    }
+
+    void transitionStates()
+    {
+        QVERIFY(NetshOutput::isTransitionState("正在验证"));
+        QVERIFY(NetshOutput::isTransitionState("正在关联"));
+        QVERIFY(NetshOutput::isTransitionState("正在连接"));
+        QVERIFY(NetshOutput::isTransitionState("authenticating"));
+        QVERIFY(NetshOutput::isTransitionState("Associating"));
+        QVERIFY(NetshOutput::isTransitionState("  CONNECTING ")); // ASCII 部分大小写不敏感
+        QVERIFY(!NetshOutput::isTransitionState("connected"));
+        QVERIFY(!NetshOutput::isTransitionState("已连接"));
+        QVERIFY(!NetshOutput::isTransitionState(""));
+    }
+
+    void disconnectedStates()
+    {
+        QVERIFY(NetshOutput::isDisconnectedState("已断开"));
+        QVERIFY(NetshOutput::isDisconnectedState("disconnected"));
+        QVERIFY(NetshOutput::isDisconnectedState("Disconnected"));
+        // 别写成子串 "connected"：那样 "disconnected" 也会命中，两者语义相反
+        QVERIFY(!NetshOutput::isDisconnectedState("connected"));
+        QVERIFY(!NetshOutput::isDisconnectedState("正在验证"));
+        QVERIFY(!NetshOutput::isDisconnectedState(""));
     }
 
     void ssidBssidExactMatch()

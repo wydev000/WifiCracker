@@ -35,7 +35,14 @@ public:
     NetshResult showInterfaces(const QString& iface = {});
     NetshResult showNetworks(const QString& iface = {});
     NetshResult addProfile(const QString& filePath, const QString& iface = {});
-    NetshResult deleteProfile(const QString& ssid, const QString& iface = {});
+    /// profileName 是 profile 名（**不是 SSID**）：临时 profile 用 WiFiTools-<20hex> 唯一名，
+    /// 这样删掉的永远是我们自己创建的配置，不会误删用户机器上该 WiFi 的既有配置（P0-4）。
+    NetshResult deleteProfile(const QString& profileName, const QString& iface = {});
+    /// 生产路径：name= 用 profile 名、ssid= 用真实 SSID，两者**必须分开**。
+    /// ⚠️ 三参版**不能**给 iface 默认值——与下面两参兼容重载同时存在时，
+    /// `connect("a","b")` 会二义（编译期 ambiguous），所以 iface 必须显式传。
+    NetshResult connect(const QString& profileName, const QString& ssid, const QString& iface);
+    /// 兼容重载（等价 profileName = ssid；只给旧测试/旧调用用，生产路径用三参版）。
     NetshResult connect(const QString& ssid, const QString& iface = {}); // 40s
     NetshResult disconnect(const QString& iface = {});
 
@@ -43,7 +50,12 @@ public:
     static QStringList showInterfacesArgs(const QString& iface);
     static QStringList showNetworksArgs(const QString& iface);
     static QStringList addProfileArgs(const QString& filePath, const QString& iface);
-    static QStringList deleteProfileArgs(const QString& ssid, const QString& iface);
+    static QStringList deleteProfileArgs(const QString& profileName, const QString& iface);
+    /// `wlan connect name=<profileName> ssid=<ssid> [interface=<iface>]`（生产路径，三参）。
+    /// ⚠️ 同样不给 iface 默认值，否则与下面的两参兼容重载二义。
+    static QStringList connectArgs(const QString& profileName, const QString& ssid,
+                                   const QString& iface);
+    /// 兼容重载（等价 profileName = ssid；只给旧测试/旧调用用）。
     static QStringList connectArgs(const QString& ssid, const QString& iface);
     static QStringList disconnectArgs(const QString& iface);
 

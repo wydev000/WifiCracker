@@ -1,11 +1,13 @@
 #include "OnlineScanBridge.h"
 
-#include "OnlineAttemptedStore.h"
+#include "OnlineProgressStore.h"
+#include "OnlineResultStore.h"
 
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QDesktopServices>
+#include <QDir>
+#include <QUrl>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -20,6 +22,9 @@ OnlineScanBridge::OnlineScanBridge(QObject* parent)
 
 OnlineScanBridge::~OnlineScanBridge()
 {
+    // 关闭窗口时先置取消位：in-flight 的 netsh 子进程会在 200ms 切片内被杀掉，
+    // 不会让「退出程序」卡满 25s（P2-21）。
+    m_cancelScan.store(true);
     if (m_worker.joinable()) {
         if (std::this_thread::get_id() != m_worker.get_id())
             m_worker.join();
@@ -63,6 +68,7 @@ void OnlineScanBridge::refreshInterfaces()
         std::scoped_lock mk(m_mutex);
         run = m_run;
     }
+    m_cancelScan.store(false);
     setScanning(true);
     m_worker = std::thread([this, run]() { runInterfaces(run); });
 }
@@ -79,40 +85,84 @@ void OnlineScanBridge::scanNetworks(const QStringList& ifaces)
         std::scoped_lock mk(m_mutex);
         run = m_run;
     }
+    m_cancelScan.store(false);
     setScanning(true);
     m_worker = std::thread([this, run, ifaces]() { runScan(run, ifaces); });
 }
 
-void OnlineScanBridge::clearAttempted(const QString& filePath)
+QVariantMap OnlineScanBridge::progressSummary(const QString& filePath)
+{
+    QVariantMap out;
+    out.insert(QStringLiteral("traversed"), 0);
+    out.insert(QStringLiteral("total"), 0);
+    out.insert(QStringLiteral("pending"), 0);
+    out.insert(QStringLiteral("targets"), 0);
+    out.insert(QStringLiteral("savedAt"), QString());
+    out.insert(QStringLiteral("resumable"), false);
+    if (filePath.isEmpty())
+        return out;
+    OnlineProgressStore store(std::filesystem::path(filePath.toStdWString()));
+    store.load();
+    qint64 pending = 0;
+    for (const auto& [id, t] : store.targets()) {
+        Q_UNUSED(id);
+        pending += static_cast<qint64>(t.pending.size());
+    }
+    out.insert(QStringLiteral("traversed"), store.totalTraversed());
+    out.insert(QStringLiteral("total"), store.totalTraversed() + 0); // 由 target.total 汇总
+    qint64 total = 0;
+    for (const auto& [id, t] : store.targets()) {
+        Q_UNUSED(id);
+        total += std::max<qint64>(t.total, 0);
+    }
+    out.insert(QStringLiteral("total"), total);
+    out.insert(QStringLiteral("pending"), pending);
+    out.insert(QStringLiteral("targets"), static_cast<int>(store.targets().size()));
+    out.insert(QStringLiteral("savedAt"), store.savedAt());
+    out.insert(QStringLiteral("resumable"), store.hasResumable());
+    return out;
+}
+
+void OnlineScanBridge::clearProgress(const QString& filePath)
 {
     if (filePath.isEmpty())
         return;
-    OnlineAttemptedStore store(std::filesystem::path(filePath.toStdWString()));
-    store.clearAll();
+    OnlineProgressStore store(std::filesystem::path(filePath.toStdWString()));
+    store.clear();
 }
 
-qlonglong OnlineScanBridge::attemptedEntryCount(const QString& filePath)
+QVariantList OnlineScanBridge::resultRecords(const QString& filePath)
+{
+    QVariantList out;
+    if (filePath.isEmpty())
+        return out;
+    OnlineResultStore store(std::filesystem::path(filePath.toStdWString()));
+    for (const auto& rec : store.records()) {
+        QVariantMap m;
+        m.insert(QStringLiteral("ssid"), QString::fromStdString(rec.ssid));
+        m.insert(QStringLiteral("bssid"), QString::fromStdString(rec.bssid));
+        m.insert(QStringLiteral("encryption"), QString::fromStdString(rec.encryption));
+        m.insert(QStringLiteral("password"), QString::fromStdString(rec.password));
+        m.insert(QStringLiteral("crackedAt"), rec.crackedAt);
+        out << m;
+    }
+    return out;
+}
+
+int OnlineScanBridge::resultCount(const QString& filePath)
 {
     if (filePath.isEmpty())
         return 0;
-    QFile f(filePath);
-    if (!f.exists())
-        return 0;
-    if (!f.open(QIODevice::ReadOnly))
-        return 0;
-    const QByteArray data = f.readAll();
-    f.close();
-    QJsonParseError err{};
-    const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject())
-        return 0;
-    qlonglong total = 0;
-    const QJsonObject obj = doc.object();
-    for (auto it = obj.begin(); it != obj.end(); ++it) {
-        if (it.value().isArray())
-            total += it.value().toArray().size();
-    }
-    return total;
+    OnlineResultStore store(std::filesystem::path(filePath.toStdWString()));
+    return store.count();
+}
+
+void OnlineScanBridge::openFolder(const QString& path)
+{
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(path);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
 QVariantMap OnlineScanBridge::interfaceToMap(const OnlineInterface& fi)
@@ -137,8 +187,7 @@ QVariantMap OnlineScanBridge::networkToMap(const OnlineNetwork& net)
         QVariantMap bm;
         bm.insert(QStringLiteral("bssid"), QString::fromStdString(b.bssid));
         bm.insert(QStringLiteral("signal"), b.signal);
-        // rowFromMap 的 best_bssid 按 rssi 取最大：netsh 文本路径无 rssi，
-        // 此处把 signal 同值透传为 rssi，保证跨网卡最强选择与首个打平口径一致。
+        // netsh 文本路径无 rssi：把 signal 同值透传为 rssi，best_bssid 选择才有一致口径。
         bm.insert(QStringLiteral("rssi"), b.signal);
         bssids << bm;
     }
@@ -155,6 +204,7 @@ void OnlineScanBridge::setScanning(bool v)
 void OnlineScanBridge::runInterfaces(OnlineScanner::RunFn run)
 {
     OnlineScanner scanner(std::move(run));
+    scanner.setCancel(&m_cancelScan);
     const OnlineInterfacesResult res = scanner.interfaces();
     QVariantList maps;
     if (res.ok) {
@@ -169,6 +219,7 @@ void OnlineScanBridge::runInterfaces(OnlineScanner::RunFn run)
 void OnlineScanBridge::runScan(OnlineScanner::RunFn run, QStringList ifaces)
 {
     OnlineScanner scanner(std::move(run));
+    scanner.setCancel(&m_cancelScan);
     const OnlineScanResult res = scanner.scanForInterfaces(ifaces);
     QVariantList maps;
     if (res.ok) {

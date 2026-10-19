@@ -29,6 +29,8 @@ class AppConfig : public QObject {
     Q_PROPERTY(QString onlinePasswordFile READ onlinePasswordFile WRITE setOnlinePasswordFile NOTIFY onlinePasswordFileChanged)
     Q_PROPERTY(QString onlineAttemptedFile READ onlineAttemptedFile WRITE setOnlineAttemptedFile NOTIFY onlineAttemptedFileChanged)
     Q_PROPERTY(QString onlineProgressFile READ onlineProgressFile WRITE setOnlineProgressFile NOTIFY onlineProgressFileChanged)
+    // 在线猜密码「已猜中」结果文件（独立于跑包 cracked.txt；5 列 Tab 文本）
+    Q_PROPERTY(QString onlineResultFile READ onlineResultFile WRITE setOnlineResultFile NOTIFY onlineResultFileChanged)
     Q_PROPERTY(QVariantList dictionaryEntries READ dictionaryEntries WRITE setDictionaryEntries NOTIFY dictionaryEntriesChanged)
     // 在线猜密码页字典列表（独立实例，持久化，启动恢复；与跑包页 dictionaryEntries 互不干扰）
     Q_PROPERTY(QVariantList onlineDictionaryEntries READ onlineDictionaryEntries WRITE setOnlineDictionaryEntries NOTIFY onlineDictionaryEntriesChanged)
@@ -72,6 +74,8 @@ public:
     void setOnlineAttemptedFile(const QString& v);
     QString onlineProgressFile() const { return m_onlineProgressFile; }
     void setOnlineProgressFile(const QString& v);
+    QString onlineResultFile() const { return m_onlineResultFile; }
+    void setOnlineResultFile(const QString& v);
     QVariantList dictionaryEntries() const { return m_dictionaryEntries; }
     void setDictionaryEntries(const QVariantList& v);
     QVariantList onlineDictionaryEntries() const { return m_onlineDictionaryEntries; }
@@ -133,6 +137,7 @@ signals:
     void onlinePasswordFileChanged();
     void onlineAttemptedFileChanged();
     void onlineProgressFileChanged();
+    void onlineResultFileChanged();
     void dictionaryEntriesChanged();
     void onlineDictionaryEntriesChanged();
     void filterSkippedChanged();
@@ -160,6 +165,7 @@ private:
     QString m_onlinePasswordFile;
     QString m_onlineAttemptedFile;
     QString m_onlineProgressFile;
+    QString m_onlineResultFile;
     QVariantList m_dictionaryEntries;
     QVariantList m_onlineDictionaryEntries;
     bool m_filterSkipped = false;

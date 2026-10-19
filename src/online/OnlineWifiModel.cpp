@@ -1,6 +1,7 @@
 #include "OnlineWifiModel.h"
 
 #include <algorithm>
+#include <climits>
 
 namespace wifitools {
 
@@ -33,6 +34,9 @@ QVariant OnlineWifiModel::data(const QModelIndex& index, int role) const
     case CheckedRole:        return r.checked;
     case CrackedRole:        return r.cracked;
     case PasswordRole:       return r.password;
+    case StatusRole:         return r.status.isEmpty() ? QStringLiteral("等待") : r.status;
+    case TriedRole:          return r.tried;
+    case TotalRole:          return r.total;
     default:                 return {};
     }
 }
@@ -51,6 +55,9 @@ QHash<int, QByteArray> OnlineWifiModel::roleNames() const
         {CheckedRole,        "checked"},
         {CrackedRole,        "cracked"},
         {PasswordRole,       "password"},
+        {StatusRole,         "status"},
+        {TriedRole,          "tried"},
+        {TotalRole,          "total"},
     };
 }
 
@@ -103,6 +110,7 @@ QVariantList OnlineWifiModel::checkedTargets() const
         t.insert(QStringLiteral("ssid"), r.ssid);
         t.insert(QStringLiteral("authentication"), r.authentication);
         t.insert(QStringLiteral("encryption"), r.encryption);
+        t.insert(QStringLiteral("bssid"), r.bssid);
         out << t;
     }
     return out;
@@ -122,7 +130,51 @@ void OnlineWifiModel::setCracked(const QString& ssid, const QString& password)
             continue;
         m_rows[i].cracked = true;
         m_rows[i].password = password;
-        emit dataChanged(index(i, 0), index(i, 0), {CrackedRole, PasswordRole});
+        m_rows[i].status = QStringLiteral("已猜中");
+        emit dataChanged(index(i, 0), index(i, 0), {CrackedRole, PasswordRole, StatusRole});
+    }
+}
+
+void OnlineWifiModel::setCracked(const QString& bssid, const QString& ssid, const QString& password)
+{
+    const QString id = identityOf(bssid, ssid);
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
+            continue;
+        m_rows[i].cracked = true;
+        m_rows[i].password = password;
+        m_rows[i].status = QStringLiteral("已猜中");
+        emit dataChanged(index(i, 0), index(i, 0), {CrackedRole, PasswordRole, StatusRole});
+    }
+}
+
+void OnlineWifiModel::setTargetStatus(const QString& identity, const QString& ssid,
+                                      const QString& status, qint64 tried, qint64 total,
+                                      const QString& note)
+{
+    const QString id = identity.isEmpty() ? ssid : identity;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
+            continue;
+        m_rows[i].status = status;
+        m_rows[i].tried = tried;
+        m_rows[i].total = total;
+        Q_UNUSED(note);
+        emit dataChanged(index(i, 0), index(i, 0), {StatusRole, TriedRole, TotalRole});
+    }
+}
+
+void OnlineWifiModel::applyCrackedRecords(const QVariantList& records)
+{
+    for (const QVariant& v : records) {
+        const QVariantMap m = v.toMap();
+        const QString bssid = m.value(QStringLiteral("bssid")).toString();
+        const QString ssid = m.value(QStringLiteral("ssid")).toString();
+        const QString password = m.value(QStringLiteral("password")).toString();
+        if (ssid.isEmpty())
+            continue;
+        // 有 BSSID 时只按 BSSID 命中（同名不同 AP 不互相污染）；旧记录无 BSSID 才退回 SSID。
+        setCracked(bssid, ssid, password);
     }
 }
 
@@ -155,6 +207,11 @@ QString OnlineWifiModel::formatFrequency(const QString& value)
     return QStringLiteral("%1 MHz").arg(mhz);
 }
 
+QString OnlineWifiModel::identityOf(const QString& bssid, const QString& ssid)
+{
+    return bssid.isEmpty() ? ssid : bssid;
+}
+
 OnlineWifiRow OnlineWifiModel::rowFromNet(const OnlineNetwork& n)
 {
     OnlineWifiRow r;
@@ -162,7 +219,6 @@ OnlineWifiRow OnlineWifiModel::rowFromNet(const OnlineNetwork& n)
     r.signal = n.signal;
     r.authentication = QString::fromStdString(n.authentication);
     r.encryption = QString::fromStdString(n.encryption);
-    // netsh 文本路径无 rssi/channel/frequency；bssid 取首个（max 打平取首个口径）
     if (!n.bssids.empty())
         r.bssid = QString::fromStdString(n.bssids.front().bssid);
     return r;
@@ -180,7 +236,6 @@ OnlineWifiRow OnlineWifiModel::rowFromMap(const QVariantMap& m)
     r.frequency = m.value(QStringLiteral("frequency")).toString();
     const QVariantList bssids = m.value(QStringLiteral("bssids")).toList();
     if (!bssids.isEmpty()) {
-        // best_bssid 口径：按 rssi 最大，缺失按 -1000（与 NeTools max 一致，打平取首个）
         int bestIdx = 0;
         long long bestRssi = LLONG_MIN;
         for (int i = 0; i < bssids.size(); ++i) {
@@ -211,12 +266,19 @@ OnlineWifiRow OnlineWifiModel::rowFromMap(const QVariantMap& m)
 void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
 {
     QSet<QString> keepChecked;
-    QHash<QString, QString> keepCracked; // ssid -> password
+    QHash<QString, QString> keepCracked; // identity -> password
+    QHash<QString, QString> keepStatus;
+    QHash<QString, QPair<qint64, qint64>> keepCounts;
     for (const OnlineWifiRow& r : m_rows) {
+        const QString id = identityOf(r.bssid, r.ssid);
         if (r.checked)
-            keepChecked.insert(r.ssid);
-        if (r.cracked && !keepCracked.contains(r.ssid))
-            keepCracked.insert(r.ssid, r.password);
+            keepChecked.insert(id);
+        if (r.cracked && !keepCracked.contains(id))
+            keepCracked.insert(id, r.password);
+        if (!r.status.isEmpty()) {
+            keepStatus.insert(id, r.status);
+            keepCounts.insert(id, {r.tried, r.total});
+        }
     }
     std::stable_sort(rows.begin(), rows.end(), [](const OnlineWifiRow& a, const OnlineWifiRow& b) {
         return a.signal > b.signal;
@@ -225,10 +287,17 @@ void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
     m_rows.clear();
     m_rows.reserve(static_cast<int>(rows.size()));
     for (auto& r : rows) {
-        r.checked = keepChecked.contains(r.ssid);
-        if (keepCracked.contains(r.ssid)) {
+        const QString id = identityOf(r.bssid, r.ssid);
+        r.checked = keepChecked.contains(id);
+        if (keepCracked.contains(id)) {
             r.cracked = true;
-            r.password = keepCracked.value(r.ssid);
+            r.password = keepCracked.value(id);
+        }
+        if (keepStatus.contains(id)) {
+            r.status = keepStatus.value(id);
+            const auto counts = keepCounts.value(id);
+            r.tried = counts.first;
+            r.total = counts.second;
         }
         m_rows.push_back(std::move(r));
     }

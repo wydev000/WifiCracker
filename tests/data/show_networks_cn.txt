@@ -3,7 +3,7 @@
 
 SSID 1 : 测试网络
     网络类型                : Infrastructure
-    身份验证                : WPA2-Personal
+    身份验证                : WPA2-个人
     加密                    : CCMP
     BSSID 1                 : 8e:45:cc:64:9e:c7
          信号               : 72%
