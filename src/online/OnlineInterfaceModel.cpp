@@ -100,6 +100,20 @@ QStringList OnlineInterfaceModel::checkedNames() const
     return out;
 }
 
+QVariantList OnlineInterfaceModel::checkedInterfaces() const
+{
+    QVariantList out;
+    for (const Row& r : m_rows) {
+        if (r.checked) {
+            QVariantMap m;
+            m.insert(QStringLiteral("name"), r.name);
+            m.insert(QStringLiteral("description"), r.description);
+            out.append(m);
+        }
+    }
+    return out;
+}
+
 void OnlineInterfaceModel::setInterfaceMaps(const QVariantList& ifs)
 {
     std::vector<OnlineInterface> vec;

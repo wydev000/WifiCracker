@@ -194,8 +194,8 @@ ApplicationWindow {
             let level = 0
             if (line.startsWith("[错误]")) level = 3
             else if (line.startsWith("[警告]")) level = 2
-            else if (line.startsWith("[信息]")) level = 0
             else if (line.includes("成功")) level = 1
+            else if (line.startsWith("[信息]")) level = 0
             onlineGuessPage.appendLog(line, level)
         }
         onProgressChanged: (msg) => {

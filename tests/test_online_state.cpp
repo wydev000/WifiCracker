@@ -628,6 +628,29 @@ private slots:
         QVERIFY(!store.passwordFor("", "").has_value());
     }
 
+    void resultExactMatching()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::filesystem::path file = fsPath(dir, QStringLiteral("已猜中.txt"));
+        OnlineResultStore store(file);
+
+        OnlineCrackedRecord legacy; // 旧库迁移记录：没有 BSSID，identity == "MyHome"
+        legacy.ssid = "MyHome";
+        legacy.password = "oldpwd";
+        QVERIFY(store.add(legacy));
+
+        // passwordFor 具有历史回退能力
+        QCOMPARE(store.passwordFor("aa:bb:cc:dd:ee:ff", "MyHome").value_or(""), std::string("oldpwd"));
+        // 但 hasExact / passwordForExact 绝不会将带有不同 BSSID 的 target 判定为已破解
+        QVERIFY(!store.hasExact("aa:bb:cc:dd:ee:ff"));
+        QVERIFY(!store.passwordForExact("aa:bb:cc:dd:ee:ff").has_value());
+
+        // 当 identity 精确一致时命中
+        QVERIFY(store.hasExact("MyHome"));
+        QCOMPARE(store.passwordForExact("MyHome").value_or(""), std::string("oldpwd"));
+    }
+
     void resultMissingCreatesHeader()
     {
         QTemporaryDir dir;

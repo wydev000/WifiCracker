@@ -41,6 +41,10 @@ public:
     using RunFn = std::function<NetshResult(const QStringList& args, int timeoutMs)>;
 
     explicit OnlineScanner(RunFn run = {});
+    OnlineScanner(const OnlineScanner&) = delete;
+    OnlineScanner& operator=(const OnlineScanner&) = delete;
+    OnlineScanner(OnlineScanner&&) = delete;
+    OnlineScanner& operator=(OnlineScanner&&) = delete;
 
     /// 取消位（可选）：默认走真实 NetshClient 时，置位会在 200ms 切片内杀掉 in-flight
     /// netsh 子进程，关闭窗口不再干等 25s 超时（P2-21）。注入 RunFn 的测试不受影响。

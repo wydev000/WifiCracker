@@ -53,24 +53,24 @@ bool readRange(const QJsonValue& value, qint64* start, qint64* end)
         if (!v.isDouble())
             return false;
         const double d = v.toDouble();
-        if (!std::isfinite(d))
+        if (!std::isfinite(d) || d < 0)
             return false;
-        *out = static_cast<qint64>(std::clamp(d, -9.0e18, 9.0e18));
+        // 允许的最大候选上限为 20,000,000，防止 ~9e18 的天文数字造成无限循环
+        *out = static_cast<qint64>(std::clamp(d, 0.0, 20000000.0));
         return true;
     };
 
+    bool ok = false;
     if (value.isArray()) {
         const QJsonArray arr = value.toArray();
-        if (arr.size() != 2)
-            return false;
-        return numeric(arr.at(0), start) && numeric(arr.at(1), end);
-    }
-    if (value.isObject()) {
+        if (arr.size() == 2)
+            ok = numeric(arr.at(0), start) && numeric(arr.at(1), end);
+    } else if (value.isObject()) {
         const QJsonObject obj = value.toObject();
-        return numeric(obj.value(QStringLiteral("start")), start)
+        ok = numeric(obj.value(QStringLiteral("start")), start)
             && numeric(obj.value(QStringLiteral("end")), end);
     }
-    return false;
+    return ok && (*end >= *start);
 }
 
 /// 段数超限时合并「最近的两段」（gap 最小的一对）。
@@ -278,6 +278,12 @@ void OnlineProgressStore::setFingerprint(const QString& fingerprint)
 }
 
 OnlineTargetProgress* OnlineProgressStore::find(const std::string& identity)
+{
+    const auto it = m_targets.find(identity);
+    return it == m_targets.end() ? nullptr : &it->second;
+}
+
+const OnlineTargetProgress* OnlineProgressStore::find(const std::string& identity) const
 {
     const auto it = m_targets.find(identity);
     return it == m_targets.end() ? nullptr : &it->second;

@@ -108,6 +108,22 @@ private slots:
         QCOMPARE(m.checkedNames().size(), 2);
     }
 
+    void interfacesCheckedInterfaces()
+    {
+        OnlineInterfaceModel m;
+        std::vector<OnlineInterface> ifs(2);
+        ifs[0].name = "WLAN";
+        ifs[0].description = "Intel Wi-Fi";
+        ifs[1].name = "WLAN 2";
+        ifs[1].description = "Realtek";
+        m.setInterfaces(ifs);
+        m.checkAll(true);
+        const QVariantList list = m.checkedInterfaces();
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list[0].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("WLAN"));
+        QCOMPARE(list[0].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("Intel Wi-Fi"));
+    }
+
     // ---- OnlineWifiModel ----
     void networksSortBySignalDesc()
     {
@@ -145,6 +161,26 @@ private slots:
         QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::CrackedRole).toBool(), true);
         QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::PasswordRole).toString(),
                  QStringLiteral("secret123"));
+    }
+
+    void setCrackedWithoutBssidFallsBackToSsid()
+    {
+        OnlineWifiModel m;
+        m.setNetworks({makeNet("A", 90)});
+        QVERIFY(!m.cracked(QStringLiteral("A")));
+        m.setCracked(QString(), QStringLiteral("A"), QStringLiteral("secret123"));
+        QVERIFY(m.cracked(QStringLiteral("A")));
+        QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::PasswordRole).toString(),
+                 QStringLiteral("secret123"));
+    }
+
+    void setTargetStatusSetsNote()
+    {
+        OnlineWifiModel m;
+        m.setNetworks({makeNet("A", 90)});
+        m.setTargetStatus(QString(), QStringLiteral("A"), QStringLiteral("待重试"), 5, 10, QStringLiteral("连接超时"));
+        QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::StatusRole).toString(), QStringLiteral("待重试"));
+        QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::NoteRole).toString(), QStringLiteral("连接超时"));
     }
 
     void checkedTargetsCarryAuthEnc()
@@ -210,8 +246,14 @@ private slots:
         m.setChecked(0, true);
         m.setFilterText(QStringLiteral("home"));
         QCOMPARE(m.filterText(), QStringLiteral("home"));
-        QCOMPARE(m.rowCount(), 2); // 不删行，只供 delegate visible
+        // P2-21: 真实过滤行，避免 ListView 空白断层
+        QCOMPARE(m.rowCount(), 1);
+        QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::SsidRole).toString(), QStringLiteral("HomeNet"));
+        // 勾选依然保留不受过滤影响
         QCOMPARE(m.checkedTargets().size(), 1);
+        // 清空过滤后恢复两行
+        m.setFilterText(QStringLiteral(""));
+        QCOMPARE(m.rowCount(), 2);
     }
 
     void networksPreserveCrackedAcrossRescan()

@@ -53,6 +53,10 @@ public:
     std::optional<std::string> passwordFor(const std::string& identity,
                                            const std::string& ssid) const;
 
+    /// 仅按 identity 精确匹配，不发生跨 AP 的 SSID 回退。
+    bool hasExact(const std::string& identity) const;
+    std::optional<std::string> passwordForExact(const std::string& identity) const;
+
     const std::vector<OnlineCrackedRecord>& records() const { return m_records; }
     int count() const { return static_cast<int>(m_records.size()); }
 

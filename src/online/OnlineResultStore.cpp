@@ -260,6 +260,28 @@ std::optional<std::string> OnlineResultStore::passwordFor(const std::string& ide
     return std::nullopt;
 }
 
+bool OnlineResultStore::hasExact(const std::string& identity) const
+{
+    if (identity.empty())
+        return false;
+    for (const auto& rec : m_records) {
+        if (identityOf(rec.bssid, rec.ssid) == identity)
+            return true;
+    }
+    return false;
+}
+
+std::optional<std::string> OnlineResultStore::passwordForExact(const std::string& identity) const
+{
+    if (identity.empty())
+        return std::nullopt;
+    for (const auto& rec : m_records) {
+        if (identityOf(rec.bssid, rec.ssid) == identity)
+            return rec.password;
+    }
+    return std::nullopt;
+}
+
 bool OnlineResultStore::migrateFromLegacyJson(const std::filesystem::path& legacyFile,
                                               const std::filesystem::path& resultFile,
                                               QString* errorText)

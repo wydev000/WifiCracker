@@ -76,6 +76,7 @@ public:
     const std::map<std::string, OnlineTargetProgress>& targets() const { return m_targets; }
     /// 不存在返回 nullptr（调用方需自行判空）。
     OnlineTargetProgress* find(const std::string& identity);
+    const OnlineTargetProgress* find(const std::string& identity) const;
     /// 不存在则建一条（ssid/bssid 仅用于展示；已存在时只补全其中为空的字段）。
     OnlineTargetProgress& ensure(const std::string& identity, const std::string& ssid,
                                  const std::string& bssid);

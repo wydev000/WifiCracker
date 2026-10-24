@@ -399,7 +399,7 @@ private slots:
         QCOMPARE(store.totalTried(), qint64(0));
     }
 
-    /// 开放网络：单次尝试、无需密码，成功也不写「已猜中」（没有密码可存）。
+    /// 开放网络：单次尝试、无需密码，成功同样写「已猜中」（P1-3：password 为空，encryption 为 open）。
     void openNetworkSucceedsWithoutPassword()
     {
         Harness h;
@@ -412,7 +412,34 @@ private slots:
         QCOMPARE(h.cracked.at(0).at(0).toString(), QStringLiteral("aa:bb:cc:dd:ee:03"));
         QCOMPARE(h.cracked.at(0).at(2).toString(), QString());
         OnlineResultStore store(cfg.resultFile);
-        QCOMPARE(store.count(), 0);
+        QCOMPARE(store.count(), 1);
+        QCOMPARE(store.records().front().password, std::string(""));
+        QCOMPARE(store.records().front().encryption, std::string("open"));
+    }
+
+    /// P0-1：已猜中落盘失败时不能推进游标，状态恢复为未猜中。
+    void recordCrackedFailureRollsBackCursor()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        // 将 resultFile 指向只读/不可写目录制造写盘失败
+        const QString blocker = h.dir.filePath(QStringLiteral("blocker"));
+        QFile f(blocker);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        cfg.resultFile = std::filesystem::path((blocker + QStringLiteral("/sub/result.txt")).toStdWString());
+
+        // 尝试连接时假装成功
+        h.fake.hitOnConnect = true;
+        // 因为写盘失败，主流程应该中断退出（非0）
+        QCOMPARE(h.run(cfg), 1);
+        // 游标不能被推进为已猜中
+        const auto store = h.progress(cfg);
+        const auto* t = store.find("aa:bb:cc:dd:ee:01");
+        if (t) {
+            QVERIFY(!t->cracked);
+        }
     }
 
     /// P0-4：临时 profile 名必须是唯一名，绝不能等于 SSID（否则会删用户配置）。

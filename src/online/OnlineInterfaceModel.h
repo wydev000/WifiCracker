@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void setInterfaceMaps(const QVariantList& ifs);
     /// 已勾选的网卡名
     Q_INVOKABLE QStringList checkedNames() const;
+    /// 已勾选的网卡对象列表：[{name, description}]
+    Q_INVOKABLE QVariantList checkedInterfaces() const;
     /// 勾选/去勾一行
     Q_INVOKABLE void setChecked(int row, bool checked);
     /// 全选 / 全不选

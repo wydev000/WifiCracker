@@ -83,6 +83,7 @@ Item {
                 return
             }
             wifiModel.setNetworkMaps(maps)
+            root.loadCrackedRecords()
             root.appendLog(qsTr("扫描到 ") + maps.length + qsTr(" 个 WiFi"), 0)
         }
     }
@@ -147,7 +148,7 @@ Item {
     function startGuess() {
         if (root.running)
             return
-        const ifaces = ifaceModel.checkedNames()
+        const ifaces = ifaceModel.checkedInterfaces()
         if (ifaces.length === 0) {
             root.setPanelStatus(qsTr("请先勾选网卡"))
             root.appendLog(qsTr("[警告] 未勾选网卡，无法开始"), 2)
@@ -170,11 +171,8 @@ Item {
             root.appendLog(qsTr("[错误] 猜密码任务未就绪"), 3)
             return
         }
-        let nicMaps = []
-        for (const n of ifaces)
-            nicMaps.push({"name": n})
         root.guessRunner.setConfigMap({
-            "interfaces": nicMaps,
+            "interfaces": ifaces,
             "targets": targets,
             "dictPaths": dicts,
             // 结果/进度都在 工作目录/在线猜密码/ 下，与跑包侧零共享
@@ -506,12 +504,8 @@ Item {
                                 delegate: RowLayout {
                                     required property var model
                                     required property int index
-                                    // 过滤只隐藏行（visible + 高度归零），不删行、勾选保留
-                                    property bool rowShown: wifiFilter.text === ""
-                                        || model.ssid.toLowerCase().indexOf(wifiFilter.text.toLowerCase()) >= 0
-                                    visible: rowShown
                                     width: wifiView.width
-                                    height: visible ? 34 : 0
+                                    height: 34
                                     spacing: 6
                                     ModernCheck {
                                         themeManager: root.themeManager
@@ -561,6 +555,7 @@ Item {
                                         color: root.themeManager.textSecondary
                                     }
                                     Label {
+                                        id: statusLabel
                                         text: model.cracked ? qsTr("已猜中") : model.status
                                         font.pixelSize: 11
                                         color: model.cracked ? root.themeManager.success
@@ -569,6 +564,10 @@ Item {
                                         Layout.preferredWidth: 52
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
+                                        ToolTip.text: model.note ? model.note : ""
+                                        ToolTip.visible: statusHover.hovered && (ToolTip.text !== "")
+                                        ToolTip.delay: 400
+                                        HoverHandler { id: statusHover }
                                     }
                                 }
                             }

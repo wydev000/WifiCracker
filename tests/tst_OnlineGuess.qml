@@ -58,6 +58,9 @@ Item {
             // 首次填充默认只勾首个
             compare(m.checkedNames().length, 1)
             compare(m.checkedNames()[0], "WLAN")
+            compare(m.checkedInterfaces().length, 1)
+            compare(m.checkedInterfaces()[0].name, "WLAN")
+            compare(m.checkedInterfaces()[0].description, "WiFi 1")
             // 刷新保留勾选
             m.setChecked(1, true)
             m.setInterfaceMaps([
@@ -65,6 +68,21 @@ Item {
                 {"name": "WLAN 2", "description": "WiFi 2", "state": "disconnected"}
             ])
             compare(m.checkedNames().length, 2)
+            compare(m.checkedInterfaces().length, 2)
+        }
+
+        function test_wifiFilterReducesRowCount() {
+            let m = Qt.createQmlObject('import WifiTools; OnlineWifiModel {}', root)
+            m.setNetworkMaps([
+                {"ssid": "HomeNetwork", "signal": 80, "authentication": "WPA2", "encryption": "AES", "bssids": []},
+                {"ssid": "OfficeWiFi", "signal": 60, "authentication": "WPA2", "encryption": "AES", "bssids": []}
+            ])
+            compare(m.rowCount(), 2)
+            m.filterText = "home"
+            compare(m.rowCount(), 1)
+            compare(m.data(m.index(0, 0), 257), "HomeNetwork")
+            m.filterText = ""
+            compare(m.rowCount(), 2)
         }
 
         function test_wifiSetNetworksKeepsChecked() {
@@ -185,8 +203,8 @@ Item {
             }, 2000, "delegate 0 exists")
             filter.text = "Beta"
             tryVerify(function() {
-                let dd = list.itemAtIndex(1)
-                return dd && dd.visible
+                let dd = list.itemAtIndex(0)
+                return dd && dd.visible && list.count === 1
             }, 1000, "filtered delegate visible")
             compare(page.onlineWifiModel.checkedTargets().length, 1)
             compare(page.onlineWifiModel.checkedTargets()[0].ssid, "AlphaNet")

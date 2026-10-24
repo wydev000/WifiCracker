@@ -99,9 +99,12 @@ FileLoadResult load(const std::filesystem::path& file)
 
     std::error_code ec;
     const bool exists = std::filesystem::exists(file, ec);
-    if (ec || !exists) {
-        // 不存在，或连「存在性」都查不了（权限/坏路径）——都按「没有」处理，
-        // 因为没有可信内容可以读，也没有被破坏的内容需要隔离。
+    if (ec) {
+        // 存在性查询出错（权限不足、IO 异常等）：视作不可信/损坏，避免误判为 Missing 导致被新建覆盖
+        result.status = FileLoadStatus::Corrupt;
+        return result;
+    }
+    if (!exists) {
         result.status = FileLoadStatus::Missing;
         return result;
     }

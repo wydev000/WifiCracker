@@ -14,14 +14,50 @@ int OnlineWifiModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid())
         return 0;
-    return m_rows.size();
+    return m_filterText.isEmpty() ? m_rows.size() : m_filteredIndices.size();
+}
+
+int OnlineWifiModel::actualIndex(int viewRow) const
+{
+    if (m_filterText.isEmpty())
+        return viewRow;
+    if (viewRow < 0 || viewRow >= m_filteredIndices.size())
+        return -1;
+    return m_filteredIndices[viewRow];
+}
+
+int OnlineWifiModel::viewIndex(int actualRow) const
+{
+    if (m_filterText.isEmpty())
+        return actualRow;
+    for (int i = 0; i < m_filteredIndices.size(); ++i) {
+        if (m_filteredIndices[i] == actualRow)
+            return i;
+    }
+    return -1;
+}
+
+void OnlineWifiModel::updateFiltered()
+{
+    m_filteredIndices.clear();
+    if (m_filterText.isEmpty())
+        return;
+    const QString pattern = m_filterText.toLower();
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].ssid.toLower().contains(pattern)) {
+            m_filteredIndices.push_back(i);
+        }
+    }
 }
 
 QVariant OnlineWifiModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+    if (!index.isValid())
         return {};
-    const OnlineWifiRow& r = m_rows[index.row()];
+    const int actual = actualIndex(index.row());
+    if (actual < 0 || actual >= m_rows.size())
+        return {};
+    const OnlineWifiRow& r = m_rows[actual];
     switch (role) {
     case SsidRole:           return r.ssid;
     case SignalRole:         return r.signal;
@@ -37,6 +73,7 @@ QVariant OnlineWifiModel::data(const QModelIndex& index, int role) const
     case StatusRole:         return r.status.isEmpty() ? QStringLiteral("等待") : r.status;
     case TriedRole:          return r.tried;
     case TotalRole:          return r.total;
+    case NoteRole:           return r.note;
     default:                 return {};
     }
 }
@@ -58,17 +95,21 @@ QHash<int, QByteArray> OnlineWifiModel::roleNames() const
         {StatusRole,         "status"},
         {TriedRole,          "tried"},
         {TotalRole,          "total"},
+        {NoteRole,           "note"},
     };
 }
 
 bool OnlineWifiModel::setData(const QModelIndex& index, const QVariant& value, int role)
 {
-    if (role != CheckedRole || !index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+    if (role != CheckedRole || !index.isValid())
+        return false;
+    const int actual = actualIndex(index.row());
+    if (actual < 0 || actual >= m_rows.size())
         return false;
     const bool checked = value.toBool();
-    if (m_rows[index.row()].checked == checked)
+    if (m_rows[actual].checked == checked)
         return true;
-    m_rows[index.row()].checked = checked;
+    m_rows[actual].checked = checked;
     emit dataChanged(index, index, {CheckedRole});
     emit checkedChanged();
     return true;
@@ -118,7 +159,7 @@ QVariantList OnlineWifiModel::checkedTargets() const
 
 void OnlineWifiModel::setChecked(int row, bool checked)
 {
-    if (row < 0 || row >= m_rows.size())
+    if (row < 0 || row >= rowCount())
         return;
     setData(index(row, 0), checked, CheckedRole);
 }
@@ -131,7 +172,9 @@ void OnlineWifiModel::setCracked(const QString& ssid, const QString& password)
         m_rows[i].cracked = true;
         m_rows[i].password = password;
         m_rows[i].status = QStringLiteral("已猜中");
-        emit dataChanged(index(i, 0), index(i, 0), {CrackedRole, PasswordRole, StatusRole});
+        const int vRow = viewIndex(i);
+        if (vRow >= 0)
+            emit dataChanged(index(vRow, 0), index(vRow, 0), {CrackedRole, PasswordRole, StatusRole});
     }
 }
 
@@ -139,12 +182,20 @@ void OnlineWifiModel::setCracked(const QString& bssid, const QString& ssid, cons
 {
     const QString id = identityOf(bssid, ssid);
     for (int i = 0; i < m_rows.size(); ++i) {
-        if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
-            continue;
+        if (!bssid.isEmpty()) {
+            if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
+                continue;
+        } else {
+            // P1-1: 旧记录无 BSSID 时回退为按 SSID 匹配
+            if (m_rows[i].ssid != ssid)
+                continue;
+        }
         m_rows[i].cracked = true;
         m_rows[i].password = password;
         m_rows[i].status = QStringLiteral("已猜中");
-        emit dataChanged(index(i, 0), index(i, 0), {CrackedRole, PasswordRole, StatusRole});
+        const int vRow = viewIndex(i);
+        if (vRow >= 0)
+            emit dataChanged(index(vRow, 0), index(vRow, 0), {CrackedRole, PasswordRole, StatusRole});
     }
 }
 
@@ -156,11 +207,15 @@ void OnlineWifiModel::setTargetStatus(const QString& identity, const QString& ss
     for (int i = 0; i < m_rows.size(); ++i) {
         if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
             continue;
-        m_rows[i].status = status;
+        if (!status.isEmpty())
+            m_rows[i].status = status;
         m_rows[i].tried = tried;
         m_rows[i].total = total;
-        Q_UNUSED(note);
-        emit dataChanged(index(i, 0), index(i, 0), {StatusRole, TriedRole, TotalRole});
+        if (!note.isEmpty())
+            m_rows[i].note = note;
+        const int vRow = viewIndex(i);
+        if (vRow >= 0)
+            emit dataChanged(index(vRow, 0), index(vRow, 0), {StatusRole, TriedRole, TotalRole, NoteRole});
     }
 }
 
@@ -191,7 +246,10 @@ void OnlineWifiModel::setFilterText(const QString& text)
 {
     if (m_filterText == text)
         return;
+    beginResetModel();
     m_filterText = text;
+    updateFiltered();
+    endResetModel();
     emit filterTextChanged();
 }
 
@@ -301,6 +359,7 @@ void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
         }
         m_rows.push_back(std::move(r));
     }
+    updateFiltered();
     endResetModel();
     emit checkedChanged();
 }

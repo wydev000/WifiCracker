@@ -80,10 +80,7 @@ OnlineGuessRunner::~OnlineGuessRunner()
     m_cancel.store(true);
     m_paused.store(false);
     if (m_worker.joinable()) {
-        if (std::this_thread::get_id() != m_worker.get_id())
-            m_worker.join();
-        else
-            m_worker.detach();
+        m_worker.join();
     }
 }
 
@@ -191,20 +188,31 @@ void OnlineGuessRunner::start()
     if (m_worker.joinable())
         m_worker.join();
     m_running.store(true);
-    m_worker = std::thread([this] {
-        // 候选表/并集在大字典下可能抛 bad_alloc：不能让异常穿过线程边界直接 terminate
-        //（那样断点不落、临时配置残留），统一转成「失败退出 + 明确日志」。
-        try {
-            run();
-        } catch (const std::exception& e) {
-            emit logMessage(QStringLiteral("[错误] 任务异常终止：%1")
-                                .arg(QString::fromUtf8(e.what())));
-            finishLocked(1, QStringLiteral("已取消"));
-        } catch (...) {
-            emit logMessage(QStringLiteral("[错误] 任务异常终止（未知错误）"));
-            finishLocked(1, QStringLiteral("已取消"));
-        }
-    });
+    try {
+        m_worker = std::thread([this] {
+            // 候选表/并集在大字典下可能抛 bad_alloc：不能让异常穿过线程边界直接 terminate
+            //（那样断点不落、临时配置残留），统一转成「失败退出 + 明确日志」。
+            try {
+                run();
+            } catch (const std::exception& e) {
+                emit logMessage(QStringLiteral("[错误] 任务异常终止：%1")
+                                    .arg(QString::fromUtf8(e.what())));
+                finishLocked(1, QStringLiteral("出错"));
+            } catch (...) {
+                emit logMessage(QStringLiteral("[错误] 任务异常终止（未知错误）"));
+                finishLocked(1, QStringLiteral("出错"));
+            }
+        });
+    } catch (const std::exception& e) {
+        m_running.store(false);
+        emit logMessage(QStringLiteral("[错误] 启动工作线程失败：%1")
+                            .arg(QString::fromUtf8(e.what())));
+        emit finished(1);
+    } catch (...) {
+        m_running.store(false);
+        emit logMessage(QStringLiteral("[错误] 启动工作线程失败（未知错误）"));
+        emit finished(1);
+    }
 }
 
 void OnlineGuessRunner::cancel()
@@ -333,16 +341,20 @@ bool OnlineGuessRunner::waitIfPaused()
             emit logMessage(QStringLiteral("任务已取消"));
             return true;
         }
+        if (m_stopAll.load() || m_fatal.load()) {
+            return true;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    return m_cancel.load();
+    return m_cancel.load() || m_stopAll.load() || m_fatal.load();
 }
 
 void OnlineGuessRunner::finishLocked(int exitCode, const QString& statusText)
 {
     m_running.store(false);
     m_statusCachePct = -1;
-    Q_UNUSED(statusText);
+    if (!statusText.isEmpty())
+        emit progressChanged(statusText);
     emit finished(exitCode);
 }
 
@@ -432,25 +444,23 @@ bool OnlineGuessRunner::recordCracked(const OnlineGuessConfig& cfg, const Target
 {
     std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
     const QString sid = ssidQ(t.target.ssid);
-    if (password.has_value()) {
-        if (m_results && !cfg.resultFile.empty()) {
-            OnlineCrackedRecord rec;
-            rec.ssid = t.target.ssid;
-            rec.bssid = t.target.bssid;
-            rec.encryption = t.target.encryption;
-            rec.password = *password;
-            rec.crackedAt = nowIso();
-            // add() 的 false 既可能是「去重命中」也可能是「写盘失败」；两者混为一谈会把
-            // 「同一个 AP 再次猜中同一密码」（重跑/重复勾选）误判成写盘失败并中止任务。
-            // 先用 passwordFor 判重：已有同一密码 = 幂等成功，不再 add。
-            const auto existing = m_results->passwordFor(t.identity, t.target.ssid);
-            const bool duplicate = existing.has_value() && *existing == *password;
-            if (!duplicate && !m_results->add(rec)) {
-                emit logMessage(QStringLiteral("[错误] 无法写入已猜中文件：%1")
-                                    .arg(QString::fromStdWString(cfg.resultFile.wstring())));
-                m_fatal = true;
-                return false;
-            }
+    if (m_results && !cfg.resultFile.empty()) {
+        OnlineCrackedRecord rec;
+        rec.ssid = t.target.ssid;
+        rec.bssid = t.target.bssid;
+        rec.encryption = t.isOpen ? "open" : t.target.encryption;
+        rec.password = password.value_or("");
+        rec.crackedAt = nowIso();
+        // add() 的 false 既可能是「去重命中」也可能是「写盘失败」；两者混为一谈会把
+        // 「同一个 AP 再次猜中同一密码」（重跑/重复勾选）误判成写盘失败并中止任务。
+        // 先用 passwordForExact 判重：已有同一密码 = 幂等成功，不再 add。
+        const auto existing = m_results->passwordForExact(t.identity);
+        const bool duplicate = existing.has_value() && *existing == rec.password;
+        if (!duplicate && !m_results->add(rec)) {
+            emit logMessage(QStringLiteral("[错误] 无法写入已猜中文件：%1")
+                                .arg(QString::fromStdWString(cfg.resultFile.wstring())));
+            m_fatal = true;
+            return false;
         }
     }
     ++m_crackedCount;
@@ -529,10 +539,14 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::waitConnected(
                         return {AttemptOutcome::Unresolved,
                                 QStringLiteral("本机已有同名 WiFi 的其它配置正在连接，不能判定")};
                     }
-                    if (prof.empty() && !m_warnedProfileFallback) {
-                        m_warnedProfileFallback = true;
-                        emit logMessage(QStringLiteral(
-                            "[警告] netsh 未返回「配置文件」列，成功判定退化为 SSID+状态"));
+                    if (prof.empty()) {
+                        if (!m_warnedProfileFallback) {
+                            m_warnedProfileFallback = true;
+                            emit logMessage(QStringLiteral(
+                                "[警告] netsh 未返回「配置文件」列，无法确认是否本次临时配置，保守判定为待重试"));
+                        }
+                        return {AttemptOutcome::Unresolved,
+                                QStringLiteral("netsh 未返回配置文件列，无法确认是否本次配置")};
                     }
                     return {AttemptOutcome::Hit, QString()};
                 }
@@ -735,6 +749,11 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
     }
 
     if (info.outcome == AttemptOutcome::Hit) {
+        // 先写结果文件：若写盘失败，不推进游标、不标 cracked，安全回滚
+        if (!recordCracked(cfg, t, pw)) {
+            setTargetStatus(t, QStringLiteral("待重试"), QStringLiteral("写入已猜中文件失败"));
+            return false;
+        }
         t.cracked = true;
         t.completed = true;
         {
@@ -744,8 +763,6 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
             updateTraversedLocked();
         }
         setTargetStatus(t, QStringLiteral("已猜中"));
-        if (!recordCracked(cfg, t, pw))
-            return false;
         if (cfg.stopOnFirstSuccess) {
             // 与 cancel 区分：这是「已成功、其余不用再试」，不算用户取消。
             m_stopAll.store(true);
@@ -763,9 +780,10 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
         {
             std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
             prog.cursor = pos + 1;
-            // 收尾重试后仍不确定 → 继续留在 pending（下次续跑再试），绝不静默丢掉。
-            // 落盘「具体哪几条没判定清楚」靠的是位置区间，密码本身永不入进度文件。
-            prog.addPending(pos, pos + 1);
+            // 开放网络无需密码候选，不应加入 pending 待重试区间（避免死循环弹续跑）
+            if (!t.isOpen) {
+                prog.addPending(pos, pos + 1);
+            }
             updateTraversedLocked();
         }
         setTargetStatus(t, QStringLiteral("待重试"), info.detail);
@@ -861,20 +879,29 @@ void OnlineGuessRunner::runParallelPasswordOuter(
             nextTask.store(0);
             pool.clear();
             const size_t workers = std::min<size_t>(ifaces.size(), tasks.size());
-            for (size_t wi = 0; wi < workers; ++wi) {
-                const std::vector<QString> mine{ifaces[wi]};
-                pool.emplace_back([&, mine] {
-                    auto last = std::chrono::steady_clock::now() - std::chrono::hours(1);
-                    for (;;) {
-                        if (m_cancel.load() || m_stopAll.load() || m_fatal.load())
-                            return;
-                        const size_t i = nextTask.fetch_add(1);
-                        if (i >= tasks.size())
-                            return;
-                        RoundTask& tk = tasks[i];
-                        processPosition(ops, cfg, dictName, mine, *tk.target, tk.pos, false, last);
-                    }
-                });
+            try {
+                for (size_t wi = 0; wi < workers; ++wi) {
+                    const std::vector<QString> mine{ifaces[wi]};
+                    pool.emplace_back([&, mine] {
+                        auto last = std::chrono::steady_clock::now() - std::chrono::hours(1);
+                        for (;;) {
+                            if (m_cancel.load() || m_stopAll.load() || m_fatal.load())
+                                return;
+                            const size_t i = nextTask.fetch_add(1);
+                            if (i >= tasks.size())
+                                return;
+                            RoundTask& tk = tasks[i];
+                            processPosition(ops, cfg, dictName, mine, *tk.target, tk.pos, false, last);
+                        }
+                    });
+                }
+            } catch (...) {
+                m_fatal.store(true);
+                for (auto& th : pool) {
+                    if (th.joinable())
+                        th.join();
+                }
+                throw;
             }
             for (auto& th : pool)
                 th.join();
@@ -892,6 +919,10 @@ void OnlineGuessRunner::runParallelPasswordOuter(
             continue;
         auto last = std::chrono::steady_clock::now() - std::chrono::hours(1);
         processPosition(ops, cfg, dictName, ifaces, t, 0, false, last);
+        if (!t.cracked) {
+            t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
+            setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
+        }
     }
 
     // 仍「无法判定」的候选就地补一轮（顺序执行：数量很少）
@@ -905,11 +936,10 @@ void OnlineGuessRunner::runParallelPasswordOuter(
             t.progress->pending.clear();
             auto last = std::chrono::steady_clock::now() - std::chrono::hours(1);
             for (const auto& r : ranges) {
-                for (qint64 pos = r.start; pos < r.end; ++pos) {
+                const qint64 endPos = std::min(r.end, t.progress->total);
+                for (qint64 pos = std::max<qint64>(0, r.start); pos < endPos; ++pos) {
                     if (m_cancel.load() || m_fatal || m_stopAll.load())
                         break;
-                    if (pos >= t.progress->total)
-                        continue;
                     if (!processPosition(ops, cfg, dictName, ifaces, t, pos, true, last))
                         break;
                 }
@@ -938,60 +968,115 @@ void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuess
             if (t.authClass == AuthClass::Unsupported || !t.progress || t.cracked)
                 continue;
             const QString sid = ssidQ(t.target.ssid);
+            bool alreadyFinished = false;
+            {
+                std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                alreadyFinished = (t.progress->cursor >= t.progress->total);
+            }
             if (t.isOpen) {
-                if (t.progress->cursor >= t.progress->total)
+                if (alreadyFinished)
                     continue;
                 emit logMessage(QStringLiteral("[信息] %1：尝试无需密码的网络（%2）")
                                     .arg(sid, mine.front()));
                 processPosition(ops, cfg, dictName, mine, t, 0, false, last);
+                bool completed = false;
+                {
+                    std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                    if (!t.cracked) {
+                        t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
+                        t.progress->completed = t.completed;
+                        completed = t.completed;
+                    }
+                }
                 if (!t.cracked) {
-                    t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
-                    setTargetStatus(t, t.completed ? QStringLiteral("没试出来")
-                                                   : QStringLiteral("待重试"));
+                    setTargetStatus(t, completed ? QStringLiteral("没试出来")
+                                                 : QStringLiteral("待重试"));
                 }
                 continue;
             }
-            if (t.progress->cursor >= t.progress->total) {
-                t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
-                setTargetStatus(t, t.completed ? QStringLiteral("没试出来")
-                                               : QStringLiteral("待重试"));
+            if (alreadyFinished) {
+                bool completed = false;
+                {
+                    std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                    if (!t.cracked) {
+                        t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
+                        t.progress->completed = t.completed;
+                        completed = t.completed;
+                    }
+                }
+                if (!t.cracked) {
+                    setTargetStatus(t, completed ? QStringLiteral("没试出来")
+                                                 : QStringLiteral("待重试"));
+                }
                 continue;
             }
             emit logMessage(QStringLiteral("[信息] %1 开始尝试：%2").arg(mine.front(), sid));
             setTargetStatus(t, QStringLiteral("尝试中"));
-            while (!m_cancel.load() && !m_stopAll.load() && !m_fatal.load() && !t.cracked
-                   && t.progress->cursor < t.progress->total) {
-                if (!processPosition(ops, cfg, dictName, mine, t, t.progress->cursor, false,
-                                     last))
+            for (;;) {
+                if (m_cancel.load() || m_stopAll.load() || m_fatal.load() || t.cracked)
+                    break;
+                qint64 curCursor = 0;
+                {
+                    std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                    if (t.progress->cursor >= t.progress->total)
+                        break;
+                    curCursor = t.progress->cursor;
+                }
+                if (!processPosition(ops, cfg, dictName, mine, t, curCursor, false, last))
                     break;
             }
             // 本目标的不确定候选就地重试（并行模式下不再有全局收尾重试阶段）
-            if (!t.cracked && !m_cancel.load() && !m_fatal.load() && t.progress->hasPending()) {
-                const auto ranges = t.progress->pending;
-                t.progress->pending.clear();
-                for (const auto& r : ranges) {
-                    for (qint64 pos = r.start; pos < r.end; ++pos) {
-                        if (m_cancel.load() || m_stopAll.load() || m_fatal.load() || t.cracked)
-                            break;
-                        if (pos >= t.progress->total)
-                            continue;
-                        if (!processPosition(ops, cfg, dictName, mine, t, pos, true, last))
-                            break;
-                    }
+            std::vector<OnlinePendingRange> ranges;
+            {
+                std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                if (!t.cracked && !m_cancel.load() && !m_fatal.load() && t.progress->hasPending()) {
+                    ranges = t.progress->pending;
+                    t.progress->pending.clear();
+                }
+            }
+            for (const auto& r : ranges) {
+                qint64 total = 0;
+                {
+                    std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                    total = t.progress->total;
+                }
+                const qint64 endPos = std::min(r.end, total);
+                for (qint64 pos = std::max<qint64>(0, r.start); pos < endPos; ++pos) {
+                    if (m_cancel.load() || m_stopAll.load() || m_fatal.load() || t.cracked)
+                        break;
+                    if (!processPosition(ops, cfg, dictName, mine, t, pos, true, last))
+                        break;
+                }
+            }
+            bool completed = false;
+            {
+                std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
+                if (!t.cracked) {
+                    t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
+                    t.progress->completed = t.completed;
+                    completed = t.completed;
                 }
             }
             if (!t.cracked) {
-                t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
-                setTargetStatus(t, t.completed ? QStringLiteral("没试出来")
-                                               : QStringLiteral("待重试"));
+                setTargetStatus(t, completed ? QStringLiteral("没试出来")
+                                             : QStringLiteral("待重试"));
             }
         }
     };
 
     std::vector<std::thread> pool;
     pool.reserve(ifaces.size());
-    for (size_t i = 0; i < ifaces.size(); ++i)
-        pool.emplace_back(worker, i);
+    try {
+        for (size_t i = 0; i < ifaces.size(); ++i)
+            pool.emplace_back(worker, i);
+    } catch (...) {
+        m_fatal.store(true);
+        for (auto& th : pool) {
+            if (th.joinable())
+                th.join();
+        }
+        throw;
+    }
     for (auto& th : pool)
         th.join();
     emit logMessage(QStringLiteral("[信息] 多网卡并行结束（%1 张网卡）").arg(ifaces.size()));
@@ -1105,7 +1190,7 @@ void OnlineGuessRunner::run()
         if (cfg.dictPaths.empty())
             emit logMessage(QStringLiteral("[警告] 请勾选至少一个字典"));
         emit logMessage(QStringLiteral("任务结束"));
-        finishLocked(1, QStringLiteral("已取消"));
+        finishLocked(1, QStringLiteral("配置缺失"));
         return;
     }
 
@@ -1121,7 +1206,7 @@ void OnlineGuessRunner::run()
         if (ec) {
             emit logMessage(QStringLiteral("[错误] 临时目录不可写：%1")
                                 .arg(QString::fromStdWString(cfg.tempDir.wstring())));
-            finishLocked(1, QStringLiteral("已取消"));
+            finishLocked(1, QStringLiteral("临时目录不可写"));
             return;
         }
     }
@@ -1139,7 +1224,9 @@ void OnlineGuessRunner::run()
             bool writable = !ec;
             if (writable) {
                 std::error_code probeEc;
-                const auto probe = parent / L".wifitools-write-test";
+                const auto probe = parent / (L".wifitools-write-test-"
+                    + std::to_wstring(QCoreApplication::applicationPid()) + L"-"
+                    + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
                 {
                     std::ofstream probeOut(probe, std::ios::binary | std::ios::trunc);
                     writable = static_cast<bool>(probeOut);
@@ -1149,7 +1236,7 @@ void OnlineGuessRunner::run()
             if (!writable) {
                 emit logMessage(QStringLiteral("[错误] 输出目录不可写：%1")
                                     .arg(QString::fromStdWString(parent.wstring())));
-                finishLocked(1, QStringLiteral("已取消"));
+                finishLocked(1, QStringLiteral("输出目录不可写"));
                 return;
             }
         }
@@ -1168,8 +1255,7 @@ void OnlineGuessRunner::run()
 
     // 2. 结果存储（已猜中.txt）+ 旧密码库迁移 + 旧明文已试记录停用
     if (!cfg.resultFile.empty()) {
-        if (cfg.legacyPasswordFile != std::filesystem::path{} && !cfg.legacyPasswordFile.empty()
-            && !std::filesystem::exists(cfg.resultFile)) {
+        if (!cfg.legacyPasswordFile.empty() && std::filesystem::exists(cfg.legacyPasswordFile)) {
             QString err;
             if (OnlineResultStore::migrateFromLegacyJson(cfg.legacyPasswordFile, cfg.resultFile,
                                                          &err)) {
@@ -1185,7 +1271,7 @@ void OnlineGuessRunner::run()
                                 "[错误] 已猜中文件损坏，已备份为：%1。为防覆盖数据，本次不运行。")
                                 .arg(m_results->corruptBackup()));
             emit logMessage(QStringLiteral("任务结束"));
-            finishLocked(1, QStringLiteral("已取消"));
+            finishLocked(1, QStringLiteral("结果文件损坏"));
             return;
         }
     }
@@ -1196,8 +1282,22 @@ void OnlineGuessRunner::run()
         std::filesystem::path target = retired;
         target += L".retired";
         std::filesystem::rename(retired, target, ec);
-        emit logMessage(QStringLiteral("[信息] 旧版已试记录已停用（改为按 WiFi 断点续跑）：%1")
-                            .arg(QString::fromStdWString(target.wstring())));
+        if (!ec) {
+            emit logMessage(QStringLiteral("[信息] 旧版已试记录已停用（改为按 WiFi 断点续跑）：%1")
+                                .arg(QString::fromStdWString(target.wstring())));
+        } else {
+            emit logMessage(QStringLiteral("[警告] 旧版已试记录停用改名失败：%1")
+                                .arg(QString::fromStdString(ec.message())));
+        }
+    }
+    if (!cfg.legacyPasswordFile.empty()) {
+        const auto legacyProgress = cfg.legacyPasswordFile.parent_path() / "online_progress.json";
+        if (std::filesystem::exists(legacyProgress)) {
+            std::error_code ec;
+            auto target = legacyProgress;
+            target += L".retired";
+            std::filesystem::rename(legacyProgress, target, ec);
+        }
     }
 
     // 3. 读字典（流式；BOM 剥离；保留首尾空格——用户要原样试）
@@ -1216,8 +1316,15 @@ void OnlineGuessRunner::run()
             for (std::filesystem::recursive_directory_iterator it(p, dirEc), end;
                  !dirEc && it != end; it.increment(dirEc)) {
                 std::error_code fileEc;
-                if (it->is_regular_file(fileEc))
-                    found.push_back(it->path());
+                if (it->is_regular_file(fileEc)) {
+                    std::string ext = it->path().extension().string();
+                    for (auto& c : ext)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if (ext == ".txt" || ext == ".dic" || ext == ".lst" || ext == ".list"
+                        || ext == ".dict" || ext == ".text" || ext == ".wordlist") {
+                        found.push_back(it->path());
+                    }
+                }
             }
             std::sort(found.begin(), found.end());
             emit logMessage(QStringLiteral("[信息] 字典文件夹 %1：展开 %2 个文件")
@@ -1257,14 +1364,15 @@ void OnlineGuessRunner::run()
             std::string pw = normalizeToUtf8(raw);
             if (pw.empty())
                 continue;
-            // WPA 口令最短 8 位（64 位 hex 密钥例外）：更短的候选不可能成功，
+            const auto charCount = QString::fromUtf8(pw.data(), static_cast<qsizetype>(pw.size())).size();
+            // WPA 口令最短 8 字符（64 位 hex 密钥例外）：更短的候选不可能成功，
             // 每试一次要十几秒，直接跳过并汇总提示。
-            if (pw.size() < 8 && !OnlineProfileXml::isHexKey(pw)) {
+            if (charCount < 8 && !OnlineProfileXml::isHexKey(pw)) {
                 ++tooShort;
                 continue;
             }
             // WPA 口令上限 63 字符（64 位 hex 除外）；再长的候选 100% 连不上，直接跳过。
-            if (pw.size() > 63 && !OnlineProfileXml::isHexKey(pw)) {
+            if (charCount > 63 && !OnlineProfileXml::isHexKey(pw)) {
                 ++tooLong;
                 continue;
             }
@@ -1313,7 +1421,7 @@ void OnlineGuessRunner::run()
 
     // 5. 进度存储（v2：每 BSSID 游标）
     m_progress = std::make_unique<OnlineProgressStore>(cfg.progressFile);
-    const OnlineProgressStore::LoadResult loaded = m_progress->load();
+    const OnlineProgressStore::LoadResult loaded = m_progress->status();
     if (loaded == OnlineProgressStore::LoadResult::LegacyV1) {
         emit logMessage(QStringLiteral(
             "[警告] 检测到旧版进度文件（全局单一计数），无法映射为每 WiFi 游标，本次从头开始"
@@ -1402,16 +1510,26 @@ void OnlineGuessRunner::run()
         }
         t.progress = &m_progress->ensure(t.identity, t.target.ssid, t.target.bssid);
         t.progress->total = static_cast<qint64>(t.candidates.size());
+        // P1-7: 必须精确匹配当前 AP 身份（BSSID 或当无 BSSID 时的 SSID）；
+        // 旧库迁移来的 SSID-only 记录仅作为候选 0 优先尝试，不能直接将其它同名 AP 标记为 savedCracked 跳过真试
         const bool savedCracked =
-            m_results && m_results->passwordFor(t.identity, t.target.ssid).has_value();
+            m_results && m_results->hasExact(t.identity);
         t.cracked = savedCracked;
         t.progress->cracked = savedCracked;
 
         const bool resumeThis = cfg.resumeEnabled && m_progress->status()
             == OnlineProgressStore::LoadResult::V2;
         if (resumeThis) {
-            if (!savedCracked && t.progress->cursor > t.progress->total)
+            // P0-1: 一致性防卫：若 savedCracked == false 但进度里 cracked == true，视作数据不一致，重置游标与状态
+            if (!savedCracked && t.progress->cracked) {
+                t.progress->cracked = false;
+                t.progress->cursor = 0;
+                t.progress->pending.clear();
+                t.progress->completed = false;
+                t.progress->status = QStringLiteral("等待");
+            } else if (!savedCracked && t.progress->cursor > t.progress->total) {
                 t.progress->cursor = t.progress->total;
+            }
             if (savedCracked)
                 t.progress->cursor = t.progress->total;
         } else {
@@ -1474,7 +1592,7 @@ void OnlineGuessRunner::run()
         if (startK == LLONG_MAX)
             startK = 0;
         for (qint64 k = startK; k < static_cast<qint64>(unionPw.size()); ++k) {
-            if (takeGapCancel())
+            if (takeGapCancel() || m_fatal.load() || m_progressWriteFailed.load() || m_stopAll.load())
                 break;
             for (auto& t : m_targets) {
                 if (m_fatal || m_progressWriteFailed || m_cancel.load() || m_stopAll.load())
@@ -1500,6 +1618,8 @@ void OnlineGuessRunner::run()
                 if (!processPosition(ops, cfg, dictName, ifaces, t, pos, false, lastAttemptEnd))
                     break;
             }
+            if (m_fatal || m_progressWriteFailed || m_cancel.load() || m_stopAll.load())
+                break;
         }
         // 开放网络：单次尝试放在主循环之后（不占并集）
         for (auto& t : m_targets) {
@@ -1509,8 +1629,11 @@ void OnlineGuessRunner::run()
                 continue;
             if (t.progress->cursor >= t.progress->total)
                 continue;
-            if (!processPosition(ops, cfg, dictName, ifaces, t, 0, false, lastAttemptEnd))
-                break;
+            processPosition(ops, cfg, dictName, ifaces, t, 0, false, lastAttemptEnd);
+            if (!t.cracked) {
+                t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
+                setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
+            }
         }
     } else {
         // wifiOuter：WiFi → 候选
@@ -1540,7 +1663,7 @@ void OnlineGuessRunner::run()
 
     // 8.5 主循环结束：给未命中的目标落最终状态（密码试完 / 还有待重试）
     for (auto& t : m_targets) {
-        if (!t.progress || t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked)
+        if (!t.progress || t.authClass == AuthClass::Unsupported || t.cracked)
             continue;
         t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
         setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
@@ -1556,11 +1679,10 @@ void OnlineGuessRunner::run()
             const auto ranges = t.progress->pending;
             t.progress->pending.clear();
             for (const auto& r : ranges) {
-                for (qint64 pos = r.start; pos < r.end; ++pos) {
-                    if (m_cancel.load() || m_fatal)
+                const qint64 endPos = std::min(r.end, t.progress->total);
+                for (qint64 pos = std::max<qint64>(0, r.start); pos < endPos; ++pos) {
+                    if (m_cancel.load() || m_fatal || m_stopAll.load())
                         break;
-                    if (pos >= t.progress->total)
-                        continue;
                     if (!processPosition(ops, cfg, dictName, ifaces, t, pos, true, lastAttemptEnd))
                         break;
                 }
@@ -1587,20 +1709,20 @@ void OnlineGuessRunner::run()
     if (m_fatal) {
         emit logMessage(QStringLiteral("任务结束"));
         emitStatus(cfg, dictName, QStringLiteral("已停止"), QStringLiteral("出错"));
-        finishLocked(1, QStringLiteral("已取消"));
+        finishLocked(1, QStringLiteral("出错"));
         return;
     }
     if (m_setupFailures > 0 && m_triedTotal == 0) {
         emit logMessage(QStringLiteral("[错误] 没有完成任何一次真实尝试（临时配置写入失败），"
                                        "请检查临时目录权限"));
         emit logMessage(QStringLiteral("任务结束"));
-        finishLocked(1, QStringLiteral("已取消"));
+        finishLocked(1, QStringLiteral("配置失败"));
         return;
     }
     if (m_progressWriteFailed) {
         emit logMessage(QStringLiteral("[错误] 进度无法写入，任务停止（避免进度与实际不一致）"));
         emit logMessage(QStringLiteral("任务结束"));
-        finishLocked(1, QStringLiteral("已取消"));
+        finishLocked(1, QStringLiteral("进度保存失败"));
         return;
     }
 
@@ -1622,7 +1744,13 @@ void OnlineGuessRunner::run()
                                 }
                                 return n;
                             }()));
-    saveProgress(cfg);
+    if (!saveProgress(cfg) || m_progressWriteFailed.load()) {
+        emit logMessage(QStringLiteral("[错误] 最终进度保存失败，请检查磁盘空间或文件权限"));
+        emit logMessage(QStringLiteral("任务结束"));
+        emitStatus(cfg, dictName, QStringLiteral("已停止"), QStringLiteral("保存失败"));
+        finishLocked(1, QStringLiteral("保存失败"));
+        return;
+    }
     if (m_crackedCount == 0)
         emit logMessage(QStringLiteral("[警告] 所有选中 WiFi 均未猜中。"));
     else
@@ -1674,8 +1802,12 @@ QString OnlineGuessRunner::resumeInfoText()
                            .arg(t.total);
         if (t.cracked)
             line += QStringLiteral("（已猜中）");
-        if (!t.pending.empty())
-            line += QStringLiteral("，待重试 %1 个").arg(t.pending.size());
+        if (!t.pending.empty()) {
+            qint64 pendingCount = 0;
+            for (const auto& r : t.pending)
+                pendingCount += std::max<qint64>(0, r.end - r.start);
+            line += QStringLiteral("，待重试 %1 个").arg(pendingCount);
+        }
         lines << line;
     }
     if (lines.isEmpty())

@@ -26,10 +26,7 @@ OnlineScanBridge::~OnlineScanBridge()
     // 不会让「退出程序」卡满 25s（P2-21）。
     m_cancelScan.store(true);
     if (m_worker.joinable()) {
-        if (std::this_thread::get_id() != m_worker.get_id())
-            m_worker.join();
-        else
-            m_worker.detach();
+        m_worker.join();
     }
 }
 
@@ -102,19 +99,15 @@ QVariantMap OnlineScanBridge::progressSummary(const QString& filePath)
     if (filePath.isEmpty())
         return out;
     OnlineProgressStore store(std::filesystem::path(filePath.toStdWString()));
-    store.load();
     qint64 pending = 0;
-    for (const auto& [id, t] : store.targets()) {
-        Q_UNUSED(id);
-        pending += static_cast<qint64>(t.pending.size());
-    }
-    out.insert(QStringLiteral("traversed"), store.totalTraversed());
-    out.insert(QStringLiteral("total"), store.totalTraversed() + 0); // 由 target.total 汇总
     qint64 total = 0;
     for (const auto& [id, t] : store.targets()) {
         Q_UNUSED(id);
+        for (const auto& r : t.pending)
+            pending += std::max<qint64>(0, r.end - r.start);
         total += std::max<qint64>(t.total, 0);
     }
+    out.insert(QStringLiteral("traversed"), store.totalTraversed());
     out.insert(QStringLiteral("total"), total);
     out.insert(QStringLiteral("pending"), pending);
     out.insert(QStringLiteral("targets"), static_cast<int>(store.targets().size()));

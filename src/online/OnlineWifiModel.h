@@ -44,6 +44,7 @@ struct OnlineWifiRow {
     QString status;       // 等待/尝试中/已猜中/没试出来/不可猜/待重试/已取消
     qint64 tried = 0;
     qint64 total = 0;
+    QString note;
 };
 
 class OnlineWifiModel : public QAbstractListModel {
@@ -66,6 +67,7 @@ public:
         StatusRole,
         TriedRole,
         TotalRole,
+        NoteRole,
     };
 
     explicit OnlineWifiModel(QObject* parent = nullptr);
@@ -108,8 +110,12 @@ private:
     static OnlineWifiRow rowFromMap(const QVariantMap& m);
     static QString identityOf(const QString& bssid, const QString& ssid);
     void applyNetworks(std::vector<OnlineWifiRow> rows);
+    void updateFiltered();
+    int actualIndex(int viewRow) const;
+    int viewIndex(int actualRow) const;
 
     QVector<OnlineWifiRow> m_rows;
+    QVector<int> m_filteredIndices;
     QString m_filterText;
 };
 
