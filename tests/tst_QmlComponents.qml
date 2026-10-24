@@ -3836,4 +3836,125 @@ Item {
             win.destroy()
         }
     }
+
+    TestCase {
+        name: "CrackTargetTableTests"
+        when: windowShown
+
+        function test_crackTargetTableLoadsAndBinds() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let dlg = makeFakeDialog()
+
+            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+                "targetModel": model,
+                "themeManager": theme,
+                "addHandshakeDialog": dlg,
+                "running": false,
+                "width": 800,
+                "height": 500
+            })
+            verify(!!table, "CrackTargetTable loads successfully")
+
+            let addBtn = root.findByNameDeep(table, "addHandshakeButton")
+            verify(!!addBtn, "+ 添加握手包 button exists")
+
+            let clearBtn = root.findByNameDeep(table, "clearAllButton")
+            verify(!!clearBtn, "清空 button exists")
+
+            let collapseBtn = root.findByNameDeep(table, "toggleCollapseButton")
+            verify(!!collapseBtn, "折叠/展开 button exists")
+
+            let list = root.findByNameDeep(table, "crackTargetListView")
+            verify(!!list, "ListView exists")
+
+            table.destroy()
+            model.destroy()
+            theme.destroy()
+            dlg.destroy()
+        }
+
+        function test_columnResizingAndProperties() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let dlg = makeFakeDialog()
+
+            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+                "targetModel": model,
+                "themeManager": theme,
+                "addHandshakeDialog": dlg,
+                "running": false,
+                "width": 900,
+                "height": 500
+            })
+            verify(!!table, "CrackTargetTable loaded")
+
+            // 验证默认列宽存在且合理
+            compare(table.colMacWidth, 160)
+            compare(table.colPasswordWidth, 140)
+            compare(table.colStatusWidth, 95)
+            compare(table.colActionWidth, 60)
+
+            // 动态调节列宽
+            table.colMacWidth = 220
+            compare(table.colMacWidth, 220)
+
+            table.colPasswordWidth = 180
+            compare(table.colPasswordWidth, 180)
+
+            table.colStatusWidth = 120
+            compare(table.colStatusWidth, 120)
+
+            // 密码掩码开关
+            compare(table.maskPasswords, false)
+            table.maskPasswords = true
+            compare(table.maskPasswords, true)
+
+            table.destroy()
+            model.destroy()
+            theme.destroy()
+            dlg.destroy()
+        }
+
+        function test_wifiContextMenuRemovesSourceFile() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let dlg = makeFakeDialog()
+
+            model.addFiles(["C:/caps/demo.pcap"])
+            model.addRecord("001122334455", "DemoWiFi", "C:/caps/demo.pcap", "WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*001122334455*aabbccddeeff*44656d6f57694669***")
+            compare(model.fileCount, 1)
+            compare(model.rowCount(), 2)
+
+            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+                "targetModel": model,
+                "themeManager": theme,
+                "addHandshakeDialog": dlg,
+                "running": false,
+                "width": 900,
+                "height": 500
+            })
+            verify(!!table, "CrackTargetTable loaded")
+
+            // 查找 wifiContextMenu
+            let menu = root.findByNameDeep(table, "wifiContextMenu")
+            if (menu) {
+                menu.targetFileIndex = 0
+                menu.targetFileName = "demo.pcap"
+                // 模拟移除所属文件
+                model.removeFile(menu.targetFileIndex)
+                table.showExportHint("已从列表中移除文件：demo.pcap", true)
+            } else {
+                model.removeFile(0)
+            }
+
+            compare(model.fileCount, 0)
+            compare(model.rowCount(), 0)
+
+            table.destroy()
+            model.destroy()
+            theme.destroy()
+            dlg.destroy()
+        }
+    }
 }

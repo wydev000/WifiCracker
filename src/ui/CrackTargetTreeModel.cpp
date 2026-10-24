@@ -1,0 +1,1185 @@
+#include "CrackTargetTreeModel.h"
+
+#include "../filter/RanApExcluder.h"
+#include "../model/Hc22000Record.h"
+#include "../parser/CrackedListParser.h"
+#include "../quality/HandshakeQuality.h"
+#include "../utils/PathUtils.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QGuiApplication>
+#include <QClipboard>
+#include <algorithm>
+#include <unordered_map>
+
+namespace wifitools {
+
+namespace {
+
+QString normalizeMacInternal(QString mac)
+{
+    mac.remove(QLatin1Char(':'));
+    mac.remove(QLatin1Char('-'));
+    return mac.toLower();
+}
+
+QString apKey(const QString& normalizedMac, const QString& essid)
+{
+    return normalizedMac + QLatin1Char('\x1F') + essid;
+}
+
+QString apKey(const WifiNode& node)
+{
+    return apKey(normalizeMacInternal(node.mac), node.essid);
+}
+
+QString normalizePath(QString path)
+{
+    path = PathUtils::urlToLocalPath(path);
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return path;
+}
+
+} // namespace
+
+CrackTargetTreeModel::CrackTargetTreeModel(QObject* parent)
+    : QAbstractListModel(parent)
+{
+}
+
+int CrackTargetTreeModel::rowCount(const QModelIndex& parent) const
+{
+    if (parent.isValid())
+        return 0;
+    return m_visibleRows.size();
+}
+
+QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_visibleRows.size())
+        return {};
+
+    const auto& vrow = m_visibleRows[index.row()];
+    if (vrow.fileIndex < 0 || vrow.fileIndex >= m_files.size())
+        return {};
+
+    const auto& file = m_files[vrow.fileIndex];
+
+    if (vrow.type == NodeType::File) {
+        switch (role) {
+        case NodeTypeRole:         return int(NodeType::File);
+        case FilePathRole:         return file.filePath;
+        case FileNameRole:         return file.fileName;
+        case MacRole:              return QString();
+        case MacFormattedRole:     return QString();
+        case EssidRole:            return file.fileName;
+        case HandshakeTypeRole:    return QString();
+        case QualityScoreRole:     return 0;
+        case PasswordRole:         return QString();
+        case StatusRole:           return file.status;
+        case StatusCodeRole:       return -1;
+        case EnabledRole:          return file.enabled;
+        case PartiallyCheckedRole: return file.partiallyChecked;
+        case ExpandedRole:         return file.expanded;
+        case CrackedRole:          return false;
+        case SkippedRole:          return false;
+        case DuplicateRole:        return false;
+        case LineRole:             return QString();
+        case WifiCountRole:        return file.wifis.size();
+        case DedupStatsRole: {
+            if (file.status.contains(QStringLiteral("去重")))
+                return file.status;
+            return QStringLiteral("%1 个 WIFI (%2)").arg(file.wifis.size()).arg(file.status);
+        }
+        case FileIndexRole:        return vrow.fileIndex;
+        case WifiIndexRole:        return -1;
+        default:                   return {};
+        }
+    }
+
+    // NodeType::Wifi
+    if (vrow.wifiIndex < 0 || vrow.wifiIndex >= file.wifis.size())
+        return {};
+
+    const auto& wifi = file.wifis[vrow.wifiIndex];
+    const bool isRunningTarget = m_running && wifi.enabled && !wifi.duplicate
+                                 && (!m_filterSkipped || !wifi.skipped) && !wifi.cracked;
+
+    switch (role) {
+    case NodeTypeRole:         return int(NodeType::Wifi);
+    case FilePathRole:         return file.filePath;
+    case FileNameRole:         return file.fileName;
+    case MacRole:              return wifi.mac;
+    case MacFormattedRole:     return formatMac(wifi.mac);
+    case EssidRole:            return wifi.essid;
+    case HandshakeTypeRole:    return wifi.handshakeType;
+    case QualityScoreRole:     return wifi.qualityScore;
+    case PasswordRole:         return wifi.password;
+    case StatusRole: {
+        if (wifi.cracked)
+            return tr("已破解");
+        if (isRunningTarget)
+            return tr("正在跑");
+        if (wifi.duplicate)
+            return tr("重复");
+        if (wifi.skipped)
+            return tr("已跑过");
+        if (!wifi.enabled)
+            return tr("未勾选");
+        return tr("待跑");
+    }
+    case StatusCodeRole: {
+        if (wifi.cracked)
+            return 2; // Cracked
+        if (isRunningTarget)
+            return 1; // Running
+        if (wifi.duplicate)
+            return 4; // Duplicate
+        if (wifi.skipped)
+            return 3; // Skipped
+        if (!wifi.enabled)
+            return 5; // Disabled
+        return 0;     // Pending
+    }
+    case EnabledRole:          return wifi.enabled;
+    case PartiallyCheckedRole: return false;
+    case ExpandedRole:         return false;
+    case CrackedRole:          return wifi.cracked;
+    case SkippedRole:          return wifi.skipped;
+    case DuplicateRole:        return wifi.duplicate;
+    case LineRole:             return wifi.line;
+    case WifiCountRole:        return 0;
+    case DedupStatsRole:       return QString();
+    case FileIndexRole:        return vrow.fileIndex;
+    case WifiIndexRole:        return vrow.wifiIndex;
+    default:                   return {};
+    }
+}
+
+QHash<int, QByteArray> CrackTargetTreeModel::roleNames() const
+{
+    return {
+        {NodeTypeRole,         "nodeType"},
+        {FilePathRole,         "filePath"},
+        {FileNameRole,         "fileName"},
+        {MacRole,              "mac"},
+        {MacFormattedRole,     "macFormatted"},
+        {EssidRole,            "essid"},
+        {HandshakeTypeRole,    "handshakeType"},
+        {QualityScoreRole,     "qualityScore"},
+        {PasswordRole,         "password"},
+        {StatusRole,           "status"},
+        {StatusCodeRole,       "statusCode"},
+        {EnabledRole,          "enabled"},
+        {PartiallyCheckedRole, "partiallyChecked"},
+        {ExpandedRole,         "expanded"},
+        {CrackedRole,          "cracked"},
+        {SkippedRole,          "skipped"},
+        {DuplicateRole,        "duplicate"},
+        {LineRole,             "line"},
+        {WifiCountRole,        "wifiCount"},
+        {DedupStatsRole,       "dedupStats"},
+        {FileIndexRole,        "fileIndex"},
+        {WifiIndexRole,        "wifiIndex"},
+    };
+}
+
+QString CrackTargetTreeModel::normalizeMac(QString mac)
+{
+    return normalizeMacInternal(mac);
+}
+
+QString CrackTargetTreeModel::formatMac(QString mac)
+{
+    mac.remove(QLatin1Char(':'));
+    mac.remove(QLatin1Char('-'));
+    mac = mac.toUpper();
+    if (mac.size() == 12) {
+        QString out;
+        out.reserve(17);
+        for (int i = 0; i < 12; i += 2) {
+            if (i > 0)
+                out.append(QLatin1Char(':'));
+            out.append(mac.mid(i, 2));
+        }
+        return out;
+    }
+    return mac;
+}
+
+int CrackTargetTreeModel::findFileIndex(const QString& filePath) const
+{
+    const QString norm = normalizePath(filePath).toLower();
+    for (int i = 0; i < m_files.size(); ++i) {
+        if (normalizePath(m_files[i].filePath).toLower() == norm)
+            return i;
+    }
+    return -1;
+}
+
+void CrackTargetTreeModel::addFiles(const QStringList& paths)
+{
+    bool added = false;
+    for (const auto& rawPath : paths) {
+        QString norm = normalizePath(rawPath);
+        if (norm.isEmpty())
+            norm = rawPath;
+        if (findFileIndex(norm) >= 0)
+            continue;
+
+        FileNode node;
+        node.filePath = norm;
+        node.fileName = QFileInfo(norm).fileName();
+        node.status = tr("待转换");
+        node.enabled = true;
+        node.partiallyChecked = false;
+        node.expanded = true;
+        m_files.push_back(node);
+        added = true;
+    }
+
+    if (added) {
+        rebuildVisibleRows();
+        emit fileCountChanged();
+        emit selectionChanged();
+    }
+}
+
+void CrackTargetTreeModel::removeFile(int fileIndex)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+
+    m_files.removeAt(fileIndex);
+    recalculateDuplicates();
+    rebuildVisibleRows();
+
+    emit fileCountChanged();
+    emit allWifiCountChanged();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit skippedCountChanged();
+    emit selectionChanged();
+}
+
+void CrackTargetTreeModel::removeAt(int visibleRow)
+{
+    if (visibleRow < 0 || visibleRow >= m_visibleRows.size())
+        return;
+    const auto& vrow = m_visibleRows[visibleRow];
+    if (vrow.type == NodeType::File) {
+        removeFile(vrow.fileIndex);
+    }
+}
+
+void CrackTargetTreeModel::clear()
+{
+    if (m_files.isEmpty())
+        return;
+
+    m_files.clear();
+    rebuildVisibleRows();
+
+    emit fileCountChanged();
+    emit allWifiCountChanged();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit skippedCountChanged();
+    emit selectionChanged();
+}
+
+void CrackTargetTreeModel::setExpanded(int fileIndex, bool expanded)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+    if (m_files[fileIndex].expanded == expanded)
+        return;
+
+    m_files[fileIndex].expanded = expanded;
+    rebuildVisibleRows();
+}
+
+void CrackTargetTreeModel::toggleExpanded(int fileIndex)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+    setExpanded(fileIndex, !m_files[fileIndex].expanded);
+}
+
+void CrackTargetTreeModel::collapseAll()
+{
+    bool changed = false;
+    for (auto& file : m_files) {
+        if (file.expanded) {
+            file.expanded = false;
+            changed = true;
+        }
+    }
+    if (changed)
+        rebuildVisibleRows();
+}
+
+void CrackTargetTreeModel::expandAll()
+{
+    bool changed = false;
+    for (auto& file : m_files) {
+        if (!file.expanded) {
+            file.expanded = true;
+            changed = true;
+        }
+    }
+    if (changed)
+        rebuildVisibleRows();
+}
+
+void CrackTargetTreeModel::updateFileCascade(int fileIndex)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+    auto& file = m_files[fileIndex];
+    if (file.wifis.isEmpty()) {
+        file.partiallyChecked = false;
+        return;
+    }
+
+    int enabledCount = 0;
+    for (const auto& w : file.wifis) {
+        if (w.enabled)
+            ++enabledCount;
+    }
+
+    if (enabledCount == file.wifis.size()) {
+        file.enabled = true;
+        file.partiallyChecked = false;
+    } else if (enabledCount == 0) {
+        file.enabled = false;
+        file.partiallyChecked = false;
+    } else {
+        file.enabled = false;
+        file.partiallyChecked = true;
+    }
+}
+
+void CrackTargetTreeModel::setFileEnabled(int fileIndex, bool enabled)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+
+    auto& file = m_files[fileIndex];
+    file.enabled = enabled;
+    file.partiallyChecked = false;
+    for (auto& w : file.wifis)
+        w.enabled = enabled;
+
+    rebuildVisibleRows();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit selectionChanged();
+}
+
+void CrackTargetTreeModel::setWifiEnabled(int fileIndex, int wifiIndex, bool enabled)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+    auto& file = m_files[fileIndex];
+    if (wifiIndex < 0 || wifiIndex >= file.wifis.size())
+        return;
+
+    file.wifis[wifiIndex].enabled = enabled;
+    updateFileCascade(fileIndex);
+
+    rebuildVisibleRows();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit selectionChanged();
+}
+
+void CrackTargetTreeModel::setItemEnabled(int visibleRow, bool enabled)
+{
+    if (visibleRow < 0 || visibleRow >= m_visibleRows.size())
+        return;
+    const auto& vrow = m_visibleRows[visibleRow];
+    if (vrow.type == NodeType::File) {
+        setFileEnabled(vrow.fileIndex, enabled);
+    } else {
+        setWifiEnabled(vrow.fileIndex, vrow.wifiIndex, enabled);
+    }
+}
+
+void CrackTargetTreeModel::selectAll(bool enabled)
+{
+    for (auto& file : m_files) {
+        file.enabled = enabled;
+        file.partiallyChecked = false;
+        for (auto& w : file.wifis)
+            w.enabled = enabled;
+    }
+
+    rebuildVisibleRows();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit selectionChanged();
+}
+
+void CrackTargetTreeModel::invertSelection()
+{
+    for (int f = 0; f < m_files.size(); ++f) {
+        auto& file = m_files[f];
+        for (auto& w : file.wifis)
+            w.enabled = !w.enabled;
+        updateFileCascade(f);
+    }
+
+    rebuildVisibleRows();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit selectionChanged();
+}
+
+bool CrackTargetTreeModel::allEnabled() const
+{
+    if (m_files.isEmpty())
+        return true;
+    for (const auto& file : m_files) {
+        if (!file.enabled || file.partiallyChecked)
+            return false;
+    }
+    return true;
+}
+
+void CrackTargetTreeModel::setFileStatus(int fileIndex, const QString& status)
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return;
+    if (m_files[fileIndex].status == status)
+        return;
+
+    m_files[fileIndex].status = status;
+    rebuildVisibleRows();
+}
+
+void CrackTargetTreeModel::setFileStatusByPath(const QString& filePath, const QString& status)
+{
+    const int idx = findFileIndex(filePath);
+    if (idx >= 0)
+        setFileStatus(idx, status);
+}
+
+void CrackTargetTreeModel::setFileStatusByResult(const QString& inputFile, const QString& message,
+                                                bool success, int pairsWritten, int exitCode)
+{
+    Q_UNUSED(message)
+    QString st = tr("失败");
+    if (success) {
+        st = tr("已转换");
+    } else if (exitCode == 0 && pairsWritten == 0) {
+        st = tr("无握手包");
+    }
+    setFileStatusByPath(inputFile, st);
+}
+
+void CrackTargetTreeModel::setFileMergeStats(const QString& filePath, int kept, int total)
+{
+    const int dup = total - kept;
+    setFileStatusByPath(filePath, tr("去重「%1/%2」").arg(dup).arg(total));
+}
+
+void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
+                                     const QString& sourceFile, const QString& line)
+{
+    int fIdx = findFileIndex(sourceFile);
+    if (fIdx < 0) {
+        // 自动按来源文件登记 FileNode
+        FileNode fn;
+        fn.filePath = sourceFile;
+        fn.fileName = QFileInfo(sourceFile).fileName();
+        fn.status = tr("已转换");
+        fn.enabled = true;
+        fn.partiallyChecked = false;
+        fn.expanded = true;
+        m_files.push_back(fn);
+        fIdx = m_files.size() - 1;
+        emit fileCountChanged();
+    }
+
+    auto& file = m_files[fIdx];
+    // 检查本文件内是否已有该条记录
+    for (const auto& existing : file.wifis) {
+        if (!line.isEmpty() && existing.line == line)
+            return;
+        if (existing.mac.compare(mac, Qt::CaseInsensitive) == 0 && existing.essid == essid)
+            return;
+    }
+
+    WifiNode wifi;
+    wifi.mac = mac;
+    wifi.essid = essid;
+    wifi.sourceFile = sourceFile;
+    wifi.line = line;
+    wifi.enabled = file.enabled;
+
+    // 解析质量分与类型
+    if (!line.isEmpty()) {
+        auto recOpt = Hc22000Record::parse(line.toStdString());
+        if (recOpt) {
+            const auto q = HandshakeQuality::score(*recOpt);
+            wifi.handshakeType = (recOpt->type == 1) ? QStringLiteral("PMKID") : QStringLiteral("EAPOL");
+            wifi.qualityScore = std::max(0, int(q.score));
+        } else {
+            wifi.handshakeType = line.contains(QStringLiteral("PMKID")) ? QStringLiteral("PMKID") : QStringLiteral("EAPOL");
+            wifi.qualityScore = 10;
+        }
+    } else {
+        wifi.handshakeType = QStringLiteral("EAPOL");
+        wifi.qualityScore = 10;
+    }
+
+    file.wifis.push_back(wifi);
+    updateFileCascade(fIdx);
+
+    recalculateDuplicates();
+    rebuildVisibleRows();
+
+    emit allWifiCountChanged();
+    emit totalCountChanged();
+    emit crackedCountChanged();
+    emit runningCountChanged();
+    emit skippedCountChanged();
+}
+
+void CrackTargetTreeModel::recalculateDuplicates()
+{
+    // 按复合键 (MAC, ESSID) 分组评估
+    struct WifiRef {
+        int fileIndex;
+        int wifiIndex;
+        int qualityScore;
+    };
+
+    std::unordered_map<std::string, std::vector<WifiRef>> groups;
+    for (int f = 0; f < m_files.size(); ++f) {
+        for (int w = 0; w < m_files[f].wifis.size(); ++w) {
+            const auto& wifi = m_files[f].wifis[w];
+            const std::string key = apKey(wifi).toStdString();
+            groups[key].push_back({f, w, wifi.qualityScore});
+        }
+    }
+
+    for (auto& [key, list] : groups) {
+        if (list.empty())
+            continue;
+
+        // 寻找最高分。若相同，保留 fileIndex 较小、wifiIndex 较小者
+        int bestIdx = 0;
+        for (size_t i = 1; i < list.size(); ++i) {
+            if (list[i].qualityScore > list[bestIdx].qualityScore) {
+                bestIdx = int(i);
+            } else if (list[i].qualityScore == list[bestIdx].qualityScore) {
+                if (list[i].fileIndex < list[bestIdx].fileIndex ||
+                    (list[i].fileIndex == list[bestIdx].fileIndex && list[i].wifiIndex < list[bestIdx].wifiIndex)) {
+                    bestIdx = int(i);
+                }
+            }
+        }
+
+        // 检查该组是否已有密码或已被破解/跳过
+        bool anyCracked = false;
+        QString pwd;
+        bool anySkipped = false;
+        for (const auto& ref : list) {
+            const auto& w = m_files[ref.fileIndex].wifis[ref.wifiIndex];
+            if (w.cracked) {
+                anyCracked = true;
+                if (pwd.isEmpty() && !w.password.isEmpty())
+                    pwd = w.password;
+            }
+            if (w.skipped)
+                anySkipped = true;
+        }
+
+        for (size_t i = 0; i < list.size(); ++i) {
+            auto& w = m_files[list[i].fileIndex].wifis[list[i].wifiIndex];
+            w.duplicate = (int(i) != bestIdx);
+            if (anyCracked) {
+                w.cracked = true;
+                if (!pwd.isEmpty())
+                    w.password = pwd;
+            }
+            if (anySkipped) {
+                w.skipped = true;
+            }
+        }
+    }
+}
+
+void CrackTargetTreeModel::pruneToSources(const QStringList& allSources)
+{
+    QSet<QString> keep;
+    for (const auto& s : allSources)
+        keep.insert(normalizePath(s).toLower());
+
+    bool changed = false;
+    for (int i = m_files.size() - 1; i >= 0; --i) {
+        if (!keep.contains(normalizePath(m_files[i].filePath).toLower())) {
+            m_files.removeAt(i);
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        recalculateDuplicates();
+        rebuildVisibleRows();
+        emit fileCountChanged();
+        emit allWifiCountChanged();
+        emit totalCountChanged();
+        emit crackedCountChanged();
+        emit runningCountChanged();
+        emit skippedCountChanged();
+        emit selectionChanged();
+    }
+}
+
+void CrackTargetTreeModel::applyCrackedInfos(const QVariantList& infos)
+{
+    if (infos.isEmpty())
+        return;
+
+    QHash<QString, QString> pwdByKey;
+    QHash<QString, QString> pwdByLine;
+
+    for (const auto& item : infos) {
+        const auto map = item.toMap();
+        const QString line = map.value(QStringLiteral("line")).toString();
+        const QString pwd = map.value(QStringLiteral("password")).toString();
+        const QString key = map.value(QStringLiteral("key")).toString();
+
+        if (!key.isEmpty())
+            pwdByKey.insert(key, pwd);
+        if (!line.isEmpty())
+            pwdByLine.insert(line, pwd);
+    }
+
+    bool changed = false;
+    for (auto& file : m_files) {
+        for (auto& w : file.wifis) {
+            const QString k = apKey(w);
+            bool hit = false;
+            QString pwd;
+
+            if (pwdByKey.contains(k)) {
+                hit = true;
+                pwd = pwdByKey.value(k);
+            } else if (!w.line.isEmpty() && pwdByLine.contains(w.line)) {
+                hit = true;
+                pwd = pwdByLine.value(w.line);
+            }
+
+            if (hit) {
+                if (!w.cracked || (w.password.isEmpty() && !pwd.isEmpty())) {
+                    w.cracked = true;
+                    if (!pwd.isEmpty())
+                        w.password = pwd;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if (changed) {
+        recalculateDuplicates();
+        rebuildVisibleRows();
+        emit crackedCountChanged();
+        emit runningCountChanged();
+    }
+}
+
+void CrackTargetTreeModel::setCracked(const QString& mac, const QString& password)
+{
+    const QString normMac = normalizeMacInternal(mac);
+    bool changed = false;
+    for (auto& file : m_files) {
+        for (auto& w : file.wifis) {
+            if (normalizeMacInternal(w.mac) == normMac) {
+                w.cracked = true;
+                if (!password.isEmpty())
+                    w.password = password;
+                changed = true;
+            }
+        }
+    }
+
+    if (changed) {
+        recalculateDuplicates();
+        rebuildVisibleRows();
+        emit crackedCountChanged();
+        emit runningCountChanged();
+    }
+}
+
+void CrackTargetTreeModel::syncCrackedFromKeys(const QStringList& keys,
+                                               const QVariantMap& pwdByKey)
+{
+    QSet<QString> keySet;
+    for (const auto& k : keys)
+        keySet.insert(k);
+
+    bool changed = false;
+    for (auto& file : m_files) {
+        for (auto& w : file.wifis) {
+            const QString k = apKey(w);
+            const bool shouldBe = keySet.contains(k);
+            if (w.cracked != shouldBe) {
+                w.cracked = shouldBe;
+                if (!shouldBe)
+                    w.password.clear();
+                changed = true;
+            }
+            if (shouldBe && w.password.isEmpty() && pwdByKey.contains(k)) {
+                const QString p = pwdByKey.value(k).toString();
+                if (!p.isEmpty()) {
+                    w.password = p;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if (changed) {
+        recalculateDuplicates();
+        rebuildVisibleRows();
+        emit crackedCountChanged();
+        emit runningCountChanged();
+    }
+}
+
+void CrackTargetTreeModel::setSkipped(const QStringList& keys)
+{
+    QSet<QString> keySet;
+    for (const auto& k : keys)
+        keySet.insert(k);
+
+    bool changed = false;
+    for (auto& file : m_files) {
+        for (auto& w : file.wifis) {
+            const QString k = apKey(w);
+            const bool s = keySet.contains(k);
+            if (w.skipped != s) {
+                w.skipped = s;
+                changed = true;
+            }
+        }
+    }
+
+    if (changed) {
+        recalculateDuplicates();
+        rebuildVisibleRows();
+        emit skippedCountChanged();
+        emit runningCountChanged();
+    }
+}
+
+QStringList CrackTargetTreeModel::enabledFiles() const
+{
+    QStringList out;
+    for (const auto& file : m_files) {
+        if (file.enabled || file.partiallyChecked)
+            out.push_back(file.filePath);
+    }
+    return out;
+}
+
+QStringList CrackTargetTreeModel::allFiles() const
+{
+    QStringList out;
+    for (const auto& file : m_files)
+        out.push_back(file.filePath);
+    return out;
+}
+
+QStringList CrackTargetTreeModel::enabledLines() const
+{
+    QStringList lines;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (!wifi.enabled || wifi.duplicate)
+                continue;
+            if (m_filterSkipped && (wifi.skipped || wifi.cracked))
+                continue;
+            if (!wifi.line.isEmpty())
+                lines.push_back(wifi.line);
+        }
+    }
+    return lines;
+}
+
+QStringList CrackTargetTreeModel::enabledUncrackedLines() const
+{
+    QStringList lines;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (!wifi.enabled || wifi.duplicate)
+                continue;
+            if (!wifi.cracked && !wifi.line.isEmpty())
+                lines.push_back(wifi.line);
+        }
+    }
+    return lines;
+}
+
+QStringList CrackTargetTreeModel::enabledCrackedLines() const
+{
+    QStringList lines;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (!wifi.enabled || wifi.duplicate)
+                continue;
+            if (wifi.cracked && !wifi.line.isEmpty())
+                lines.push_back(wifi.line);
+        }
+    }
+    return lines;
+}
+
+QVariantList CrackTargetTreeModel::enabledCrackedRecords() const
+{
+    QVariantList records;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (wifi.enabled && !wifi.duplicate && wifi.cracked && !wifi.line.isEmpty()) {
+                QVariantMap m;
+                m[QStringLiteral("line")] = wifi.line;
+                m[QStringLiteral("password")] = wifi.password;
+                records.append(m);
+            }
+        }
+    }
+    return records;
+}
+
+QVariantMap CrackTargetTreeModel::crackedRecordByLine(const QString& line) const
+{
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (wifi.cracked && wifi.line == line) {
+                QVariantMap m;
+                m[QStringLiteral("line")] = wifi.line;
+                m[QStringLiteral("password")] = wifi.password;
+                return m;
+            }
+        }
+    }
+    return {};
+}
+
+int CrackTargetTreeModel::exportCracked(const QString& filePath,
+                                       const QString& passwordTxtPath,
+                                       const QString& crackedTxtPath) const
+{
+    std::unordered_map<std::string, std::string> pwdByKey;
+    bool needIngest = false;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (wifi.cracked && !wifi.duplicate && wifi.enabled && wifi.password.isEmpty()) {
+                needIngest = true;
+                break;
+            }
+        }
+        if (needIngest)
+            break;
+    }
+
+    if (needIngest) {
+        std::scoped_lock lk(PathUtils::historyWriteMutex());
+        auto ingest = [&](const QString& path) {
+            if (path.isEmpty() || !QFileInfo::exists(path))
+                return;
+            for (const auto& e : CrackedListParser::parseFile(PathUtils::toPath(path))) {
+                if (!e.password.empty())
+                    pwdByKey[CrackedListParser::apKey(e)] = e.password;
+            }
+        };
+        ingest(crackedTxtPath);
+        ingest(passwordTxtPath);
+    }
+
+    QStringList lines;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (!wifi.cracked || wifi.duplicate || !wifi.enabled)
+                continue;
+
+            QString essid = wifi.essid;
+            essid.replace(QLatin1Char('\r'), QLatin1Char(' '))
+                 .replace(QLatin1Char('\n'), QLatin1Char(' '))
+                 .replace(QLatin1Char('\t'), QLatin1Char(' '));
+
+            QString pwd = wifi.password;
+            if (pwd.isEmpty()) {
+                const auto it = pwdByKey.find(apKey(wifi).toStdString());
+                if (it != pwdByKey.end())
+                    pwd = QString::fromStdString(it->second);
+            }
+            lines.append(pwd.isEmpty() ? essid : essid + QLatin1Char('\t') + pwd);
+        }
+    }
+
+    if (lines.isEmpty())
+        return 0;
+    if (filePath.isEmpty())
+        return -1;
+
+    const QFileInfo info(filePath);
+    QDir().mkpath(info.absolutePath());
+
+    QFile outFile(filePath);
+    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return -1;
+
+    QByteArray data;
+    data.reserve((lines.size() * 32) + 3);
+    data.append("\xEF\xBB\xBF");
+    for (const auto& line : lines)
+        data.append(line.toUtf8()).append('\n');
+
+    if (outFile.write(data) != data.size())
+        return -1;
+
+    return lines.size();
+}
+
+void CrackTargetTreeModel::copyToClipboard(const QString& text) const
+{
+    if (auto* cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+    }
+}
+
+int CrackTargetTreeModel::runningTargetCount() const
+{
+    return runningCount();
+}
+
+QStringList CrackTargetTreeModel::activeTargetSummaries() const
+{
+    QStringList summaries;
+    for (const auto& file : m_files) {
+        for (const auto& wifi : file.wifis) {
+            if (!wifi.enabled || wifi.duplicate)
+                continue;
+            if (m_filterSkipped && (wifi.skipped || wifi.cracked))
+                continue;
+            summaries.push_back(QStringLiteral("%1 (%2)").arg(wifi.essid, formatMac(wifi.mac)));
+        }
+    }
+    return summaries;
+}
+
+int CrackTargetTreeModel::allWifiCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files)
+        count += file.wifis.size();
+    return count;
+}
+
+int CrackTargetTreeModel::totalCount() const
+{
+    // 非重复的有效总数
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (!w.duplicate)
+                ++count;
+        }
+    }
+    return count;
+}
+
+int CrackTargetTreeModel::crackedCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (!w.duplicate && w.cracked)
+                ++count;
+        }
+    }
+    return count;
+}
+
+int CrackTargetTreeModel::runningCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (m_running && w.enabled && !w.duplicate
+                && (!m_filterSkipped || !w.skipped) && !w.cracked)
+                ++count;
+        }
+    }
+    return count;
+}
+
+int CrackTargetTreeModel::skippedCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (!w.duplicate && (w.skipped || w.cracked))
+                ++count;
+        }
+    }
+    return count;
+}
+
+void CrackTargetTreeModel::setFilterSkipped(bool filter)
+{
+    if (m_filterSkipped == filter)
+        return;
+    m_filterSkipped = filter;
+    rebuildVisibleRows();
+    emit filterSkippedChanged();
+    emit runningCountChanged();
+}
+
+void CrackTargetTreeModel::setHideDuplicates(bool hide)
+{
+    if (m_hideDuplicates == hide)
+        return;
+    m_hideDuplicates = hide;
+    rebuildVisibleRows();
+    emit hideDuplicatesChanged();
+}
+
+void CrackTargetTreeModel::setHideEmpty(bool hide)
+{
+    if (m_hideEmpty == hide)
+        return;
+    m_hideEmpty = hide;
+    rebuildVisibleRows();
+    emit hideEmptyChanged();
+}
+
+void CrackTargetTreeModel::setHideParent(bool hide)
+{
+    if (m_hideParent == hide)
+        return;
+    m_hideParent = hide;
+    rebuildVisibleRows();
+    emit hideParentChanged();
+}
+
+void CrackTargetTreeModel::setRunning(bool r)
+{
+    if (m_running == r)
+        return;
+    m_running = r;
+    rebuildVisibleRows();
+    emit runningChanged();
+    emit runningCountChanged();
+}
+
+void CrackTargetTreeModel::setFilterChip(const QString& chip)
+{
+    if (m_filterChip == chip)
+        return;
+    m_filterChip = chip;
+    rebuildVisibleRows();
+    emit filterChipChanged();
+}
+
+void CrackTargetTreeModel::setSearchKeyword(const QString& keyword)
+{
+    if (m_searchKeyword == keyword)
+        return;
+    m_searchKeyword = keyword.trimmed();
+    rebuildVisibleRows();
+    emit searchKeywordChanged();
+}
+
+bool CrackTargetTreeModel::passesFilterChip(const WifiNode& wifi) const
+{
+    if (m_filterChip == QStringLiteral("running")) {
+        return m_running && wifi.enabled && !wifi.duplicate &&
+               (!m_filterSkipped || !wifi.skipped) && !wifi.cracked;
+    }
+    if (m_filterChip == QStringLiteral("cracked")) {
+        return wifi.cracked;
+    }
+    if (m_filterChip == QStringLiteral("skipped")) {
+        return wifi.skipped || wifi.cracked;
+    }
+    return true; // "all"
+}
+
+bool CrackTargetTreeModel::passesSearch(const WifiNode& wifi, const FileNode& file) const
+{
+    if (m_searchKeyword.isEmpty())
+        return true;
+    if (wifi.essid.contains(m_searchKeyword, Qt::CaseInsensitive))
+        return true;
+    if (wifi.mac.contains(m_searchKeyword, Qt::CaseInsensitive))
+        return true;
+    if (formatMac(wifi.mac).contains(m_searchKeyword, Qt::CaseInsensitive))
+        return true;
+    if (file.fileName.contains(m_searchKeyword, Qt::CaseInsensitive))
+        return true;
+    return false;
+}
+
+void CrackTargetTreeModel::rebuildVisibleRows()
+{
+    beginResetModel();
+    m_visibleRows.clear();
+
+    const bool filterActive = (m_filterChip != QStringLiteral("all") || !m_searchKeyword.isEmpty());
+
+    for (int f = 0; f < m_files.size(); ++f) {
+        const auto& file = m_files[f];
+        QVector<int> matchingWifiIndices;
+
+        for (int w = 0; w < file.wifis.size(); ++w) {
+            const auto& wifi = file.wifis[w];
+            if (m_hideDuplicates && wifi.duplicate)
+                continue;
+            if (!passesFilterChip(wifi))
+                continue;
+            if (!passesSearch(wifi, file))
+                continue;
+            matchingWifiIndices.push_back(w);
+        }
+
+        if (filterActive && matchingWifiIndices.isEmpty())
+            continue;
+
+        // 隐藏空包：根据当前是否有显示的子项来决定！
+        // 若勾选「隐藏空包」，且该文件当前没有任何显示的子 WIFI 目标（且非待转换状态），跳过展示
+        if (m_hideEmpty && matchingWifiIndices.isEmpty() && file.status != tr("待转换"))
+            continue;
+
+        // 若未开启「隐藏父项」，添加文件行
+        if (!m_hideParent) {
+            m_visibleRows.push_back({NodeType::File, f, -1});
+        }
+
+        // 若隐藏了父项，直接平铺展示所有匹配的子项；否则在展开时添加子 WIFI 行
+        if (m_hideParent || file.expanded) {
+            for (int w : matchingWifiIndices) {
+                m_visibleRows.push_back({NodeType::Wifi, f, w});
+            }
+        }
+    }
+
+    endResetModel();
+}
+
+} // namespace wifitools

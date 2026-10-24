@@ -43,6 +43,12 @@ ApplicationWindow {
     // ── 数据模型 ──
     HandshakeListModel { id: handshakeModel }
     WifiListModel { id: wifiModel }
+    CrackTargetTreeModel {
+        id: crackTargetModel
+        running: root.running
+        filterSkipped: AppConfig.filterSkipped
+        hideParent: AppConfig.hideParent
+    }
     DictionaryListModel { id: dictionaryModel }
     LogListModel { id: logModel }
     HashcatConfig { id: hashcatConfig }
@@ -118,12 +124,12 @@ ApplicationWindow {
             root.paused = p
         }
         onCrackedRecordsReady: (infos) => {
-            // 已破解文件键集命中的记录（含密码快照）→ WIFI 列表刷绿 + 右上角/状态栏计数
+            // 已破解文件键集命中的记录（含密码快照）→ 刷绿 + 右上角/状态栏计数
             wifiModel.applyCrackedInfos(infos)
+            crackTargetModel.applyCrackedInfos(infos)
         }
         onCrackedFileUpdated: () => {
-            // 实时新破解已并发入 cracked.txt → 重算绿标（幂等；不再整表 reload，
-            // 避免「已破解」卡片滚动位置重置——增量行由 crackedLinesAdded 插入）
+            // 实时新破解已并发入 cracked.txt → 重算绿标
             refreshWifiStates()
         }
         onCrackedLinesAdded: (lines) => {
@@ -131,7 +137,8 @@ ApplicationWindow {
             crackedModel.appendCrackedLines(lines)
         }
         onConvertResultReady: (inputFile, message, success, pairsWritten, exitCode) => {
-            // 更新握手包列表状态
+            // 更新握手包与层级树模型状态
+            crackTargetModel.setFileStatusByResult(inputFile, message, success, pairsWritten, exitCode)
             const normInput = root.normalizePath(inputFile)
             for (let i = 0; i < handshakeModel.rowCount(); ++i) {
                 if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normInput) { // FilePathRole
@@ -147,28 +154,30 @@ ApplicationWindow {
             }
         }
         onRecordsReady: (records) => {
-            // 转换出的握手记录进 WIFI 列表（主线程更新模型，含 hc22000 原始行）
+            // 转换出的握手记录进 WIFI 模型与层级树模型（主线程更新，含 hc22000 原始行与质量评估）
             for (const rec of records) {
                 wifiModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line)
+                crackTargetModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line)
             }
-            // 同步启用状态（新记录默认 enabled=true，需按当前勾选过滤）
+            // 同步启用状态
             wifiModel.updateEnabledState(handshakeModel.enabledFiles())
-            // 转换期间的来源文件可能已被清空/删除：迟到的记录若残留，
-            // 会用旧 MAC 去重"吃掉"再次拖入的同 AP 新文件。按当前握手包列表回收。
             wifiModel.pruneToSources(handshakeModel.allFiles())
+            crackTargetModel.pruneToSources(crackTargetModel.allFiles())
         }
         onSkippedApKeysReady: (keys) => {
-            // 转换阶段标记历史「已跑过」AP → WIFI 列表「已跳过」开关显示/过滤
+            // 转换阶段标记历史「已跑过」AP
             wifiModel.setSkipped(keys)
+            crackTargetModel.setSkipped(keys)
         }
         onMergeStatsReady: (stats) => {
-            // 每文件去重统计 → 更新握手包列表状态（如「5/10去重」）
+            // 每文件去重统计 → 更新握手包列表与层级树状态
             for (const s of stats) {
                 if (s.total <= 0)
-                    continue // 转换失败的文件保留「失败」状态
+                    continue
+                crackTargetModel.setFileMergeStats(s.filePath, s.kept, s.total)
                 const normPath = root.normalizePath(s.filePath)
                 for (let i = 0; i < handshakeModel.rowCount(); ++i) {
-                    if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normPath) { // FilePathRole
+                    if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normPath) {
                         const dup = s.total - s.kept
                         handshakeModel.setStatus(i, qsTr("去重") + "「" + dup + "/" + s.total + "」")
                         break
@@ -179,6 +188,7 @@ ApplicationWindow {
         onFinished: (code) => {
             root.running = false
             root.paused = false
+            crackTargetModel.running = false
             crackWorkspace.statusBar.statusText = code === 0 ? qsTr("完成") : qsTr("已停止")
             // 自动追加「跑过/已破解」发生在管线末尾，完成后刷新两个列表视图
             ranModel.reload()
@@ -293,7 +303,10 @@ ApplicationWindow {
             themeMode: AppConfig.themeMode
             onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
             onAddDictRequested: addDictDialog.openAtSaved()
-            onSelectAllRequested: handshakeModel.selectAll(true)
+            onSelectAllRequested: {
+                handshakeModel.selectAll(true)
+                crackTargetModel.selectAll(true)
+            }
             onClearLogRequested: logModel.clear()
             onThemeModeRequested: (mode) => { AppConfig.themeMode = mode; AppConfig.saveDefault() }
             onOpenChangelogRequested: changelogDialog.open()
@@ -342,6 +355,7 @@ ApplicationWindow {
                 id: crackWorkspace
                 handshakeModel: handshakeModel
                 wifiModel: wifiModel
+                crackTargetModel: crackTargetModel
                 dictionaryModel: dictionaryModel
                 logModel: logModel
                 hashcatConfig: hashcatConfig
@@ -509,6 +523,7 @@ ApplicationWindow {
                     AppConfig.saveDefault()
                 }
                 handshakeModel.addFiles(paths)
+                crackTargetModel.addFiles(paths)
                 root.autoConvertMerge()
             }
         }
@@ -943,7 +958,7 @@ ApplicationWindow {
     // 逻辑函数
     // ═══════════════════════════════════════════════════════════════════
     function autoConvertMerge() {
-        const files = handshakeModel.enabledFiles()
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
         if (files.length === 0)
             return
         runner.setConfigMap({
@@ -978,18 +993,15 @@ ApplicationWindow {
             errorDialog.open()
             return
         }
-        const files = handshakeModel.enabledFiles()
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
         if (files.length === 0) {
             errorDialog.showMessage(qsTr("请至少勾选一个握手包"))
             errorDialog.open()
             return
         }
-        // 跑包前按当前磁盘实况重探一遍字典可用性：添加时写下的 exists 只是当时的
-        // 快照，拔盘/删文件只有重新 stat 才知道，否则会白等一轮才被管线丢掉
+        // 跑包前按当前磁盘实况重探一遍字典可用性
         dictionaryModel.refreshExists()
         if (hashcatConfig.attackMode !== 3 && dictionaryModel.enabledPaths().length === 0) {
-            // 勾选里可能全是「不可用」的条目：这类字典会让 hashcat 秒退，
-            // 白等一轮，必须点名告诉用户是哪一条（按缺失/不可读/路径异常分状态汇总）
             errorDialog.showBadPaths(dictionaryModel.enabledBadEntries())
             errorDialog.open()
             return
@@ -1000,10 +1012,10 @@ ApplicationWindow {
             return
         }
 
-        // WIFI 列表（内存转换结果）即为待跑集合：取其勾选对应的 hc22000 行直接跑包
-        const records = wifiModel.enabledLines()
+        // 跑包目标集合：取层级树模型过滤次优重复项后的 hc22000 待跑行
+        const records = crackTargetModel.enabledLines()
         if (records.length === 0) {
-            if (wifiModel.totalCount > 0 && wifiModel.filterSkipped) {
+            if (crackTargetModel.totalCount > 0 && crackTargetModel.filterSkipped) {
                 errorDialog.showMessage(qsTr("所有 WIFI 均已跑过或已破解，无可跑项（可取消勾选「过滤跑过的」重新跑包）"))
             } else {
                 errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"))
@@ -1012,14 +1024,20 @@ ApplicationWindow {
             return
         }
 
-        // 直接开始跑包（potfile 仍由 hashcat 按 --potfile-path 写入，应用侧不再读取
-        // 它判绿；password.txt 由管线并入已破解文件驱动绿标）
+        // 打印本轮待跑目标清单（名称 + MAC）到日志首行
+        const summaries = crackTargetModel.activeTargetSummaries()
+        logModel.append(qsTr("[信息] 开始跑包，本轮待跑 %1 个目标：").arg(summaries.length), 0)
+        for (const s of summaries) {
+            logModel.append(qsTr("  • ") + s, 0)
+        }
+
         root.doStartCrack()
     }
 
     function doStartCrack() {
-        const files = handshakeModel.enabledFiles()
-        const records = wifiModel.enabledLines()
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
+        const records = crackTargetModel.enabledLines()
+        crackTargetModel.running = true
         runner.setConfigMap({
             workDir: AppConfig.workDir,
             mergedHashFile: AppConfig.convertOutput,
@@ -1055,28 +1073,31 @@ ApplicationWindow {
         syncCrackedFromCrackedList()
     }
 
-    // 从「已破解」文件收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表「已破解」标记
-    // （实时反馈，增删双向；同一 MAC 不同名字视为不同 WiFi）
+    // 从「已破解」文件收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表与层级树「已破解」标记
     function syncCrackedFromCrackedList() {
         wifiModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords())
+        crackTargetModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords())
     }
 
-    // 从两个文件模型收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表「已跑过」标记
+    // 从两个文件模型收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表与层级树「已跑过」标记
     function refreshSkipped() {
         let set = new Set()
         for (const k of ranModel.allKeys())
             set.add(k)
         for (const k of crackedModel.allKeys())
             set.add(k)
-        wifiModel.setSkipped(Array.from(set))
+        const arr = Array.from(set)
+        wifiModel.setSkipped(arr)
+        crackTargetModel.setSkipped(arr)
     }
 
-    /// 把 WIFI 列表里未破解的 AP 记录到「已跑过」中（line 为 null/空时记录全部启用的未破解项）。
-    /// 跑过列表的变化→刷新 WIFI 列表「已跑过」标记（实时反馈）
+    /// 把 WIFI 列表里未破解的 AP 记录到「已跑过」中
     function addToRanFile(line) {
-        const lines = (line && line.length > 0) ? [line] : wifiModel.enabledUncrackedLines()
+        const lines = (line && line.length > 0) ? [line]
+            : (crackTargetModel.enabledUncrackedLines().length > 0
+               ? crackTargetModel.enabledUncrackedLines() : wifiModel.enabledUncrackedLines())
         if (lines.length === 0) {
-            logModel.append("[信息] WIFI 列表没有可加入「已跑过」中的未破解 AP", 0)
+            logModel.append("[信息] 没有可加入「已跑过」中的未破解 AP", 0)
             return
         }
         const added = ranModel.appendLines(lines)
@@ -1084,17 +1105,16 @@ ApplicationWindow {
         refreshSkipped()
     }
 
-    /// 把 WIFI 列表行内加号对应的单个已破解 AP 记录到「已破解」中（追加时连带密码写入 5 字段清单格式）。
-    /// 追加后同步 WIFI 列表「已破解」标记（实时反馈）。
+    /// 把行内加号对应的单个已破解 AP 记录到「已破解」中
     function addToCrackedFile(line) {
         if (!line || line.length === 0)
             return
-        const rec = wifiModel.crackedRecordByLine(line)
+        let rec = crackTargetModel.crackedRecordByLine(line)
+        if (!rec || !rec.line)
+            rec = wifiModel.crackedRecordByLine(line)
         const records = (rec && rec.line) ? [rec] : [{ line: line, password: "" }]
         const added = crackedModel.appendCrackedRecords(records)
         logModel.append("[信息] 已追加 " + added + " 个已破解 AP 到「已破解」文件中")
-        // 仅被「标记为已破解」但无密码的记录（未经历 hashcat 破解）会在追加时得到
-        // 空密码行——提醒其密码需通过 password.txt 补齐（下次转换/跑包并入时回填）
         if (!records[0].password || records[0].password.length === 0)
             logModel.append("[警告] 有 1 个已破解 AP 无密码记录（仅标记状态，密码待 password.txt 补齐）", 2)
         refreshWifiStates()
@@ -1124,6 +1144,7 @@ ApplicationWindow {
         // 启动恢复：参数面板 + 「过滤跑过的」开关
         hashcatConfig.applyFromMap(AppConfig.hashcatParams)
         wifiModel.filterSkipped = AppConfig.filterSkipped
+        crackTargetModel.filterSkipped = AppConfig.filterSkipped
         loadingDicts = true
         dictionaryModel.restoreFromEntries(AppConfig.dictionaryEntries)
         loadingDicts = false

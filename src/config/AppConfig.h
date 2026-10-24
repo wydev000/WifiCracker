@@ -36,6 +36,8 @@ class AppConfig : public QObject {
     Q_PROPERTY(QVariantList onlineDictionaryEntries READ onlineDictionaryEntries WRITE setOnlineDictionaryEntries NOTIFY onlineDictionaryEntriesChanged)
     // WIFI 列表「过滤跑过的」开关（持久化，启动恢复）
     Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
+    // 跑包目标表格「隐藏父项」开关（持久化，启动恢复，默认 true）
+    Q_PROPERTY(bool hideParent READ hideParent WRITE setHideParent NOTIFY hideParentChanged)
     // 跑包结束后自动把已破解 AP 追加到 跑过文件 / 已破解文件
     Q_PROPERTY(bool autoAppendRan READ autoAppendRan WRITE setAutoAppendRan NOTIFY autoAppendRanChanged)
     Q_PROPERTY(bool autoExportCracked READ autoExportCracked WRITE setAutoExportCracked NOTIFY autoExportCrackedChanged)
@@ -82,6 +84,8 @@ public:
     void setOnlineDictionaryEntries(const QVariantList& v);
     bool filterSkipped() const { return m_filterSkipped; }
     void setFilterSkipped(bool v);
+    bool hideParent() const { return m_hideParent; }
+    void setHideParent(bool v);
     bool autoAppendRan() const { return m_autoAppendRan; }
     void setAutoAppendRan(bool v);
     bool autoExportCracked() const { return m_autoExportCracked; }
@@ -141,6 +145,7 @@ signals:
     void dictionaryEntriesChanged();
     void onlineDictionaryEntriesChanged();
     void filterSkippedChanged();
+    void hideParentChanged();
     void autoAppendRanChanged();
     void autoExportCrackedChanged();
     void themeModeChanged();
@@ -169,6 +174,7 @@ private:
     QVariantList m_dictionaryEntries;
     QVariantList m_onlineDictionaryEntries;
     bool m_filterSkipped = true;
+    bool m_hideParent = true;
     bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;
     int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色

@@ -9,6 +9,7 @@ ColumnLayout {
 
     required property var handshakeModel
     required property var wifiModel
+    required property var crackTargetModel
     required property var dictionaryModel
     required property var logModel
     required property var hashcatConfig
@@ -109,34 +110,21 @@ ColumnLayout {
         ColumnLayout {
             spacing: 8
 
-            RowLayout {
+            CrackTargetTable {
+                id: crackTargetTable
+                objectName: "crackTargetTable"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 8
-
-                HandshakePanel {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    handshakeModel: root.handshakeModel
-                    themeManager: root.themeManager
-                    addHandshakeDialog: root.addHandshakeDialog
-                    runner: root.runner
-                    running: root.running
-                    onConvertMergeRequested: (files) => root.convertMergeRequested(files)
-                }
-
-                WifiPanel {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    wifiModel: root.wifiModel
-                    themeManager: root.themeManager
-                    running: root.running
-                    onAddToRanRequested: (line) => root.addToRanRequested(line)
-                    onAddToCrackedRequested: (line) => root.addToCrackedRequested(line)
-                    onRemoveFromRanRequested: (mac, essid) => root.removeFromRanRequested(mac, essid)
-                    onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedRequested(mac, essid)
-                    onExportCrackedResult: (count, path) => root.exportCrackedResult(count, path)
-                }
+                targetModel: root.crackTargetModel
+                themeManager: root.themeManager
+                addHandshakeDialog: root.addHandshakeDialog
+                running: root.running
+                onConvertMergeRequested: (files) => root.convertMergeRequested(files)
+                onAddToRanRequested: (line) => root.addToRanRequested(line)
+                onAddToCrackedRequested: (line) => root.addToCrackedRequested(line)
+                onRemoveFromRanRequested: (mac, essid) => root.removeFromRanRequested(mac, essid)
+                onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedRequested(mac, essid)
+                onExportCrackedResult: (count, path) => root.exportCrackedResult(count, path)
             }
 
             CrackProgressPanel {
@@ -189,7 +177,7 @@ ColumnLayout {
         // 框架按控件尺寸摆放，在 background 里留白只会压低背景、按钮照旧按全高摆 → 溢出胶囊。
         running: root.running
         paused: root.paused
-        wifiModel: root.wifiModel
+        wifiModel: root.crackTargetModel ?? root.wifiModel
         themeManager: root.themeManager
         onStartRequested: root.startRequested()
         onStopRequested: root.stopRequested()

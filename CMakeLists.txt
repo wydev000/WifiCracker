@@ -39,6 +39,7 @@ set(WIFITOOLS_LIB_SOURCES
     # Phase 6: UI 模型层
     src/ui/HandshakeListModel.cpp
     src/ui/WifiListModel.cpp
+    src/ui/CrackTargetTreeModel.cpp
     src/ui/DictionaryListModel.cpp
     src/ui/LogListModel.cpp
     src/ui/HashcatConfigModel.cpp
@@ -88,6 +89,7 @@ qt_add_qml_module(wifitools_lib
         ThemeManager.qml
         ui/HandshakePanel.qml
         ui/WifiPanel.qml
+        ui/CrackTargetTable.qml
         ui/SideRail.qml
         ui/CrackWorkspace.qml
         ui/ToolPlaceholderPage.qml
@@ -139,6 +141,7 @@ qt_add_qml_module(wifitools_lib
         src/packet/PacketListModel.h
         src/ui/HandshakeListModel.h
         src/ui/WifiListModel.h
+        src/ui/CrackTargetTreeModel.h
         src/ui/DictionaryListModel.h
         src/ui/LogListModel.h
         src/ui/HashcatConfigModel.h

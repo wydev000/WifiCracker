@@ -616,6 +616,7 @@ namespace wifitools {
 struct ConvertResult {
     std::filesystem::path inputFile;
     bool success = false;
+    int exitCode = -1;                    // 工具进程退出码（-1 表示未启动/超时，0 且 records 为空表示无握手包）
     std::string message;                  // 成功/失败信息
     size_t pairsWritten = 0;              // EAPOL pairs 数量
     std::vector<Hc22000Record> records;   // 解析出的握手记录（直接进 WIFI 列表模型）

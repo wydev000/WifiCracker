@@ -214,6 +214,14 @@ void AppConfig::setFilterSkipped(bool v)
     emit filterSkippedChanged();
 }
 
+void AppConfig::setHideParent(bool v)
+{
+    if (m_hideParent == v)
+        return;
+    m_hideParent = v;
+    emit hideParentChanged();
+}
+
 void AppConfig::setAutoAppendRan(bool v)
 {
     if (m_autoAppendRan == v)
@@ -287,6 +295,7 @@ void AppConfig::resetDefaults()
     // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
     setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
     setFilterSkipped(true);
+    setHideParent(true);
     setAutoAppendRan(false);
     setAutoExportCracked(true);
 
@@ -320,6 +329,8 @@ bool AppConfig::load(const QString& jsonFile)
         setWorkDir(obj[QStringLiteral("workDir")].toString());
     if (obj.contains(QStringLiteral("filterSkipped")))
         setFilterSkipped(obj[QStringLiteral("filterSkipped")].toBool(true));
+    if (obj.contains(QStringLiteral("hideParent")))
+        setHideParent(obj[QStringLiteral("hideParent")].toBool(true));
     if (obj.contains(QStringLiteral("autoAppendRan")))
         setAutoAppendRan(obj[QStringLiteral("autoAppendRan")].toBool(true));
     if (obj.contains(QStringLiteral("autoExportCracked")))
@@ -374,6 +385,7 @@ bool AppConfig::save(const QString& jsonFile) const
     // 路径只写工作目录；其余路径均运行时按工作目录动态派生
     obj[QStringLiteral("workDir")]       = m_workDir;
     obj[QStringLiteral("filterSkipped")] = m_filterSkipped;
+    obj[QStringLiteral("hideParent")]    = m_hideParent;
     obj[QStringLiteral("autoAppendRan")] = m_autoAppendRan;
     obj[QStringLiteral("autoExportCracked")] = m_autoExportCracked;
     obj[QStringLiteral("themeMode")]     = m_themeMode;

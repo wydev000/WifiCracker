@@ -1,0 +1,292 @@
+#include <QtTest>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include "../src/ui/CrackTargetTreeModel.h"
+
+using namespace wifitools;
+
+namespace {
+
+// PMKID 格式 (score 50)
+QString makePmkidLine(const QString& macAp, const QString& essidHex)
+{
+    return QStringLiteral("WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*%1*aabbccddeeff*%2***")
+        .arg(macAp, essidHex);
+}
+
+// EAPOL 格式 msgpair 01 (score 30)
+QString makeEapolLine(const QString& macAp, const QString& essidHex)
+{
+    return QStringLiteral("WPA*02*01*%1*aabbccddeeff*%2*"
+                          "0000000000000000000000000000000000000000000000000000000000000000*"
+                          "0100000c43747374200000000000000000000000000000000000000000000000"
+                          "0000000000000000000000000000000000000000000000000000000000000000"
+                          "0000000000000000000000000000000000000000000000000000000000000000"
+                          "0000000000*01")
+        .arg(macAp, essidHex);
+}
+
+} // namespace
+
+class TestCrackTargetTreeModel : public QObject {
+    Q_OBJECT
+
+private slots:
+    void testAddFilesAndClear() {
+        CrackTargetTreeModel model;
+        QCOMPARE(model.fileCount(), 0);
+        QCOMPARE(model.rowCount(), 0);
+
+        model.addFiles({QStringLiteral("C:/caps/home.pcap"), QStringLiteral("C:/caps/office.cap")});
+        QCOMPARE(model.fileCount(), 2);
+        QCOMPARE(model.rowCount(), 2);
+
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::File));
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::FileNameRole).toString(), QStringLiteral("home.pcap"));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::FileNameRole).toString(), QStringLiteral("office.cap"));
+        QCOMPARE(model.allEnabled(), true);
+
+        model.clear();
+        QCOMPARE(model.fileCount(), 0);
+        QCOMPARE(model.rowCount(), 0);
+    }
+
+    void testAddRecordAndHierarchy() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/home.pcap")});
+
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("486f6d6557694669")); // HomeWiFi
+        const QString line2 = makeEapolLine(QStringLiteral("223344556677"), QStringLiteral("4775657374"));     // Guest
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("HomeWiFi"), QStringLiteral("C:/caps/home.pcap"), line1);
+        model.addRecord(QStringLiteral("223344556677"), QStringLiteral("Guest"), QStringLiteral("C:/caps/home.pcap"), line2);
+
+        QCOMPARE(model.fileCount(), 1);
+        QCOMPARE(model.allWifiCount(), 2);
+        QCOMPARE(model.totalCount(), 2);
+        // 1 个父节点 + 2 个展开的子节点 = 3 行
+        QCOMPARE(model.rowCount(), 3);
+
+        // 折叠父节点
+        model.setExpanded(0, false);
+        QCOMPARE(model.rowCount(), 1); // 仅父节点
+
+        model.setExpanded(0, true);
+        QCOMPARE(model.rowCount(), 3);
+
+        // 验证子项 MAC 规范化展示
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::MacFormattedRole).toString(),
+                 QStringLiteral("00:11:22:33:44:55"));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::HandshakeTypeRole).toString(),
+                 QStringLiteral("PMKID"));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::QualityScoreRole).toInt(), 50);
+
+        QCOMPARE(model.data(model.index(2, 0), CrackTargetTreeModel::HandshakeTypeRole).toString(),
+                 QStringLiteral("EAPOL"));
+        QCOMPARE(model.data(model.index(2, 0), CrackTargetTreeModel::QualityScoreRole).toInt(), 30);
+    }
+
+    void testDuplicateQualityAssessmentAndIgnore() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/old.cap"), QStringLiteral("C:/caps/new.pcap")});
+
+        // 相同的 AP (001122334455, CMCC-1234) 分别在 old.cap(EAPOL 30分) 与 new.pcap(PMKID 50分)
+        const QString eapolLine = makeEapolLine(QStringLiteral("001122334455"), QStringLiteral("434d43432d31323334"));
+        const QString pmkidLine = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("434d43432d31323334"));
+
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("CMCC-1234"), QStringLiteral("C:/caps/old.cap"), eapolLine);
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("CMCC-1234"), QStringLiteral("C:/caps/new.pcap"), pmkidLine);
+
+        // 默认 hideDuplicates = true
+        QCOMPARE(model.hideDuplicates(), true);
+        QCOMPARE(model.allWifiCount(), 2);
+        QCOMPARE(model.totalCount(), 1); // 唯一下发目标只有 1 个
+
+        // enabledLines 必须自动忽略次优项，只提交 1 条最高质量的 PMKID
+        const QStringList lines = model.enabledLines();
+        QCOMPARE(lines.size(), 1);
+        QCOMPARE(lines[0], pmkidLine);
+
+        // 取消隐藏重复项，展示 2 个文件 + 2 个 WiFi = 4 行
+        model.setHideDuplicates(false);
+        QCOMPARE(model.rowCount(), 4);
+
+        // 检查 old.cap 中的子项标记为 duplicate
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::DuplicateRole).toBool(), true);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("重复"));
+
+        // 检查 new.pcap 中的子项标记为主项 (!duplicate)
+        QCOMPARE(model.data(model.index(3, 0), CrackTargetTreeModel::DuplicateRole).toBool(), false);
+        QCOMPARE(model.data(model.index(3, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("待跑"));
+
+        // 模拟用户删除了包含主项的 new.pcap 文件（索引 1）
+        model.removeFile(1);
+        QCOMPARE(model.fileCount(), 1);
+        // old.cap 中的项自动提升为主项！
+        QCOMPARE(model.totalCount(), 1);
+        const QStringList fallbackLines = model.enabledLines();
+        QCOMPARE(fallbackLines.size(), 1);
+        QCOMPARE(fallbackLines[0], eapolLine);
+    }
+
+    void testParentChildCascade() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/home.pcap")});
+
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("5769666931"));
+        const QString line2 = makePmkidLine(QStringLiteral("001122334466"), QStringLiteral("5769666932"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Wifi1"), QStringLiteral("C:/caps/home.pcap"), line1);
+        model.addRecord(QStringLiteral("001122334466"), QStringLiteral("Wifi2"), QStringLiteral("C:/caps/home.pcap"), line2);
+
+        // 初始全选
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::EnabledRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::PartiallyCheckedRole).toBool(), false);
+
+        // 取消勾选第 1 个子项
+        model.setWifiEnabled(0, 0, false);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::EnabledRole).toBool(), false);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::PartiallyCheckedRole).toBool(), true);
+
+        // 取消勾选第 2 个子项
+        model.setWifiEnabled(0, 1, false);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::EnabledRole).toBool(), false);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::PartiallyCheckedRole).toBool(), false);
+
+        // 勾选父节点 → 子项全部勾选
+        model.setFileEnabled(0, true);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EnabledRole).toBool(), true);
+        QCOMPARE(model.data(model.index(2, 0), CrackTargetTreeModel::EnabledRole).toBool(), true);
+    }
+
+    void testCrackedAndExport() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/home.pcap")});
+        const QString line = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("486f6d65"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Home"), QStringLiteral("C:/caps/home.pcap"), line);
+
+        QCOMPARE(model.crackedCount(), 0);
+        model.setCracked(QStringLiteral("00:11:22:33:44:55"), QStringLiteral("pass123456"));
+        QCOMPARE(model.crackedCount(), 1);
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString exportPath = tmp.path() + QStringLiteral("/cracked.txt");
+        const int count = model.exportCracked(exportPath);
+        QCOMPARE(count, 1);
+
+        QFile f(exportPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray content = f.readAll();
+        QVERIFY(content.startsWith("\xEF\xBB\xBF")); // UTF-8 BOM
+        QVERIFY(content.contains("Home\tpass123456"));
+    }
+
+    void testFilterChipsAndSearch() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/home.pcap")});
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("4170706c65")); // Apple
+        const QString line2 = makePmkidLine(QStringLiteral("001122334466"), QStringLiteral("42616e616e61")); // Banana
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Apple"), QStringLiteral("C:/caps/home.pcap"), line1);
+        model.addRecord(QStringLiteral("001122334466"), QStringLiteral("Banana"), QStringLiteral("C:/caps/home.pcap"), line2);
+
+        // 搜索 "Banana"
+        model.setSearchKeyword(QStringLiteral("Banana"));
+        // 只有 1 个文件 + 1 个匹配的 WiFi = 2 行
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Banana"));
+
+        model.setSearchKeyword(QString());
+        QCOMPARE(model.rowCount(), 3);
+
+        // 标记 Apple 已破解
+        model.setCracked(QStringLiteral("001122334455"), QStringLiteral("secret"));
+        model.setFilterChip(QStringLiteral("cracked"));
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Apple"));
+
+        model.setFilterChip(QStringLiteral("all"));
+        QCOMPARE(model.rowCount(), 3);
+    }
+
+    void testHideEmptyToggle() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/valid.pcap"), QStringLiteral("C:/caps/empty.pcap")});
+        
+        // 初始待转换，两者均可见
+        QCOMPARE(model.rowCount(), 2);
+
+        // valid.pcap 抓到了握手包
+        const QString line = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("486f6d65"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Home"), QStringLiteral("C:/caps/valid.pcap"), line);
+        
+        // empty.pcap 转换结束，状态标为“无握手包”
+        model.setFileStatusByPath(QStringLiteral("C:/caps/empty.pcap"), QStringLiteral("无握手包"));
+
+        // 默认 hideEmpty == true，empty.pcap 被隐藏，只剩 valid.pcap + 1 个 WiFi（共 2 行）
+        QCOMPARE(model.hideEmpty(), true);
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::FileNameRole).toString(), QStringLiteral("valid.pcap"));
+
+        // 取消隐藏空包：empty.pcap 重新出现（共 3 行）
+        model.setHideEmpty(false);
+        QCOMPARE(model.rowCount(), 3);
+
+        // 重新开启隐藏空包：再次隐藏
+        model.setHideEmpty(true);
+        QCOMPARE(model.rowCount(), 2);
+
+        // 测试新增文件 dup.pcap：包含同名但低分重复项 (EAPOL score 30 vs PMKID 50)
+        model.addFiles({QStringLiteral("C:/caps/dup.pcap")});
+        const QString eapol = makeEapolLine(QStringLiteral("001122334455"), QStringLiteral("486f6d65"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Home"), QStringLiteral("C:/caps/dup.pcap"), eapol);
+        model.setFileStatusByPath(QStringLiteral("C:/caps/dup.pcap"), QStringLiteral("已转换"));
+
+        // 此时 dup.pcap 下的唯一子项为 duplicate。在 hideDuplicates=true 且 hideEmpty=true 下，
+        // dup.pcap 没有可见子项，因此 dup.pcap 整个父项也自动隐藏！
+        QCOMPARE(model.hideDuplicates(), true);
+        QCOMPARE(model.hideEmpty(), true);
+        QCOMPARE(model.rowCount(), 2);
+
+        // 如果用户关闭「隐藏重复项」，dup.pcap 的子项可见，dup.pcap 父项也显现出来（共 4 行）
+        model.setHideDuplicates(false);
+        QCOMPARE(model.rowCount(), 4);
+
+        // 重新开启「隐藏重复项」，dup.pcap 再次被隐藏
+        model.setHideDuplicates(true);
+        QCOMPARE(model.rowCount(), 2);
+    }
+
+    void testHideParentToggle() {
+        CrackTargetTreeModel model;
+        QCOMPARE(model.hideParent(), false);
+
+        model.addFiles({QStringLiteral("C:/caps/home.pcap")});
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("486f6d6557694669"));
+        const QString line2 = makeEapolLine(QStringLiteral("223344556677"), QStringLiteral("4775657374"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("HomeWiFi"), QStringLiteral("C:/caps/home.pcap"), line1);
+        model.addRecord(QStringLiteral("223344556677"), QStringLiteral("Guest"), QStringLiteral("C:/caps/home.pcap"), line2);
+
+        // 未开启隐藏父项时：1 个父项 + 2 个子项 = 3 行
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::File));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::Wifi));
+
+        // 开启「隐藏父项」：父项被隐藏，仅直接平铺显示 2 个 WiFi 子项
+        model.setHideParent(true);
+        QCOMPARE(model.hideParent(), true);
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::Wifi));
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("HomeWiFi"));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::Wifi));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Guest"));
+
+        // 关闭「隐藏父项」：重新恢复父子树形结构（3 行）
+        model.setHideParent(false);
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::File));
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::Wifi));
+    }
+};
+
+QTEST_MAIN(TestCrackTargetTreeModel)
+#include "test_crack_target_tree_model.moc"
