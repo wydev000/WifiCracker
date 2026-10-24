@@ -19,8 +19,9 @@ ColumnLayout {
         exportHintTimer.restart()
     }
 
-    /// line 为空时按批次记录（全部启用项），非空时仅记录该行对应的单个 AP
+    /// line 为空时按批次记录全部启用的未破解项，非空时记录该行对应的单个 AP
     signal addToRanRequested(string line)
+    /// 行内「＋」点击时把该行对应的单个已破解 AP 记录到「已破解」文件中
     signal addToCrackedRequested(string line)
     /// 把已处于「已跑过」列表中的单个 AP 移除（mac 原始格式、essid 文本）
     signal removeFromRanRequested(string mac, string essid)
@@ -63,16 +64,6 @@ ColumnLayout {
                     ToolTip.text: qsTr("把当前列表中未破解的 AP 记录到「已跑过」中")
                     onClicked: root.addToRanRequested("")
                 }
-                Button {
-                    objectName: "wifiAddToCrackedButton"
-                    text: qsTr("记录已破解")
-                    font.pixelSize: 11
-                    enabled: !root.running
-                    implicitHeight: 24
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("把当前列表中已破解的 AP 记录到「已破解」中")
-                    onClicked: root.addToCrackedRequested("")
-                }
                 ModernCheck {
                     themeManager: root.themeManager
                     objectName: "wifiFilterSkipped"
@@ -87,7 +78,7 @@ ColumnLayout {
                         }
                     }
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("勾选：过滤掉历史跑过的/已破解的AP；取消：全部显示（已跑过的会重新参与跑包）")
+                    ToolTip.text: qsTr("勾选：开始跑包时跳过已跑过和已破解的 AP；取消：全部重新参与跑包（列表保持完整显示）")
                 }
                 Label {
                     objectName: "wifiCountLabel"
@@ -123,21 +114,17 @@ ColumnLayout {
                             policy: ScrollBar.AsNeeded
                         }
 
-                // 过滤项高度为 0，ListView 不感知高度变化，勾选切换后需强制重排
-                Connections {
-                    target: root.wifiModel
-                    function onFilterSkippedChanged() { wifiView.forceLayout() }
-                }
-
                 delegate: Rectangle {
                     property bool shown: model.enabled
-                                         && (!root.wifiModel.filterSkipped
-                                             || (!model.skipped && !model.cracked))
+                    readonly property bool isSkipped: model.skipped || model.cracked
+                    // 勾选「过滤跑过的」时，已经跑过的行换颜色弱化显示
+                    readonly property bool dimmed: root.wifiModel.filterSkipped && isSkipped
                     width: ListView.view.width
                     height: shown ? 34 : 0
                     visible: shown
                     radius: root.themeManager.radiusSmall
                     color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                    opacity: dimmed ? (model.cracked ? 0.8 : 0.6) : 1.0
 
                     RowLayout {
                         anchors.fill: parent
@@ -150,20 +137,31 @@ ColumnLayout {
                             color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
                         }
                         Label {
+                            objectName: "wifiRowMacLabel"
                             text: model.mac
                             font.family: root.themeManager.monoFont
                             font.pixelSize: 12
-                            color: root.themeManager.textPrimary
+                            color: model.cracked
+                                   ? root.themeManager.success
+                                   : ((root.wifiModel.filterSkipped && model.skipped)
+                                      ? root.themeManager.textDisabled
+                                      : root.themeManager.textPrimary)
                         }
                         Label {
                             text: model.essid
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
-                            color: model.cracked ? root.themeManager.success : root.themeManager.textPrimary
+                            color: model.cracked
+                                   ? root.themeManager.success
+                                   : ((root.wifiModel.filterSkipped && model.skipped)
+                                      ? root.themeManager.textDisabled
+                                      : root.themeManager.textPrimary)
                         }
                         Label {
                             text: qsTr("已跑过")
-                            color: root.themeManager.textSecondary
+                            color: (root.wifiModel.filterSkipped && model.skipped)
+                                   ? root.themeManager.textDisabled
+                                   : root.themeManager.textSecondary
                             font.pixelSize: 11
                             visible: model.skipped && !model.cracked
                         }

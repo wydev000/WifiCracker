@@ -130,12 +130,18 @@ ApplicationWindow {
             // 管线已把新行写入 cracked.txt → 只增量插入「已破解」列表
             crackedModel.appendCrackedLines(lines)
         }
-        onConvertResultReady: (inputFile, message, success, pairsWritten) => {
+        onConvertResultReady: (inputFile, message, success, pairsWritten, exitCode) => {
             // 更新握手包列表状态
             const normInput = root.normalizePath(inputFile)
             for (let i = 0; i < handshakeModel.rowCount(); ++i) {
                 if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normInput) { // FilePathRole
-                    handshakeModel.setStatus(i, success ? qsTr("已转换") : qsTr("失败"))
+                    let st = qsTr("失败")
+                    if (success) {
+                        st = qsTr("已转换")
+                    } else if (exitCode === 0 && pairsWritten === 0) {
+                        st = qsTr("无握手包")
+                    }
+                    handshakeModel.setStatus(i, st)
                     break
                 }
             }
@@ -997,7 +1003,11 @@ ApplicationWindow {
         // WIFI 列表（内存转换结果）即为待跑集合：取其勾选对应的 hc22000 行直接跑包
         const records = wifiModel.enabledLines()
         if (records.length === 0) {
-            errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"))
+            if (wifiModel.totalCount > 0 && wifiModel.filterSkipped) {
+                errorDialog.showMessage(qsTr("所有 WIFI 均已跑过或已破解，无可跑项（可取消勾选「过滤跑过的」重新跑包）"))
+            } else {
+                errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"))
+            }
             errorDialog.open()
             return
         }
@@ -1074,31 +1084,19 @@ ApplicationWindow {
         refreshSkipped()
     }
 
-    /// 把 WIFI 列表里已破解的 AP 记录到「已破解」中（line 为 null/空时记录全部启用的已破解项，
-    /// 追加时连带密码写入 5 字段清单格式）。追加后同步 WIFI 列表「已破解」标记（实时反馈）。
+    /// 把 WIFI 列表行内加号对应的单个已破解 AP 记录到「已破解」中（追加时连带密码写入 5 字段清单格式）。
+    /// 追加后同步 WIFI 列表「已破解」标记（实时反馈）。
     function addToCrackedFile(line) {
-        let records
-        if (line && line.length > 0) {
-            const rec = wifiModel.crackedRecordByLine(line)
-            records = (rec && rec.line) ? [rec] : [{ line: line, password: "" }]
-        } else {
-            records = wifiModel.enabledCrackedRecords()
-        }
-        if (records.length === 0) {
-            logModel.append("[信息] WIFI 列表没有可加入「已破解」中的已破解 AP", 0)
+        if (!line || line.length === 0)
             return
-        }
+        const rec = wifiModel.crackedRecordByLine(line)
+        const records = (rec && rec.line) ? [rec] : [{ line: line, password: "" }]
         const added = crackedModel.appendCrackedRecords(records)
         logModel.append("[信息] 已追加 " + added + " 个已破解 AP 到「已破解」文件中")
-        // I5：仅被「标记为已破解」但无密码的记录（未经历 hashcat 破解）会在追加时得到
+        // 仅被「标记为已破解」但无密码的记录（未经历 hashcat 破解）会在追加时得到
         // 空密码行——提醒其密码需通过 password.txt 补齐（下次转换/跑包并入时回填）
-        let emptyPwd = 0
-        for (const r of records) {
-            if (!r.password || r.password.length === 0)
-                emptyPwd++
-        }
-        if (emptyPwd > 0)
-            logModel.append("[警告] 有 " + emptyPwd + " 个已破解 AP 无密码记录（仅标记状态，密码待 password.txt 补齐）", 2)
+        if (!records[0].password || records[0].password.length === 0)
+            logModel.append("[警告] 有 1 个已破解 AP 无密码记录（仅标记状态，密码待 password.txt 补齐）", 2)
         refreshWifiStates()
     }
 

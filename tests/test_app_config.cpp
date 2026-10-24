@@ -21,7 +21,7 @@ private slots:
         // 默认值验证
         QVERIFY(!config.workDir().isEmpty());
         QVERIFY(!config.convertOutput().isEmpty());
-        QVERIFY(!config.filterSkipped());
+        QVERIFY(config.filterSkipped());
         QVERIFY(!config.historyFile().isEmpty());
         QVERIFY(!config.crackedFile().isEmpty());
         QCOMPARE(config.autoAppendRan(), false);
@@ -32,7 +32,7 @@ private slots:
         AppConfig config;
         config.setWorkDir("C:/test/work");
         config.setHashcatTool("C:/tools/hashcat.exe");
-        config.setFilterSkipped(true);
+        config.setFilterSkipped(false);
         config.setThemeMode(2);
         config.setHistoryFile("C:/test/work/ran.hc22000");
         config.setCrackedFile("C:/test/work/cracked.txt");
@@ -42,7 +42,7 @@ private slots:
 
         QCOMPARE(config.workDir(), QString("C:/test/work"));
         QCOMPARE(config.hashcatTool(), QString("C:/tools/hashcat.exe"));
-        QCOMPARE(config.filterSkipped(), true);
+        QCOMPARE(config.filterSkipped(), false);
         QCOMPARE(config.themeMode(), 2);
         QCOMPARE(config.historyFile(), QString("C:/test/work/ran.hc22000"));
         QCOMPARE(config.crackedFile(), QString("C:/test/work/cracked.txt"));
@@ -304,7 +304,7 @@ private slots:
         config.resetDefaults();
         // 重置后应恢复默认
         QVERIFY(!config.workDir().isEmpty());
-        QVERIFY(!config.filterSkipped());
+        QVERIFY(config.filterSkipped());
     }
 
     void testDefaultDirStructure() {

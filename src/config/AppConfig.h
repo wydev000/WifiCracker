@@ -168,7 +168,7 @@ private:
     QString m_onlineResultFile;
     QVariantList m_dictionaryEntries;
     QVariantList m_onlineDictionaryEntries;
-    bool m_filterSkipped = false;
+    bool m_filterSkipped = true;
     bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;
     int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色

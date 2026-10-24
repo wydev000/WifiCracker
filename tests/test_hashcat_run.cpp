@@ -727,40 +727,46 @@ private slots:
         wifiModel.addRecord(mac3, QStringLiteral("C"), QStringLiteral("a.pcap"),
                             line(QStringLiteral("cc") + QString(30, QLatin1Char('0'))));
 
-        // 默认不勾选「过滤跑过的」：无过滤，三项全在
-        QCOMPARE(wifiModel.filterSkipped(), false);
+        // 默认勾选「过滤跑过的」
+        QCOMPARE(wifiModel.filterSkipped(), true);
         QCOMPARE(wifiModel.totalCount(), 3);
         QCOMPARE(wifiModel.crackedCount(), 0);
         QCOMPARE(wifiModel.enabledLines().size(), 3);
 
         // 标记一个为已跑过，并让它处于已破解（入参为复合键 MAC+ESSID）
+        // 默认勾选过滤状态下：已跳过/已破解项计入列表总数与已破解数（3/1），但从跑包行中排除（enabledLines=2）
         wifiModel.setSkipped(QStringList{
             mac2 + QLatin1Char('\x1F') + QStringLiteral("B") });
         wifiModel.setCracked(mac2, QStringLiteral("pw"));
         QCOMPARE(wifiModel.data(wifiModel.index(1, 0), WifiListModel::SkippedRole)
                      .toBool(),
                  true);
-        // 未勾选过滤：已跳过项仍计入总数与已破解数
+        QCOMPARE(wifiModel.totalCount(), 3);
+        QCOMPARE(wifiModel.crackedCount(), 1);
+        QCOMPARE(wifiModel.enabledLines().size(), 2);
+
+        // 取消勾选过滤：全部恢复纳入跑包（enabledLines=3）
+        wifiModel.setFilterSkipped(false);
         QCOMPARE(wifiModel.totalCount(), 3);
         QCOMPARE(wifiModel.crackedCount(), 1);
         QCOMPARE(wifiModel.enabledLines().size(), 3);
 
-        // 勾选「过滤跑过的」：已跳过/已破解项被过滤
+        // 重新勾选「过滤跑过的」：仅在跑包时排除已跳过/已破解项（enabledLines=2）
         wifiModel.setFilterSkipped(true);
-        QCOMPARE(wifiModel.totalCount(), 2);
-        QCOMPARE(wifiModel.crackedCount(), 0);
+        QCOMPARE(wifiModel.totalCount(), 3);
+        QCOMPARE(wifiModel.crackedCount(), 1);
         QCOMPARE(wifiModel.enabledLines().size(), 2);
 
-        // 取消跳过标记但保持已破解：过滤状态下已破解项仍被过滤
+        // 取消跳过标记但保持已破解：列表计数仍为 3/1，跑包仍排除已破解项（enabledLines=2）
         wifiModel.setSkipped({});
         QCOMPARE(wifiModel.data(wifiModel.index(1, 0), WifiListModel::SkippedRole)
                      .toBool(),
                  false);
-        QCOMPARE(wifiModel.totalCount(), 2); // mac2 已破解 → 仍被过滤
-        QCOMPARE(wifiModel.crackedCount(), 0);
+        QCOMPARE(wifiModel.totalCount(), 3);
+        QCOMPARE(wifiModel.crackedCount(), 1);
         QCOMPARE(wifiModel.enabledLines().size(), 2);
 
-        // 取消过滤：全部恢复显示并纳入跑包
+        // 取消过滤：全部恢复纳入跑包
         wifiModel.setFilterSkipped(false);
         QCOMPARE(wifiModel.totalCount(), 3);
         QCOMPARE(wifiModel.crackedCount(), 1);
@@ -773,10 +779,10 @@ private slots:
                  false);
         QCOMPARE(wifiModel.totalCount(), 3);
         QCOMPARE(wifiModel.crackedCount(), 2);
-        // 勾选过滤 → 仅未破解且未跳过的 mac3 保留
+        // 勾选过滤 → 列表计数仍为 3/2，跑包行仅未破解且未跳过的 mac3 保留
         wifiModel.setFilterSkipped(true);
-        QCOMPARE(wifiModel.totalCount(), 1);
-        QCOMPARE(wifiModel.crackedCount(), 0);
+        QCOMPARE(wifiModel.totalCount(), 3);
+        QCOMPARE(wifiModel.crackedCount(), 2);
         QCOMPARE(wifiModel.enabledLines().size(), 1);
     }
 

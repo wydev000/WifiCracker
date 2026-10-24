@@ -878,7 +878,7 @@ void PipelineRunner::runPipeline(bool crack)
                 emit convertResultReady(
                     PathUtils::toQString(r.inputFile),
                     QString::fromStdString(r.message), r.success,
-                    int(r.pairsWritten));
+                    int(r.pairsWritten), r.exitCode);
                 if (r.success) {
                     // 标记每条记录的来源文件（供合并去重统计）
                     auto fileRecords = r.records;

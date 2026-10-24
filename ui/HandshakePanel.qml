@@ -138,14 +138,17 @@ ColumnLayout {
                             color: root.themeManager.textPrimary
                         }
                         Label {
+                            objectName: "handshakeStatusLabel"
                             text: model.status
                             color: model.status === qsTr("已转换")
                                    ? root.themeManager.success
-                                   : model.status === qsTr("失败")
-                                     ? root.themeManager.error
-                                     : model.status.includes(qsTr("去重"))
-                                       ? root.themeManager.info
-                                       : root.themeManager.textSecondary
+                                   : model.status === qsTr("无握手包")
+                                     ? root.themeManager.warning
+                                     : model.status === qsTr("失败")
+                                       ? root.themeManager.error
+                                       : model.status.includes(qsTr("去重"))
+                                         ? root.themeManager.info
+                                         : root.themeManager.textSecondary
                             font.pixelSize: 11
                         }
                         // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示

@@ -118,8 +118,9 @@ signals:
     /// 管线出错
     void errorOccurred(const QString& message);
     /// 转换结果（每完成一个文件发一次，直接进 WifiListModel）
+    /// exitCode: 0 且 !success 表示无有效握手包，非 0 或 -1 表示底层工具异常/执行失败
     void convertResultReady(const QString& inputFile, const QString& message,
-                            bool success, int pairsWritten);
+                            bool success, int pairsWritten, int exitCode = 0);
     /// 转换出的握手记录（mac/essid/sourceFile 三元组，主线程更新 WifiListModel）
     void recordsReady(const QVariantList& records);
     /// 合并去重统计（每文件 {filePath, total, kept}，主线程更新握手包列表状态）

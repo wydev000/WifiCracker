@@ -77,26 +77,25 @@ public:
     /// 「绿标但无密码」的行；仅在 shouldBe=false 时清密码（已绿复同步不清）。
     Q_INVOKABLE void syncCrackedFromKeys(const QStringList& keys,
                                          const QVariantMap& pwdByKey = {});
-    /// 获取已破解数量（不含被「已跑过」开关过滤掉的项）
+    /// 获取已破解数量（当前启用项中已破解的数量）
     Q_INVOKABLE int crackedCount() const;
-    /// 获取总条数（不含被「已跑过」开关过滤掉的项）
+    /// 获取总条数（当前启用项的总数量）
     int totalCount() const;
-    /// 「过滤跑过的」开关：true 时过滤掉跳过的项（含已破解），false（默认）全部显示
+    /// 「过滤跑过的」开关：true 时在跑包时排除已跑过/已破解的项（不影响列表显示），
+    /// false（默认）全部参与跑包
     bool filterSkipped() const { return m_filterSkipped; }
     void setFilterSkipped(bool filter);
     /// 根据勾选的握手包列表更新 WIFI 项的启用状态
     Q_INVOKABLE void updateEnabledState(const QStringList& enabledSources);
     /// 当前启用（勾选对应的）项的 hc22000 原始行（跑包前直接写出；
-    /// 受「过滤跑过的」开关影响，过滤时会排除已跳过/已破解项）
+    /// 勾选「过滤跑过的」时排除已跑过/已破解项）
     Q_INVOKABLE QStringList enabledLines() const;
     /// 当前启用且未破解的项的 hc22000 原始行（「加入跑过」按钮用，
     /// 不受 filterSkipped 开关影响）
     Q_INVOKABLE QStringList enabledUncrackedLines() const;
-    /// 当前启用且已破解的项的 hc22000 原始行（「加入已破解」按钮用，
-    /// 不受 filterSkipped 开关影响）
+    /// 当前启用且已破解的项的 hc22000 原始行（不受 filterSkipped 开关影响）
     Q_INVOKABLE QStringList enabledCrackedLines() const;
-    /// 当前启用且已破解的项 [{line: hc22000行, password: 密码}, ...]（「加入已破解」
-    /// 按钮用，密码连带记录到「已破解」清单；不受 filterSkipped 开关影响）
+    /// 当前启用且已破解的项 [{line: hc22000行, password: 密码}, ...]（不受 filterSkipped 开关影响）
     Q_INVOKABLE QVariantList enabledCrackedRecords() const;
     /// 按 hc22000 原始行定位已破解项，返回 {line, password}；未找到返回空 map
     Q_INVOKABLE QVariantMap crackedRecordByLine(const QString& line) const;
@@ -115,15 +114,15 @@ signals:
     void filterSkippedChanged();
 
 private:
-    /// 该项是否被「过滤跑过的」开关过滤（不含 enabled）。
-    /// 已破解项也算「跳过的」（必然跑过），勾选过滤时一并过滤。
+    /// 跑包时是否保留该项（仅 enabledLines 消费）。
+    /// 已破解项也算「跳过的」（必然跑过），勾选过滤时一并跳过。
     bool passesSkippedFilter(const WifiItem& item) const
     {
         return !m_filterSkipped || (!item.skipped && !item.cracked);
     }
 
     QVector<WifiItem> m_items;
-    bool m_filterSkipped = false;
+    bool m_filterSkipped = true;
 };
 
 } // namespace wifitools

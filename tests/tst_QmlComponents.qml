@@ -1125,6 +1125,60 @@ Item {
             ctx.dialog.destroy()
             ctx.runner.destroy()
         }
+
+        function test_statusLabelColorsAndText() {
+            let ctx = makePanel(false)
+            verify(!!ctx.panel, "HandshakePanel loads")
+            ctx.panel.width = 600
+            ctx.panel.height = 500
+            ctx.model.addFiles(["file:///" + TEST_DIR + "/test1.pcap"])
+            let list = root.findByName(ctx.panel, "handshakeListView")
+            verify(!!list, "handshakeListView exists")
+
+            const waitUntil = function (cond, msg) {
+                for (let i = 0; i < 100; ++i) {
+                    if (cond())
+                        return
+                    wait(20)
+                }
+                verify(false, msg + "（等待超时）")
+            }
+            let delegate0 = null
+            waitUntil(() => (delegate0 = list.itemAtIndex(0)) != null, "第 1 行 delegate 未创建")
+
+            let statusLabel = root.findByName(delegate0, "handshakeStatusLabel")
+            verify(!!statusLabel, "handshakeStatusLabel exists")
+
+            // 1. 待转换
+            compare(statusLabel.text, "待转换")
+            compare(statusLabel.color, ctx.theme.textSecondary, "待转换时为次要文本色")
+
+            // 2. 已转换（绿色 success）
+            ctx.model.setStatus(0, "已转换")
+            compare(statusLabel.text, "已转换")
+            compare(statusLabel.color, ctx.theme.success, "已转换时为绿色")
+
+            // 3. 无握手包（橙黄色 warning）
+            ctx.model.setStatus(0, "无握手包")
+            compare(statusLabel.text, "无握手包")
+            compare(statusLabel.color, ctx.theme.warning, "无握手包时为警告色")
+
+            // 4. 失败（红色 error）
+            ctx.model.setStatus(0, "失败")
+            compare(statusLabel.text, "失败")
+            compare(statusLabel.color, ctx.theme.error, "失败时为错误色")
+
+            // 5. 去重统计（蓝色 info）
+            ctx.model.setStatus(0, "去重「2/5」")
+            compare(statusLabel.text, "去重「2/5」")
+            compare(statusLabel.color, ctx.theme.info, "去重时为 info 蓝")
+
+            ctx.panel.destroy()
+            ctx.theme.destroy()
+            ctx.model.destroy()
+            ctx.dialog.destroy()
+            ctx.runner.destroy()
+        }
     }
 
     TestCase {
@@ -1156,10 +1210,12 @@ Item {
             let cracked = "unit-test-cracked-line-02"
             ctx.model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap", uncracked)
             ctx.model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "a.cap", cracked)
-            // 勾选「过滤跑过的」后，已破解项被过滤，不再参与跑包；
-            // 但「加入已破解/加入跑过」两个 getter 不受过滤开关影响
+            // 勾选「过滤跑过的」后，已破解项在跑包时排除（enabledLines 不含它）；
+            // 但列表计数与显示不受影响
             ctx.model.setCracked("AA:BB:CC:DD:EE:02", "pwd")
             ctx.model.filterSkipped = true
+            compare(ctx.model.totalCount, 2, "totalCount reflects all enabled items")
+            compare(ctx.model.crackedCount, 1, "crackedCount reflects all cracked items")
             compare(ctx.model.enabledLines().length, 1,
                     "enabledLines (filtered) has only the uncracked")
             compare(ctx.model.enabledUncrackedLines(),
@@ -1171,37 +1227,27 @@ Item {
             ctx.model.destroy()
         }
 
-        function test_addToRanAndCrackedButtons() {
+        function test_addToRanButton() {
             let ctx = makePanel(false)
             verify(!!ctx.panel, "WifiPanel loads")
             let ran = 0
-            let cracked = 0
             ctx.panel.addToRanRequested.connect(function() { ran++ })
-            ctx.panel.addToCrackedRequested.connect(function() { cracked++ })
             let b1 = root.findByName(ctx.panel, "wifiAddToRanButton")
-            let b2 = root.findByName(ctx.panel, "wifiAddToCrackedButton")
             verify(!!b1, "wifiAddToRanButton exists")
-            verify(!!b2, "wifiAddToCrackedButton exists")
             verify(b1.enabled, "Run button enabled when idle")
-            verify(b2.enabled, "Cracked button enabled when idle")
             mouseClick(b1)
-            mouseClick(b2)
             compare(ran, 1, "addToRanRequested emitted once")
-            compare(cracked, 1, "addToCrackedRequested emitted once")
             ctx.panel.destroy()
             ctx.theme.destroy()
             ctx.model.destroy()
         }
 
-        function test_addButtonsDisabledWhileRunning() {
+        function test_addToRanButtonDisabledWhileRunning() {
             let ctx = makePanel(true)
             verify(!!ctx.panel, "WifiPanel loads")
             let b1 = root.findByName(ctx.panel, "wifiAddToRanButton")
-            let b2 = root.findByName(ctx.panel, "wifiAddToCrackedButton")
             verify(!!b1, "wifiAddToRanButton exists")
-            verify(!!b2, "wifiAddToCrackedButton exists")
             compare(b1.enabled, false, "Run button disabled while running")
-            compare(b2.enabled, false, "Cracked button disabled while running")
             ctx.panel.destroy()
             ctx.theme.destroy()
             ctx.model.destroy()
@@ -1365,10 +1411,8 @@ Item {
             ctx.model.destroy()
         }
 
-// 回归：已破解项（CMCC-Y8F3）默认不勾选「过滤跑过的」时必须可见，
-// 勾选后才被过滤。C++ passesSkippedFilter 按 cracked 过滤，delegate 的 shown
-// 必须与之保持一致（曾只判断 model.skipped，导致已破解行过滤不掉）。
-function test_crackedRowFilteredByFilterSkipped() {
+        // 验证已破解项在列表中始终保持可见（不影响列表显示），仅在跑包时排除（enabledLines 不含它）
+        function test_crackedRowAlwaysVisibleRegardlessOfFilterSkipped() {
             let ctx = makePanel(false)
             verify(!!ctx.panel, "WifiPanel loads")
             // 给面板尺寸，否则内部 ListView 高度为 0，delegate 不会被创建
@@ -1377,7 +1421,8 @@ function test_crackedRowFilteredByFilterSkipped() {
             let list = root.findByName(ctx.panel, "wifiListView")
             verify(!!list, "wifiListView exists")
 
-            ctx.model.addRecord("AA:BB:CC:DD:EE:FF", "CMCC-Y8F3", "a.cap")
+            let line = "WPA*02*00*aabbccddeeff*112233445566*434d43432d59384633*0000000000000000000000000000000000000000000000000000000000000000*00*00000000000000000000000000000000*00"
+            ctx.model.addRecord("AA:BB:CC:DD:EE:FF", "CMCC-Y8F3", "a.cap", line)
             ctx.model.setCracked("AA:BB:CC:DD:EE:FF", "1234567890.")
 
             const waitUntil = function (cond, msg) {
@@ -1388,21 +1433,34 @@ function test_crackedRowFilteredByFilterSkipped() {
                 }
                 verify(false, msg + "（等待超时）")
             }
-            // 已破解行当前是否可见（delegate 未创建/被回收也视为不可见）
+            // 已破解行当前是否可见
             const itemVisible = function () {
                 let it = list.itemAtIndex(0)
                 return !!it && it.visible
             }
 
-            // 默认未勾选 → 已破解行可见
-            waitUntil(itemVisible, "默认未勾选「过滤跑过的」时已破解行不可见")
-            // 勾选「过滤跑过的」→ 已破解行被过滤
-            ctx.model.filterSkipped = true
-            waitUntil(() => !itemVisible(),
-                      "勾选「过滤跑过的」后已破解行仍在显示")
-            // 再取消 → 重新显示
+            // 默认勾选 → 已破解行可见（换色显示），enabledLines 过滤掉它
+            waitUntil(itemVisible, "默认勾选「过滤跑过的」时已破解行应保持可见")
+            compare(ctx.model.filterSkipped, true, "默认勾选过滤跑过的")
+            compare(ctx.model.enabledLines().length, 0, "默认勾选时跑包排除已破解项")
+            let it0 = list.itemAtIndex(0)
+            verify(!!it0, "delegate 已创建")
+            compare(it0.dimmed, true, "勾选时已破解项处于 dimmed 状态")
+            let macLabel = root.findByName(it0, "wifiRowMacLabel")
+            verify(!!macLabel, "wifiRowMacLabel 存在")
+            compare(macLabel.color, ctx.theme.success, "已破解项的 MAC 地址文字颜色为绿色（success）")
+
+            // 取消勾选 → 列表中依然可见，enabledLines 恢复，dimmed 变为 false
             ctx.model.filterSkipped = false
-            waitUntil(itemVisible, "取消勾选后已破解行未恢复显示")
+            verify(itemVisible(), "取消勾选后列表中依然可见")
+            compare(ctx.model.enabledLines().length, 1, "取消勾选后跑包重新包含已破解项")
+            compare(it0.dimmed, false, "取消勾选后 dimmed 为 false")
+
+            // 重新勾选 → 恢复过滤与 dimmed
+            ctx.model.filterSkipped = true
+            verify(itemVisible(), "重新勾选后列表中依然可见")
+            compare(ctx.model.enabledLines().length, 0, "重新勾选后跑包排除")
+            compare(it0.dimmed, true, "重新勾选后恢复 dimmed")
 
             ctx.panel.destroy()
             ctx.theme.destroy()

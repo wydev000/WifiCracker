@@ -167,9 +167,6 @@ void WifiListModel::setCracked(const QString& mac, const QString& password)
                                 {CrackedRole, PasswordRole});
                 if (!wasCracked) {
                     emit crackedCountChanged();
-                    // 已破解项在勾选「过滤跑过的」时被过滤 → 总数随之变化
-                    if (m_filterSkipped)
-                        emit totalCountChanged();
                 }
             }
             return;
@@ -232,9 +229,6 @@ void WifiListModel::applyCrackedInfos(const QVariantList& infos)
     }
     if (countChanged) {
         emit crackedCountChanged();
-        // 已破解项在勾选「过滤跑过的」时被过滤 → 总数随之变化
-        if (m_filterSkipped)
-            emit totalCountChanged();
     }
 }
 
@@ -279,9 +273,6 @@ void WifiListModel::syncCrackedFromKeys(const QStringList& keys,
     }
     if (countChanged) {
         emit crackedCountChanged();
-        // 已破解项在勾选「过滤跑过的」时被过滤 → 总数随之变化
-        if (m_filterSkipped)
-            emit totalCountChanged();
     }
 }
 
@@ -302,10 +293,6 @@ void WifiListModel::setSkipped(const QStringList& keys)
     }
     if (!skippedChanged)
         return;
-    // 「跳过的」项的可见性可能变化 → 总数、已破解数（过滤时不含它们）随之变化
-    emit totalCountChanged();
-    if (m_filterSkipped)
-        emit crackedCountChanged();
 }
 
 void WifiListModel::setFilterSkipped(bool filter)
@@ -314,15 +301,13 @@ void WifiListModel::setFilterSkipped(bool filter)
         return;
     m_filterSkipped = filter;
     emit filterSkippedChanged();
-    emit totalCountChanged();
-    emit crackedCountChanged();
 }
 
 int WifiListModel::crackedCount() const
 {
     int count = 0;
     for (const auto& item : m_items) {
-        if (item.cracked && item.enabled && passesSkippedFilter(item))
+        if (item.cracked && item.enabled)
             ++count;
     }
     return count;
@@ -332,7 +317,7 @@ int WifiListModel::totalCount() const
 {
     int count = 0;
     for (const auto& item : m_items) {
-        if (item.enabled && passesSkippedFilter(item))
+        if (item.enabled)
             ++count;
     }
     return count;
@@ -431,8 +416,7 @@ int WifiListModel::exportCracked(const QString& filePath,
     std::unordered_map<std::string, std::string> pwdByKey;
     bool needIngest = false;
     for (const auto& item : m_items) {
-        if (item.cracked && item.enabled && passesSkippedFilter(item) &&
-            item.password.isEmpty()) {
+        if (item.cracked && item.enabled && item.password.isEmpty()) {
             needIngest = true;
             break;
         }
@@ -455,7 +439,7 @@ int WifiListModel::exportCracked(const QString& filePath,
     QStringList lines;
     for (const auto& item : m_items) {
         // 与 crackedCount() 一致：导出列表中可见的已破解项
-        if (!item.cracked || !item.enabled || !passesSkippedFilter(item))
+        if (!item.cracked || !item.enabled)
             continue;
         // ESSID 中嵌入的换行/制表符会破坏「每行一个 WIFI名字+密码」的格式，统一替换为空格
         QString essid = item.essid;

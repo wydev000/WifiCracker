@@ -286,7 +286,7 @@ void AppConfig::resetDefaults()
 {
     // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
     setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
-    setFilterSkipped(false);
+    setFilterSkipped(true);
     setAutoAppendRan(false);
     setAutoExportCracked(true);
 
@@ -319,7 +319,7 @@ bool AppConfig::load(const QString& jsonFile)
     if (obj.contains(QStringLiteral("workDir")))
         setWorkDir(obj[QStringLiteral("workDir")].toString());
     if (obj.contains(QStringLiteral("filterSkipped")))
-        setFilterSkipped(obj[QStringLiteral("filterSkipped")].toBool(false));
+        setFilterSkipped(obj[QStringLiteral("filterSkipped")].toBool(true));
     if (obj.contains(QStringLiteral("autoAppendRan")))
         setAutoAppendRan(obj[QStringLiteral("autoAppendRan")].toBool(true));
     if (obj.contains(QStringLiteral("autoExportCracked")))

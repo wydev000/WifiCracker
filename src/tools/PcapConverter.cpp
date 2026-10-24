@@ -68,6 +68,7 @@ ConvertResult PcapConverter::convert(const std::filesystem::path& input,
 
     const QString stderrText = EncodingUtils::decodeProcessBytes(proc.readAllStandardError());
     const int exitCode = proc.exitCode();
+    result.exitCode = exitCode;
 
     // 解析输出文件中的握手记录
     if (std::filesystem::exists(output)) {
@@ -80,7 +81,13 @@ ConvertResult PcapConverter::convert(const std::filesystem::path& input,
         result.message = QStringLiteral("转换成功: %1 个握手")
                              .arg(result.records.size())
                              .toStdString();
+    } else if (exitCode == 0 && result.records.empty()) {
+        result.success = false;
+        result.message = QStringLiteral("未提取到有效握手包: %1")
+                             .arg(PathUtils::toQString(input.filename()))
+                             .toStdString();
     } else {
+        result.success = false;
         result.message = QStringLiteral("转换失败 (exit=%1): %2")
                              .arg(exitCode)
                              .arg(stderrText.trimmed())
@@ -151,6 +158,7 @@ ConvertResult PcapConverter::convertHccapx(const std::filesystem::path& input,
 
     const QString stderrText = EncodingUtils::decodeProcessBytes(proc.readAllStandardError());
     const int exitCode = proc.exitCode();
+    result.exitCode = exitCode;
 
     // hccapx 为二进制定长记录（393 字节/条）：跳过文本解析，按大小估算记录数。
     // records 保持为空（调用方不进 WIFI 列表，只落盘）。
@@ -163,11 +171,17 @@ ConvertResult PcapConverter::convertHccapx(const std::filesystem::path& input,
 
     if (exitCode == 0 && result.pairsWritten > 0) {
         result.success = true;
-        result.message = QStringLiteral("转换成功: %1 个握手")
+        result.message = QStringLiteral("转换成功 (hccapx): %1 个握手")
                              .arg(result.pairsWritten)
                              .toStdString();
+    } else if (exitCode == 0 && result.pairsWritten == 0) {
+        result.success = false;
+        result.message = QStringLiteral("未提取到有效握手包 (hccapx): %1")
+                             .arg(PathUtils::toQString(input.filename()))
+                             .toStdString();
     } else {
-        result.message = QStringLiteral("转换失败 (exit=%1): %2")
+        result.success = false;
+        result.message = QStringLiteral("hccapx 转换失败 (exit=%1): %2")
                              .arg(exitCode)
                              .arg(stderrText.trimmed())
                              .toStdString();
