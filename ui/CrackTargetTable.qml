@@ -11,6 +11,7 @@ ColumnLayout {
     required property var themeManager
     property bool running: false
     property var addHandshakeDialog: null
+    property var addHandshakeFolderDialog: null
 
     // 密码掩码全局开关（表头小眼睛 👁 切换）
     property bool maskPasswords: false
@@ -96,11 +97,11 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
-                // 左侧主操作: + 添加握手包
+                // 左侧主操作: + 添加握手包 (支持添加文件与文件夹)
                 Button {
                     id: addHandshakeButton
                     objectName: "addHandshakeButton"
-                    text: qsTr("+ 添加握手包")
+                    text: root.addHandshakeFolderDialog ? qsTr("+ 添加握手包 ▾") : qsTr("+ 添加握手包")
                     implicitHeight: 28
                     enabled: !root.running
                     font.pixelSize: 12
@@ -108,8 +109,31 @@ ColumnLayout {
                     palette.button: root.themeManager.accent
                     palette.buttonText: "#FFFFFF"
                     onClicked: {
-                        if (root.addHandshakeDialog)
+                        if (root.addHandshakeFolderDialog) {
+                            addHandshakeMenu.open();
+                        } else if (root.addHandshakeDialog) {
                             root.addHandshakeDialog.openAtSaved();
+                        }
+                    }
+
+                    Menu {
+                        id: addHandshakeMenu
+                        y: parent.height + 4
+
+                        MenuItem {
+                            text: qsTr("📄 添加文件…")
+                            onTriggered: {
+                                if (root.addHandshakeDialog)
+                                    root.addHandshakeDialog.openAtSaved();
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("📁 添加文件夹…")
+                            onTriggered: {
+                                if (root.addHandshakeFolderDialog)
+                                    root.addHandshakeFolderDialog.openAtSaved();
+                            }
+                        }
                     }
                 }
 
@@ -168,6 +192,41 @@ ColumnLayout {
 
                 RowLayout {
                     spacing: 4
+                    // 右侧靠右操作 0: 全部记录到跑过（自适应文字宽度，低调精致微圆角样式）
+                    Button {
+                        id: addAllToRanButton
+                        objectName: "tableAddToRanButton"
+                        implicitHeight: 26
+                        padding: 0
+                        leftPadding: 8
+                        rightPadding: 8
+                        hoverEnabled: true
+                        enabled: !root.running
+                        implicitWidth: addAllToRanContent.implicitWidth + 16
+
+                        contentItem: Text {
+                            id: addAllToRanContent
+                            text: qsTr("全部记到跑过")
+                            font.pixelSize: 11
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: !addAllToRanButton.enabled ? root.themeManager.textDisabled : (addAllToRanButton.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
+                        }
+
+                        background: Rectangle {
+                            radius: root.themeManager.radiusSmall
+                            color: addAllToRanButton.down ? root.themeManager.surfaceHover : (addAllToRanButton.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
+                            border.width: 1
+                            border.color: addAllToRanButton.hovered ? root.themeManager.accent : root.themeManager.border
+                        }
+
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("把当前列表中未破解的 AP 全部记录到「已跑过」中")
+
+                        onClicked: root.addToRanRequested("")
+                    }
+
                     // 右侧靠右操作 1: 全部折叠（始终可见，自适应文字宽度，低调精致微圆角样式）
                     Button {
                         id: toggleCollapseButton
@@ -620,9 +679,9 @@ ColumnLayout {
                                 let newPackets = root.targetModel.addPaths(urls);
                                 if (newPackets.length > 0) {
                                     root.convertMergeRequested(newPackets);
-                                    root.showExportHint(qsTr("已加载 %1 个抓包文件").arg(newPackets.length), true);
+                                    root.showExportHint(qsTr("已加载 %1 个抓包/哈希文件").arg(newPackets.length), true);
                                 } else {
-                                    root.showExportHint(qsTr("未找到有效的抓包文件 (.pcap/.cap/.pcapng)"), false);
+                                    root.showExportHint(qsTr("未找到有效的抓包或哈希文件 (.pcap/.cap/.pcapng/.hccapx/.hc22000)"), false);
                                 }
                             }
                         }
@@ -1192,7 +1251,7 @@ ColumnLayout {
 
             // 底部拖拽说明
             Label {
-                text: qsTr("拖拽握手包文件或文件夹到表格中即可自动解析与质量优选 · 表头列宽可自由拖动调节")
+                text: qsTr("拖拽握手包文件或文件夹到视图中即可自动解析与质量优选")
                 color: root.themeManager.textDisabled
                 font.pixelSize: 11
                 Layout.alignment: Qt.AlignHCenter
@@ -1356,14 +1415,14 @@ ColumnLayout {
                 property: "opacity"
                 from: 0.0
                 to: 1.0
-                duration: 150
+                duration: 200
                 easing.type: Easing.OutQuad
             }
             NumberAnimation {
                 property: "scale"
-                from: 0.92
+                from: 0.94
                 to: 1.0
-                duration: 150
+                duration: 200
                 easing.type: Easing.OutQuad
             }
         }
@@ -1372,14 +1431,21 @@ ColumnLayout {
                 property: "opacity"
                 from: 1.0
                 to: 0.0
-                duration: 200
-                easing.type: Easing.InQuad
+                duration: 500
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 1.0
+                to: 0.95
+                duration: 500
+                easing.type: Easing.OutCubic
             }
         }
 
         Timer {
             id: toastAutoCloseTimer
-            interval: 1800
+            interval: 4500
             onTriggered: toastPopup.close()
         }
 
@@ -1606,11 +1672,20 @@ ColumnLayout {
         id: tableContextMenu
 
         MenuItem {
-            text: qsTr("添加握手包...")
+            text: qsTr("添加握手包文件…")
             enabled: !root.running
             onTriggered: {
                 if (root.addHandshakeDialog)
                     root.addHandshakeDialog.openAtSaved();
+            }
+        }
+        MenuItem {
+            text: qsTr("添加握手包文件夹…")
+            enabled: !root.running && root.addHandshakeFolderDialog !== null
+            visible: root.addHandshakeFolderDialog !== null
+            onTriggered: {
+                if (root.addHandshakeFolderDialog)
+                    root.addHandshakeFolderDialog.openAtSaved();
             }
         }
 

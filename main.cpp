@@ -28,8 +28,12 @@
 #define DWMWCP_ROUND 2
 #endif
 
-// 无边框窗口的 DWM 系统阴影：Frameless 去掉厚边框时 DWM 连阴影一起撤掉，
-// 补回 WS_THICKFRAME 只取回阴影，不带回标题栏/边框（Frameless 仍在）。
+// 无边框窗口的 DWM 系统阴影与任务栏样式补全：
+// 1. Frameless 去掉厚边框时 DWM 连阴影一起撤掉，补回 WS_THICKFRAME 只取回阴影，不带回标题栏/边框；
+// 2. 补上 WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU：使 Windows 任务栏识别到该窗口支持最小化与最大化，
+//    这样当窗口已处于前台激活状态时，再次点击任务栏图标才能触发系统最小化（解决任务栏点击无法隐藏窗口的问题），
+//    同时支持任务栏右键系统菜单与快捷键；
+// 3. 只要不加 WS_CAPTION，就不会画出原生标题栏与白边，窗口依然是透明底 + 圆角卡片。
 // MARGINS 1px 仅为激活阴影，不改变客户区绘制（QML 仍是透明底 + 圆角卡片）。
 // 圆角偏好设为系统画圆（之前是方形 DONOTROUND）：方形会让最外圈 DWM 框
 // 永远是直角，QML 内容是圆的，四角对不上。系统圆角半径约 8px，与 QML 的
@@ -42,8 +46,9 @@ static void enableDwmWindowShadow(QWindow* window)
     if (!hwnd)
         return;
     const LONG style = ::GetWindowLongW(hwnd, GWL_STYLE);
-    if ((style & WS_THICKFRAME) == 0) {
-        ::SetWindowLongW(hwnd, GWL_STYLE, style | WS_THICKFRAME);
+    const LONG desired = WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+    if ((style & desired) != desired) {
+        ::SetWindowLongW(hwnd, GWL_STYLE, style | desired);
         ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     }

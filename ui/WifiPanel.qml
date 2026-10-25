@@ -13,10 +13,9 @@ ColumnLayout {
 
     /// 导出后在按钮旁显示短暂提示（ok=true 用成功色，否则警告色）
     function showExportHint(msg, ok) {
-        wifiExportHint.text = msg
-        wifiExportHint.color = ok ? root.themeManager.success
-                                  : root.themeManager.warning
-        exportHintTimer.restart()
+        wifiExportHint.text = msg;
+        wifiExportHint.color = ok ? root.themeManager.success : root.themeManager.warning;
+        exportHintTimer.restart();
     }
 
     /// line 为空时按批次记录全部启用的未破解项，非空时记录该行对应的单个 AP
@@ -53,7 +52,9 @@ ColumnLayout {
                     font.pixelSize: 14
                     color: root.themeManager.textPrimary
                 }
-                Item { Layout.fillWidth: true }
+                Item {
+                    Layout.fillWidth: true
+                }
                 Button {
                     objectName: "wifiAddToRanButton"
                     text: qsTr("记录到跑过")
@@ -71,10 +72,10 @@ ColumnLayout {
                     font.pixelSize: 12
                     checked: root.wifiModel.filterSkipped
                     onToggled: {
-                        root.wifiModel.filterSkipped = checked
+                        root.wifiModel.filterSkipped = checked;
                         if (AppConfig.filterSkipped !== checked) {
-                            AppConfig.filterSkipped = checked
-                            AppConfig.saveDefault()
+                            AppConfig.filterSkipped = checked;
+                            AppConfig.saveDefault();
                         }
                     }
                     ToolTip.visible: hovered
@@ -114,101 +115,86 @@ ColumnLayout {
                             policy: ScrollBar.AsNeeded
                         }
 
-                delegate: Rectangle {
-                    property bool shown: model.enabled
-                    readonly property bool isSkipped: model.skipped || model.cracked
-                    // 勾选「过滤跑过的」时，已经跑过的行换颜色弱化显示
-                    readonly property bool dimmed: root.wifiModel.filterSkipped && isSkipped
-                    width: ListView.view.width
-                    height: shown ? 34 : 0
-                    visible: shown
-                    radius: root.themeManager.radiusSmall
-                    color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
-                    opacity: dimmed ? (model.cracked ? 0.8 : 0.6) : 1.0
+                        delegate: Rectangle {
+                            property bool shown: model.enabled
+                            readonly property bool isSkipped: model.skipped || model.cracked
+                            // 勾选「过滤跑过的」时，已经跑过的行换颜色弱化显示
+                            readonly property bool dimmed: root.wifiModel.filterSkipped && isSkipped
+                            width: ListView.view.width
+                            height: shown ? 34 : 0
+                            visible: shown
+                            radius: root.themeManager.radiusSmall
+                            color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                            opacity: dimmed ? (model.cracked ? 0.8 : 0.6) : 1.0
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 8
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 8
 
-                        Rectangle {
-                            width: 10; height: 10; radius: 5
-                            color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
-                        }
-                        Label {
-                            objectName: "wifiRowMacLabel"
-                            text: model.mac
-                            font.family: root.themeManager.monoFont
-                            font.pixelSize: 12
-                            color: model.cracked
-                                   ? root.themeManager.success
-                                   : ((root.wifiModel.filterSkipped && model.skipped)
-                                      ? root.themeManager.textDisabled
-                                      : root.themeManager.textPrimary)
-                        }
-                        Label {
-                            text: model.essid
-                            elide: Text.ElideMiddle
-                            Layout.fillWidth: true
-                            color: model.cracked
-                                   ? root.themeManager.success
-                                   : ((root.wifiModel.filterSkipped && model.skipped)
-                                      ? root.themeManager.textDisabled
-                                      : root.themeManager.textPrimary)
-                        }
-                        Label {
-                            text: qsTr("已跑过")
-                            color: (root.wifiModel.filterSkipped && model.skipped)
-                                   ? root.themeManager.textDisabled
-                                   : root.themeManager.textSecondary
-                            font.pixelSize: 11
-                            visible: model.skipped && !model.cracked
-                        }
-                        Label {
-                            text: model.cracked ? qsTr("已破解") : ""
-                            color: root.themeManager.success
-                            font.pixelSize: 11
-                            visible: model.cracked
-                        }
-                        Button {
-                            objectName: "wifiRowRecordButton"
-                            // 在「已跑过」（未破解）/「已破解」列表中 → 减号，点击从对应列表移除；
-                            // 未在任何列表中 → 加号，点击加入对应列表
-                            readonly property bool inRan: model.skipped && !model.cracked
-                            readonly property bool inCracked: model.cracked && model.skipped
-                            readonly property bool removeMode: inRan || inCracked
-                            text: removeMode ? "－" : "＋"
-                            flat: true
-                            font.pixelSize: 12
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            enabled: !root.running
-                            palette.buttonText: removeMode ? root.themeManager.error
-                                                           : root.themeManager.textPrimary
-                            ToolTip.visible: hovered
-                            ToolTip.text: inCracked
-                                          ? qsTr("把这个 AP 从「已破解」中移除")
-                                          : (inRan
-                                             ? qsTr("把这个 AP 从「已跑过」中移除")
-                                             : (model.cracked
-                                                ? qsTr("把这个 AP 记录到「已破解」文件中")
-                                                : qsTr("把这个 AP 记录到「已跑过」文件中")))
-                            onClicked: {
-                                if (inCracked)
-                                    root.removeFromCrackedRequested(model.mac, model.essid)
-                                else if (inRan)
-                                    root.removeFromRanRequested(model.mac, model.essid)
-                                else if (model.cracked)
-                                    root.addToCrackedRequested(model.line)
-                                else
-                                    root.addToRanRequested(model.line)
+                                Rectangle {
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
+                                }
+                                Label {
+                                    objectName: "wifiRowMacLabel"
+                                    text: model.mac
+                                    font.family: root.themeManager.monoFont
+                                    font.pixelSize: 12
+                                    color: model.cracked ? root.themeManager.success : ((root.wifiModel.filterSkipped && model.skipped) ? root.themeManager.textDisabled : root.themeManager.textPrimary)
+                                }
+                                Label {
+                                    text: model.essid
+                                    elide: Text.ElideMiddle
+                                    Layout.fillWidth: true
+                                    color: model.cracked ? root.themeManager.success : ((root.wifiModel.filterSkipped && model.skipped) ? root.themeManager.textDisabled : root.themeManager.textPrimary)
+                                }
+                                Label {
+                                    text: qsTr("已跑过")
+                                    color: (root.wifiModel.filterSkipped && model.skipped) ? root.themeManager.textDisabled : root.themeManager.textSecondary
+                                    font.pixelSize: 11
+                                    visible: model.skipped && !model.cracked
+                                }
+                                Label {
+                                    text: model.cracked ? qsTr("已破解") : ""
+                                    color: root.themeManager.success
+                                    font.pixelSize: 11
+                                    visible: model.cracked
+                                }
+                                Button {
+                                    objectName: "wifiRowRecordButton"
+                                    // 在「已跑过」（未破解）/「已破解」列表中 → 减号，点击从对应列表移除；
+                                    // 未在任何列表中 → 加号，点击加入对应列表
+                                    readonly property bool inRan: model.skipped && !model.cracked
+                                    readonly property bool inCracked: model.cracked && model.skipped
+                                    readonly property bool removeMode: inRan || inCracked
+                                    text: removeMode ? "－" : "＋"
+                                    flat: true
+                                    font.pixelSize: 12
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    enabled: !root.running
+                                    palette.buttonText: removeMode ? root.themeManager.error : root.themeManager.textPrimary
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: inCracked ? qsTr("把这个 AP 从「已破解」中移除") : (inRan ? qsTr("把这个 AP 从「已跑过」中移除") : (model.cracked ? qsTr("把这个 AP 记录到「已破解」文件中") : qsTr("把这个 AP 记录到「已跑过」文件中")))
+                                    onClicked: {
+                                        if (inCracked)
+                                            root.removeFromCrackedRequested(model.mac, model.essid);
+                                        else if (inRan)
+                                            root.removeFromRanRequested(model.mac, model.essid);
+                                        else if (model.cracked)
+                                            root.addToCrackedRequested(model.line);
+                                        else
+                                            root.addToRanRequested(model.line);
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                }
-            }
             }
 
             // ── 底部：右下角导出已破解 ──
@@ -216,7 +202,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 24
                 spacing: 8
-                Item { Layout.fillWidth: true }
+                Item {
+                    Layout.fillWidth: true
+                }
                 Label {
                     id: wifiExportHint
                     objectName: "wifiExportHint"
@@ -236,11 +224,11 @@ ColumnLayout {
                     onClicked: {
                         // 没有可导出的（含已破解项被「过滤跑过的」全部滤掉）也要有可见反馈
                         if (root.wifiModel.crackedCount <= 0) {
-                            root.showExportHint(qsTr("没有已破解的 AP 可导出"), false)
-                            root.exportCrackedResult(0, "")
-                            return
+                            root.showExportHint(qsTr("没有已破解的 AP 可导出"), false);
+                            root.exportCrackedResult(0, "");
+                            return;
                         }
-                        exportCrackedDialog.openAtSaved()
+                        exportCrackedDialog.openAtSaved();
                     }
                 }
             }
@@ -250,7 +238,7 @@ ColumnLayout {
     // 导出提示自动消失
     Timer {
         id: exportHintTimer
-        interval: 2500
+        interval: 4500
         onTriggered: wifiExportHint.text = ""
     }
 
@@ -264,34 +252,31 @@ ColumnLayout {
         nameFilters: ["文本文件 (*.txt)", "所有文件 (*.*)"]
         // 记住上次导出位置；同样在打开前写回（见 openAtSaved）
         property url lastFile: {
-            const saved = AppConfig.lastDialogDir("export")
-            return saved.length > 0
-                ? saved : ("file:///" + AppConfig.ensureOutputDir() + "/破解结果.txt")
+            const saved = AppConfig.lastDialogDir("export");
+            return saved.length > 0 ? saved : ("file:///" + AppConfig.ensureOutputDir() + "/破解结果.txt");
         }
         function openAtSaved() {
-            currentFile = lastFile
-            open()
+            currentFile = lastFile;
+            open();
         }
         onAccepted: {
             // 原生对话框在部分平台上 selectedFile 可能为空，回退到 currentFile
-            const raw = (selectedFile && selectedFile.toString().length > 0)
-                        ? selectedFile : currentFile
+            const raw = (selectedFile && selectedFile.toString().length > 0) ? selectedFile : currentFile;
             if (raw && raw.toString().length > 0) {
-                lastFile = raw
-                AppConfig.setLastDialogDir("export", raw.toString())
-                AppConfig.saveDefault()
+                lastFile = raw;
+                AppConfig.setLastDialogDir("export", raw.toString());
+                AppConfig.saveDefault();
             }
-            const p = AppConfig.fromFileUrl(raw.toString())
+            const p = AppConfig.fromFileUrl(raw.toString());
             // 传 password.txt + cracked.txt：绿标来自「已破解文件」时借 5 字段清单补密码
-            const n = root.wifiModel.exportCracked(p, AppConfig.outFile,
-                                                   AppConfig.crackedFile)
+            const n = root.wifiModel.exportCracked(p, AppConfig.outFile, AppConfig.crackedFile);
             if (n < 0)
-                root.showExportHint(qsTr("导出失败，请检查路径"), false)
+                root.showExportHint(qsTr("导出失败，请检查路径"), false);
             else if (n === 0)
-                root.showExportHint(qsTr("没有已破解的 AP 可导出"), false)
+                root.showExportHint(qsTr("没有已破解的 AP 可导出"), false);
             else
-                root.showExportHint(qsTr("已导出 ") + n + qsTr(" 个已破解 AP"), true)
-            root.exportCrackedResult(n, p)
+                root.showExportHint(qsTr("已导出 ") + n + qsTr(" 个已破解 AP"), true);
+            root.exportCrackedResult(n, p);
         }
     }
 }

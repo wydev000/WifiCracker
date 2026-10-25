@@ -3,6 +3,7 @@
 #include "../utils/PathUtils.h"
 
 #include <QDateTime>
+#include <QDirIterator>
 #include <QFileInfo>
 
 namespace wifitools {
@@ -49,9 +50,34 @@ QHash<int, QByteArray> HandshakeListModel::roleNames() const
 
 void HandshakeListModel::addFiles(const QStringList& paths)
 {
+    QStringList resolvedFiles;
     for (const auto& rawPath : paths) {
-        // URL → 本地路径（处理 file:/// 和百分号编码）
         const auto path = PathUtils::urlToLocalPath(rawPath);
+        QFileInfo info(path);
+        if (!info.exists())
+            continue;
+        if (info.isDir()) {
+            QDirIterator it(path, {
+                                QStringLiteral("*.pcap"), QStringLiteral("*.pcapng"), QStringLiteral("*.cap"),
+                                QStringLiteral("*.hccapx"), QStringLiteral("*.hc22000"), QStringLiteral("*.22000")
+                            },
+                            QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                resolvedFiles.append(it.next());
+            }
+        } else {
+            const QString ext = info.suffix().toLower();
+            static const QSet<QString> validExts{
+                QStringLiteral("pcap"), QStringLiteral("pcapng"), QStringLiteral("cap"),
+                QStringLiteral("hccapx"), QStringLiteral("hc22000"), QStringLiteral("22000")
+            };
+            if (validExts.contains(ext)) {
+                resolvedFiles.append(path);
+            }
+        }
+    }
+
+    for (const auto& path : resolvedFiles) {
         // 已存在则跳过
         bool exists = false;
         for (const auto& item : m_items) {
@@ -79,7 +105,7 @@ void HandshakeListModel::addFiles(const QStringList& paths)
         m_items.push_back(item);
         endInsertRows();
     }
-    if (!paths.isEmpty())
+    if (!resolvedFiles.isEmpty())
         emit selectionChanged();
 }
 

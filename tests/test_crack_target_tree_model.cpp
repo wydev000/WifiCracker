@@ -3,6 +3,9 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include "../src/ui/CrackTargetTreeModel.h"
+#include "../src/tools/HcxHashTool.h"
+#include "../src/tools/PcapConverter.h"
+#include "../src/utils/PathUtils.h"
 
 using namespace wifitools;
 
@@ -390,6 +393,93 @@ private slots:
         model.setFileMergeStats(cap1, 2, 3);
         model.setFileMergeStats(cap2, 3, 4);
         QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("2 个有效包"));
+    }
+
+    void testHccapxAndHc22000Support() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString dirPath = tempDir.path();
+
+        // 写入测试文件
+        const QString hc22000Path = dirPath + QStringLiteral("/capture.hc22000");
+        const QString hccapxPath = dirPath + QStringLiteral("/capture.hccapx");
+        const QString pcapPath = dirPath + QStringLiteral("/capture.pcap");
+        const QString txtPath = dirPath + QStringLiteral("/ignored.txt");
+
+        const QByteArray validHccapx = QByteArray::fromHex(
+            "48435058040000000002353800000000000000000000000000000000000000000000000000000000"
+            "00000151aecc428f182acefbd1a9e62d369a079265784da83ba4cf88375c44c830e6e5aa5d6faf35"
+            "2aa496a9ee129fb8292f7435df5420b823a1cd402aed449cced04f552c5b5acfebf06ae96a09c96d"
+            "9a01c443a17aa62258c4f651a68aa67b0001030077fe010900200000000000000001a4cf88375c44"
+            "c830e6e5aa5d6faf352aa496a9ee129fb8292f7435df5420b8230000000000000000000000000000"
+            "000000000000000000000000000000000000000000000000000000000000000000000018dd160050"
+            "f20101000050f20201000050f20201000050f2020000000000000000000000000000000000000000"
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            "000000000000000000000000000000000000000000000000000000000000000000");
+        QCOMPARE(validHccapx.size(), 393);
+
+        const QString line = makePmkidLine(QStringLiteral("aabbccddeeff"), QStringLiteral("54657374"));
+        {
+            QFile f(hc22000Path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(line.toUtf8() + "\n");
+        }
+        {
+            QFile f(hccapxPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(validHccapx);
+        }
+        {
+            QFile f(pcapPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("pcap");
+        }
+        {
+            QFile f(txtPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("text");
+        }
+
+        CrackTargetTreeModel model;
+        // 1. 目录扫描：包含 hc22000, hccapx, pcap，但排除 txt
+        QStringList added = model.addPaths({dirPath});
+        QCOMPARE(model.fileCount(), 1);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::PacketCountRole).toInt(), 3);
+        QCOMPARE(added.size(), 3);
+        QVERIFY(added.contains(hc22000Path));
+        QVERIFY(added.contains(hccapxPath));
+        QVERIFY(added.contains(pcapPath));
+        QVERIFY(!added.contains(txtPath));
+
+        // 2. 单文件添加：txt 必须被拒绝
+        model.clear();
+        QStringList txtAdded = model.addPaths({txtPath});
+        QCOMPARE(txtAdded.size(), 0);
+        QCOMPARE(model.fileCount(), 0);
+
+        // 3. 单文件添加：hc22000 与 hccapx 必须接受
+        QStringList hcAdded = model.addPaths({hc22000Path, hccapxPath});
+        QCOMPARE(hcAdded.size(), 2);
+        QCOMPARE(model.fileCount(), 2);
+
+        // 4. PcapConverter::convert 对 hc22000 的转换（直接解析）
+        const QString hcOut = dirPath + QStringLiteral("/out_from_hc.hc22000");
+        ConvertResult rHc = PcapConverter::convert(PathUtils::toPath(hc22000Path), PathUtils::toPath(hcOut));
+        QVERIFY(rHc.success);
+        QCOMPARE(rHc.records.size(), std::size_t(1));
+        QCOMPARE(QString::fromStdString(rHc.records[0].macAp), QStringLiteral("aabbccddeeff"));
+
+        // 5. 若本机存在 hcxhashtool，验证 hccapx 实转及解析
+        const auto tool = PathUtils::toPath(QCoreApplication::applicationDirPath()) / "tools" / "MSYS2" / "hcxtools" / "hcxhashtool.exe";
+        if (std::filesystem::exists(tool)) {
+            HcxHashTool::setToolPath(tool);
+            const QString hccapxOut = dirPath + QStringLiteral("/out_from_hccapx.hc22000");
+            ConvertResult rHccapx = PcapConverter::convert(PathUtils::toPath(hccapxPath), PathUtils::toPath(hccapxOut));
+            QVERIFY(rHccapx.success);
+            QCOMPARE(rHccapx.records.size(), std::size_t(1));
+            QCOMPARE(QString::fromStdString(rHccapx.records[0].macAp), QStringLiteral("9265784da83b"));
+        }
     }
 };
 

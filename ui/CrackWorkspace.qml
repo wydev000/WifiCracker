@@ -19,6 +19,7 @@ Item {
     required property var crackedModel
     required property var themeManager
     required property var addHandshakeDialog
+    property var addHandshakeFolderDialog: null
     required property var addDictDialog
     property var addDictFolderDialog: null
     required property var runner
@@ -305,6 +306,7 @@ Item {
                     targetModel: root.crackTargetModel
                     themeManager: root.themeManager
                     addHandshakeDialog: root.addHandshakeDialog
+                    addHandshakeFolderDialog: root.addHandshakeFolderDialog
                     running: root.running
                     onConvertMergeRequested: files => root.convertMergeRequested(files)
                     onAddToRanRequested: line => root.addToRanRequested(line)

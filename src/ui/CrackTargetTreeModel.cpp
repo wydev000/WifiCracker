@@ -287,9 +287,12 @@ QStringList CrackTargetTreeModel::addPaths(const QStringList& paths)
             if (dirExists)
                 continue;
 
-            // 递归扫描该目录下所有抓包文件 (.pcap / .pcapng / .cap)
+            // 递归扫描该目录下所有抓包与哈希文件 (.pcap / .pcapng / .cap / .hccapx / .hc22000 / .22000)
             QDirIterator it(norm,
-                            QStringList{ QStringLiteral("*.pcap"), QStringLiteral("*.pcapng"), QStringLiteral("*.cap") },
+                            QStringList{
+                                QStringLiteral("*.pcap"), QStringLiteral("*.pcapng"), QStringLiteral("*.cap"),
+                                QStringLiteral("*.hccapx"), QStringLiteral("*.hc22000"), QStringLiteral("*.22000")
+                            },
                             QDir::Files,
                             QDirIterator::Subdirectories);
             QStringList foundPackets;
@@ -317,7 +320,17 @@ QStringList CrackTargetTreeModel::addPaths(const QStringList& paths)
             added = true;
             allNewPackets.append(foundPackets);
         } else {
-            // 普通抓包文件（或测试虚拟路径）
+            // 普通抓包/哈希文件（或测试虚拟路径）
+            if (fi.exists() && !fi.isDir()) {
+                const QString ext = fi.suffix().toLower();
+                static const QSet<QString> validExts{
+                    QStringLiteral("pcap"), QStringLiteral("pcapng"), QStringLiteral("cap"),
+                    QStringLiteral("hccapx"), QStringLiteral("hc22000"), QStringLiteral("22000")
+                };
+                if (!validExts.contains(ext))
+                    continue;
+            }
+
             if (findFileIndex(norm) >= 0)
                 continue;
 

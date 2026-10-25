@@ -25,6 +25,7 @@ Rectangle {
     property int themeMode: 0
 
     signal addHandshakeRequested()
+    signal addHandshakeFolderRequested()
     signal addDictRequested()
     signal selectAllRequested()
     signal clearLogRequested()
@@ -120,10 +121,17 @@ Rectangle {
                 title: qsTr("文件")
                 Action {
                     objectName: "addHandshakeAction"
-                    text: qsTr("添加握手包")
+                    text: qsTr("添加握手包文件…")
                     shortcut: "Ctrl+O"
                     enabled: !root.running
                     onTriggered: root.addHandshakeRequested()
+                }
+                Action {
+                    objectName: "addHandshakeFolderAction"
+                    text: qsTr("添加握手包文件夹…")
+                    shortcut: "Ctrl+Shift+O"
+                    enabled: !root.running
+                    onTriggered: root.addHandshakeFolderRequested()
                 }
                 Action {
                     objectName: "addDictAction"

@@ -1,9 +1,11 @@
 #include "PcapConverter.h"
 
+#include "HcxHashTool.h"
 #include "../parser/Hc22000Parser.h"
 #include "../utils/Encoding.h"
 #include "../utils/PathUtils.h"
 
+#include <QCoreApplication>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
@@ -33,13 +35,75 @@ ConvertResult PcapConverter::convert(const std::filesystem::path& input,
     ConvertResult result;
     result.inputFile = input;
 
-    if (g_toolPath.empty()) {
-        result.message = "未设置 hcxpcapngtool 路径";
-        return result;
-    }
     if (!std::filesystem::exists(input)) {
         result.message = "输入文件不存在: " +
                          PathUtils::toQString(input).toStdString();
+        return result;
+    }
+
+    const auto ext = input.extension().string();
+    QString extLower = QString::fromStdString(ext).toLower();
+
+    // 1. 若本身即为 hc22000 文本哈希文件，直接拷贝与解析，无需调用外部抓包工具
+    if (extLower == QStringLiteral(".hc22000") || extLower == QStringLiteral(".22000")) {
+        std::error_code ec;
+        std::filesystem::remove(output, ec);
+        std::filesystem::copy_file(input, output, std::filesystem::copy_options::overwrite_existing, ec);
+        result.exitCode = 0;
+        result.records = Hc22000Parser::parseFile(output);
+        result.pairsWritten = result.records.size();
+        if (!result.records.empty()) {
+            result.success = true;
+            result.message = QStringLiteral("加载成功: %1 个握手")
+                                 .arg(result.records.size())
+                                 .toStdString();
+        } else {
+            result.success = false;
+            result.message = QStringLiteral("未包含有效握手: %1")
+                                 .arg(PathUtils::toQString(input.filename()))
+                                 .toStdString();
+        }
+        return result;
+    }
+
+    // 2. 若为 hccapx 二进制哈希，调用 hcxhashtool 转换为 hc22000
+    if (extLower == QStringLiteral(".hccapx")) {
+        if (HcxHashTool::toolPath().empty()) {
+            if (!g_toolPath.empty()) {
+                HcxHashTool::setToolPath(g_toolPath.parent_path() / "hcxhashtool.exe");
+            } else {
+                const auto defaultTool = PathUtils::toPath(QCoreApplication::applicationDirPath()) / "tools" / "MSYS2" / "hcxtools" / "hcxhashtool.exe";
+                if (std::filesystem::exists(defaultTool)) {
+                    HcxHashTool::setToolPath(defaultTool);
+                }
+            }
+        }
+        const auto hr = HcxHashTool::toHc22000(input, output);
+        result.exitCode = hr.success ? 0 : 1;
+        if (!hr.success) {
+            result.success = false;
+            result.message = hr.message;
+            return result;
+        }
+        result.records = Hc22000Parser::parseFile(output);
+        result.pairsWritten = result.records.size();
+        if (!result.records.empty()) {
+            result.success = true;
+            result.message = QStringLiteral("转换成功: %1 个握手")
+                                 .arg(result.records.size())
+                                 .toStdString();
+        } else {
+            result.success = false;
+            result.message = QStringLiteral("hccapx 未包含有效握手: %1")
+                                 .arg(PathUtils::toQString(input.filename()))
+                                 .toStdString();
+        }
+        return result;
+    }
+
+    // 3. 常规 pcap/pcapng/cap 抓包，走 hcxpcapngtool
+    if (g_toolPath.empty()) {
+        result.message = "未设置 hcxpcapngtool 路径";
         return result;
     }
 
@@ -200,9 +264,11 @@ PcapConverter::scanPcapFiles(const std::filesystem::path& dir)
     for (const auto& entry : std::filesystem::recursive_directory_iterator(dir, ec)) {
         if (!entry.is_regular_file(ec))
             continue;
-        const auto ext = entry.path().extension().string();
-        if (ext == ".pcap" || ext == ".pcapng" || ext == ".cap")
+        const auto ext = QString::fromStdString(entry.path().extension().string()).toLower();
+        if (ext == QStringLiteral(".pcap") || ext == QStringLiteral(".pcapng") || ext == QStringLiteral(".cap")
+            || ext == QStringLiteral(".hccapx") || ext == QStringLiteral(".hc22000") || ext == QStringLiteral(".22000")) {
             files.push_back(entry.path());
+        }
     }
     return files;
 }

@@ -36,10 +36,18 @@ HcxHashConvertResult runHcxHashTool(const std::filesystem::path& input,
 
     QProcess proc;
     proc.setProgram(PathUtils::toQString(g_toolPath));
-    proc.setArguments({
-        inFlag + QStringLiteral("=") + PathUtils::toQString(input),
-        outFlag + QStringLiteral("=") + PathUtils::toQString(output),
-    });
+    QStringList args;
+    if (inFlag.startsWith(QStringLiteral("--"))) {
+        args << (inFlag + QStringLiteral("=") + PathUtils::toQString(input));
+    } else {
+        args << inFlag << PathUtils::toQString(input);
+    }
+    if (outFlag.startsWith(QStringLiteral("--"))) {
+        args << (outFlag + QStringLiteral("=") + PathUtils::toQString(output));
+    } else {
+        args << outFlag << PathUtils::toQString(output);
+    }
+    proc.setArguments(args);
 
     proc.start();
     if (!proc.waitForStarted(10000)) {
@@ -52,14 +60,16 @@ HcxHashConvertResult runHcxHashTool(const std::filesystem::path& input,
     }
 
     const QString stderrText = EncodingUtils::decodeProcessBytes(proc.readAllStandardError());
+    const QString stdoutText = EncodingUtils::decodeProcessBytes(proc.readAllStandardOutput());
     const int exitCode = proc.exitCode();
     if (exitCode == 0 && std::filesystem::exists(output)) {
         result.success = true;
         result.message = "转换成功";
     } else {
+        const QString err = stderrText.trimmed().isEmpty() ? stdoutText.trimmed() : stderrText.trimmed();
         result.message = QStringLiteral("转换失败 (exit=%1): %2")
                              .arg(exitCode)
-                             .arg(stderrText.trimmed())
+                             .arg(err)
                              .toStdString();
     }
     return result;

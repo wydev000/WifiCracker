@@ -14,7 +14,7 @@ ApplicationWindow {
     minimumHeight: 620
     // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放
     // 走 startSystemMove/startSystemResize（原生系统行为，不断帧、不丢阴影逻辑）。
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
     // 透明底色：圆角由下方的 windowSurface 画出，四角透出桌面（见下方说明）
     color: "transparent"
     title: qsTr("WifiTools — WiFi 破解工具 v%1").arg(root.appVersion)
@@ -336,6 +336,7 @@ ApplicationWindow {
                 running: root.running
                 themeMode: AppConfig.themeMode
                 onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
+                onAddHandshakeFolderRequested: addHandshakeFolderDialog.openAtSaved()
                 onAddDictRequested: addDictDialog.openAtSaved()
                 onSelectAllRequested: {
                     handshakeModel.selectAll(true);
@@ -404,6 +405,7 @@ ApplicationWindow {
                         crackedModel: crackedModel
                         themeManager: themeManager
                         addHandshakeDialog: addHandshakeDialog
+                        addHandshakeFolderDialog: addHandshakeFolderDialog
                         addDictDialog: addDictDialog
                         addDictFolderDialog: addDictFolderDialog
                         runner: runner
@@ -602,9 +604,14 @@ ApplicationWindow {
     // ═══════════════════════════════════════════════════════════════════
     FileDialog {
         id: addHandshakeDialog
-        title: qsTr("选择抓包文件")
+        title: qsTr("选择抓包或哈希文件")
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["抓包文件 (*.pcap *.pcapng *.cap)", "所有文件 (*.*)"]
+        nameFilters: [
+            qsTr("所有支持的格式 (*.pcap *.pcapng *.cap *.hccapx *.hc22000 *.22000)"),
+            qsTr("抓包文件 (*.pcap *.pcapng *.cap)"),
+            qsTr("哈希文件 (*.hccapx *.hc22000 *.22000)"),
+            qsTr("所有文件 (*.*)")
+        ]
         // 记住上次打开的目录：Windows 原生对话框不会把导航结果写回 currentFolder，
         // 只能在接受时记录、打开前写回（见 openAtSaved）
         property url lastFolder: {
@@ -630,6 +637,33 @@ ApplicationWindow {
                 handshakeModel.addFiles(paths);
                 crackTargetModel.addFiles(paths);
                 root.autoConvertMerge();
+            }
+        }
+    }
+
+    FolderDialog {
+        id: addHandshakeFolderDialog
+        title: qsTr("选择包含握手包的文件夹")
+        property url lastFolder: {
+            const saved = AppConfig.lastDialogDir("handshake");
+            return saved.length > 0 ? saved : ("file:///" + AppConfig.workDir);
+        }
+        function openAtSaved() {
+            currentFolder = lastFolder;
+            open();
+        }
+        onAccepted: {
+            const dir = selectedFolder.toString();
+            if (dir.length > 0) {
+                lastFolder = dir;
+                AppConfig.setLastDialogDir("handshake", dir);
+                AppConfig.saveDefault();
+                const paths = [dir];
+                handshakeModel.addFiles(paths);
+                const newPackets = crackTargetModel.addPaths(paths);
+                if (newPackets.length > 0) {
+                    root.autoConvertMerge();
+                }
             }
         }
     }
@@ -1211,7 +1245,11 @@ ApplicationWindow {
             return;
         }
         const added = ranModel.appendLines(lines);
-        logModel.append("[信息] 已追加 " + added + " 个未破解 AP 到「已跑过」文件中");
+        if (added > 0) {
+            logModel.append("[信息] 已追加 " + added + " 个未破解 AP 到「已跑过」文件中");
+        } else {
+            logModel.append("[信息] 所选未破解 AP 已全部处于「已跑过」列表中", 0);
+        }
         refreshSkipped();
     }
 

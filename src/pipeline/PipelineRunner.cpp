@@ -5,6 +5,7 @@
 #include "../merger/HashMerger.h"
 #include "../parser/CrackedListParser.h"
 #include "../tools/HashcatRunner.h"
+#include "../tools/HcxHashTool.h"
 #include "../tools/PcapConverter.h"
 #include "../utils/Encoding.h"
 #include "../utils/OutputFramer.h"
@@ -861,6 +862,9 @@ void PipelineRunner::runPipeline(bool crack)
         emitLog("[信息] 开始转换握手包...");
 
         PcapConverter::setToolPath(cfg.hcxToolPath);
+        if (!cfg.hcxToolPath.empty()) {
+            HcxHashTool::setToolPath(cfg.hcxToolPath.parent_path() / "hcxhashtool.exe");
+        }
         HashcatRunner::setToolPath(cfg.hashcatToolPath);
 
         // 中文路径段必须经 QString→wstring 转换：const char* 字面量会按
