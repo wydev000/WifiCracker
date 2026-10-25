@@ -26,6 +26,10 @@ private slots:
         QVERIFY(!config.crackedFile().isEmpty());
         QCOMPARE(config.autoAppendRan(), false);
         QVERIFY(config.autoExportCracked());
+        QCOMPARE(config.restTimerEnabled(), false);
+        QCOMPARE(config.restWorkMinutes(), 30);
+        QCOMPARE(config.restRestMinutes(), 5);
+        QCOMPARE(config.postCrackAction(), 0);
     }
 
     void testSetters() {
@@ -39,6 +43,10 @@ private slots:
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
         config.setSideRailCollapsed(true);
+        config.setRestTimerEnabled(true);
+        config.setRestWorkMinutes(45);
+        config.setRestRestMinutes(10);
+        config.setPostCrackAction(3);
 
         QCOMPARE(config.workDir(), QString("C:/test/work"));
         QCOMPARE(config.hashcatTool(), QString("C:/tools/hashcat.exe"));
@@ -49,7 +57,12 @@ private slots:
         QCOMPARE(config.autoAppendRan(), false);
         QCOMPARE(config.autoExportCracked(), false);
         QCOMPARE(config.sideRailCollapsed(), true);
+        QCOMPARE(config.restTimerEnabled(), true);
+        QCOMPARE(config.restWorkMinutes(), 45);
+        QCOMPARE(config.restRestMinutes(), 10);
+        QCOMPARE(config.postCrackAction(), 3);
     }
+
 
     void testChineseDirSegmentRoundtrip() {
         // 回归：PipelineRunner 曾用 const char* 字面量 "转换" 拼接 std::filesystem::path，
@@ -86,6 +99,10 @@ private slots:
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
         config.setSideRailCollapsed(true);
+        config.setRestTimerEnabled(true);
+        config.setRestWorkMinutes(50);
+        config.setRestRestMinutes(15);
+        config.setPostCrackAction(2);
         QVariantList entries;
         {
             QVariantMap a;
@@ -122,7 +139,12 @@ private slots:
         QCOMPARE(loaded.autoAppendRan(), false);
         QCOMPARE(loaded.autoExportCracked(), false);
         QCOMPARE(loaded.sideRailCollapsed(), true);
+        QCOMPARE(loaded.restTimerEnabled(), true);
+        QCOMPARE(loaded.restWorkMinutes(), 50);
+        QCOMPARE(loaded.restRestMinutes(), 15);
+        QCOMPARE(loaded.postCrackAction(), 2);
         QCOMPARE(loaded.dictionaryEntries().size(), 2);
+
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["path"].toString(), QString("C:/dicts/rockyou.txt"));
         QCOMPARE(loaded.dictionaryEntries()[0].toMap()["enabled"].toBool(), false);
         QCOMPARE(loaded.dictionaryEntries()[1].toMap()["enabled"].toBool(), true);

@@ -8,9 +8,9 @@ import WifiTools
 ApplicationWindow {
     id: root
     visible: true
-    width: 1120
-    height: 730
-    minimumWidth: 980
+    width: 1200
+    height: 780
+    minimumWidth: 1160
     minimumHeight: 620
     // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放
     // 走 startSystemMove/startSystemResize（原生系统行为，不断帧、不丢阴影逻辑）。
@@ -26,32 +26,45 @@ ApplicationWindow {
     readonly property string changelogUrl: "qrc:/CHANGELOG.md"
 
     // ── 主题（Fusion 样式用 palette 定制，无附加属性）──
-    palette.window:          themeManager.surface
-    palette.windowText:      themeManager.textPrimary
-    palette.base:            themeManager.surfaceAlt
-    palette.alternateBase:   themeManager.rowEven
-    palette.text:            themeManager.textPrimary
-    palette.button:          themeManager.surfaceAlt
-    palette.buttonText:      themeManager.textPrimary
-    palette.highlight:       themeManager.accent
+    palette.window: themeManager.surface
+    palette.windowText: themeManager.textPrimary
+    palette.base: themeManager.surfaceAlt
+    palette.alternateBase: themeManager.rowEven
+    palette.text: themeManager.textPrimary
+    palette.button: themeManager.surfaceAlt
+    palette.buttonText: themeManager.textPrimary
+    palette.highlight: themeManager.accent
     palette.highlightedText: "#FFFFFF"
     palette.placeholderText: themeManager.textSecondary
-    palette.mid:             themeManager.border
+    palette.mid: themeManager.border
 
-    ThemeManager { id: themeManager; themeMode: AppConfig.themeMode }
+    ThemeManager {
+        id: themeManager
+        themeMode: AppConfig.themeMode
+    }
 
     // ── 数据模型 ──
-    HandshakeListModel { id: handshakeModel }
-    WifiListModel { id: wifiModel }
+    HandshakeListModel {
+        id: handshakeModel
+    }
+    WifiListModel {
+        id: wifiModel
+    }
     CrackTargetTreeModel {
         id: crackTargetModel
         running: root.running
         filterSkipped: AppConfig.filterSkipped
         hideParent: AppConfig.hideParent
     }
-    DictionaryListModel { id: dictionaryModel }
-    LogListModel { id: logModel }
-    HashcatConfig { id: hashcatConfig }
+    DictionaryListModel {
+        id: dictionaryModel
+    }
+    LogListModel {
+        id: logModel
+    }
+    HashcatConfig {
+        id: hashcatConfig
+    }
     // 「跑过文件」与「已破解文件」列表（跑过页面两个分栏共用同一模型类）
     // 路径固定为工作目录/跑过的/ 下，随工作目录变化自动跟绑
     RanApListModel {
@@ -68,174 +81,195 @@ ApplicationWindow {
     Connections {
         target: handshakeModel
         function onSelectionChanged() {
-            wifiModel.updateEnabledState(handshakeModel.enabledFiles())
+            wifiModel.updateEnabledState(handshakeModel.enabledFiles());
         }
         // 握手包被删除/清空 → 同步移除 WIFI 列表中已失去来源的记录
         function onRowsRemoved() {
-            wifiModel.pruneToSources(handshakeModel.allFiles())
+            wifiModel.pruneToSources(handshakeModel.allFiles());
         }
         function onModelReset() {
-            wifiModel.pruneToSources(handshakeModel.allFiles())
+            wifiModel.pruneToSources(handshakeModel.allFiles());
         }
     }
 
     // ── 字典列表变化 → 自动保存到配置（启动恢复时跳过）──
     Connections {
         target: dictionaryModel
-        function onRowsInserted() { root.saveDictList() }
-        function onRowsRemoved() { root.saveDictList() }
-        function onRowsMoved() { root.saveDictList() }
-        function onModelReset() { root.saveDictList() }
-        function onDataChanged() { root.saveDictList() }
+        function onRowsInserted() {
+            root.saveDictList();
+        }
+        function onRowsRemoved() {
+            root.saveDictList();
+        }
+        function onRowsMoved() {
+            root.saveDictList();
+        }
+        function onModelReset() {
+            root.saveDictList();
+        }
+        function onDataChanged() {
+            root.saveDictList();
+        }
     }
 
     // ── 参数面板任一参数变化 → 快照持久化到配置 ──
     Connections {
         target: hashcatConfig
         function onParamsChanged() {
-            AppConfig.hashcatParams = hashcatConfig.toMap()
-            AppConfig.saveDefault()
+            AppConfig.hashcatParams = hashcatConfig.toMap();
+            AppConfig.saveDefault();
         }
     }
 
     PipelineRunner {
         id: runner
-        onLogMessage: (line) => {
-            let level = 0
-            if (line.includes("成功")) level = 1
-            else if (line.includes("警告")) level = 2
-            else if (line.includes("错误")) level = 3
-            logModel.append(line, level)
+        onLogMessage: line => {
+            let level = 0;
+            if (line.includes("成功"))
+                level = 1;
+            else if (line.includes("警告"))
+                level = 2;
+            else if (line.includes("错误"))
+                level = 3;
+            logModel.append(line, level);
         }
         onProgressChanged: (stage, msg) => {
-            crackWorkspace.statusBar.statusText = msg
+            crackWorkspace.statusBar.statusText = msg;
         }
-        onCrackStatusChanged: (info) => {
-            crackWorkspace.crackProgress.dictName = info.dict
-            crackWorkspace.crackProgress.speedText = info.speed
-            crackWorkspace.crackProgress.progressValue = info.progress
-            crackWorkspace.crackProgress.progressText = info.progressText
-            crackWorkspace.crackProgress.crackedCount = info.cracked
-            crackWorkspace.crackProgress.totalCount = info.total
-            crackWorkspace.crackProgress.statusText = info.status
-            crackWorkspace.crackProgress.etaText = info.eta
+        onCrackStatusChanged: info => {
+            crackWorkspace.crackProgress.dictName = info.dict;
+            crackWorkspace.crackProgress.speedText = info.speed;
+            crackWorkspace.crackProgress.progressValue = info.progress;
+            crackWorkspace.crackProgress.progressText = info.progressText;
+            crackWorkspace.crackProgress.crackedCount = info.cracked;
+            crackWorkspace.crackProgress.totalCount = info.total;
+            crackWorkspace.crackProgress.statusText = info.status;
+            crackWorkspace.crackProgress.etaText = info.eta;
         }
-        onPausedChanged: (p) => {
-            root.paused = p
+        onPausedChanged: p => {
+            root.paused = p;
         }
-        onCrackedRecordsReady: (infos) => {
+        onCrackedRecordsReady: infos => {
             // 已破解文件键集命中的记录（含密码快照）→ 刷绿 + 右上角/状态栏计数
-            wifiModel.applyCrackedInfos(infos)
-            crackTargetModel.applyCrackedInfos(infos)
+            wifiModel.applyCrackedInfos(infos);
+            crackTargetModel.applyCrackedInfos(infos);
         }
         onCrackedFileUpdated: () => {
             // 实时新破解已并发入 cracked.txt → 重算绿标
-            refreshWifiStates()
+            refreshWifiStates();
         }
-        onCrackedLinesAdded: (lines) => {
+        onCrackedLinesAdded: lines => {
             // 管线已把新行写入 cracked.txt → 只增量插入「已破解」列表
-            crackedModel.appendCrackedLines(lines)
+            crackedModel.appendCrackedLines(lines);
         }
         onConvertResultReady: (inputFile, message, success, pairsWritten, exitCode) => {
             // 更新握手包与层级树模型状态
-            crackTargetModel.setFileStatusByResult(inputFile, message, success, pairsWritten, exitCode)
-            const normInput = root.normalizePath(inputFile)
+            crackTargetModel.setFileStatusByResult(inputFile, message, success, pairsWritten, exitCode);
+            const normInput = root.normalizePath(inputFile);
             for (let i = 0; i < handshakeModel.rowCount(); ++i) {
                 if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normInput) { // FilePathRole
-                    let st = qsTr("失败")
+                    let st = qsTr("失败");
                     if (success) {
-                        st = qsTr("已转换")
+                        st = qsTr("已转换");
                     } else if (exitCode === 0 && pairsWritten === 0) {
-                        st = qsTr("无握手包")
+                        st = qsTr("无握手包");
                     }
-                    handshakeModel.setStatus(i, st)
-                    break
+                    handshakeModel.setStatus(i, st);
+                    break;
                 }
             }
         }
-        onRecordsReady: (records) => {
+        onRecordsReady: records => {
             // 转换出的握手记录进 WIFI 模型与层级树模型（主线程更新，含 hc22000 原始行与质量评估）
             for (const rec of records) {
-                wifiModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line)
-                crackTargetModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line)
+                wifiModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line);
+                crackTargetModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line);
             }
             // 同步启用状态
-            wifiModel.updateEnabledState(handshakeModel.enabledFiles())
-            wifiModel.pruneToSources(handshakeModel.allFiles())
-            crackTargetModel.pruneToSources(crackTargetModel.allFiles())
+            wifiModel.updateEnabledState(handshakeModel.enabledFiles());
+            wifiModel.pruneToSources(handshakeModel.allFiles());
+            crackTargetModel.pruneToSources(crackTargetModel.allFiles());
         }
-        onSkippedApKeysReady: (keys) => {
+        onSkippedApKeysReady: keys => {
             // 转换阶段标记历史「已跑过」AP
-            wifiModel.setSkipped(keys)
-            crackTargetModel.setSkipped(keys)
+            wifiModel.setSkipped(keys);
+            crackTargetModel.setSkipped(keys);
         }
-        onMergeStatsReady: (stats) => {
+        onMergeStatsReady: stats => {
             // 每文件去重统计 → 更新握手包列表与层级树状态
             for (const s of stats) {
                 if (s.total <= 0)
-                    continue
-                crackTargetModel.setFileMergeStats(s.filePath, s.kept, s.total)
-                const normPath = root.normalizePath(s.filePath)
+                    continue;
+                crackTargetModel.setFileMergeStats(s.filePath, s.kept, s.total);
+                const normPath = root.normalizePath(s.filePath);
                 for (let i = 0; i < handshakeModel.rowCount(); ++i) {
                     if (root.normalizePath(handshakeModel.data(handshakeModel.index(i, 0), 257)) === normPath) {
-                        const dup = s.total - s.kept
-                        handshakeModel.setStatus(i, qsTr("去重") + "「" + dup + "/" + s.total + "」")
-                        break
+                        const dup = s.total - s.kept;
+                        handshakeModel.setStatus(i, qsTr("去重") + "「" + dup + "/" + s.total + "」");
+                        break;
                     }
                 }
             }
         }
-        onFinished: (code) => {
-            root.running = false
-            root.paused = false
-            crackTargetModel.running = false
-            crackWorkspace.statusBar.statusText = code === 0 ? qsTr("完成") : qsTr("已停止")
+        onFinished: code => {
+            root.running = false;
+            root.paused = false;
+            crackTargetModel.running = false;
+            crackWorkspace.statusBar.statusText = code === 0 ? qsTr("完成") : qsTr("已停止");
             // 自动追加「跑过/已破解」发生在管线末尾，完成后刷新两个列表视图
-            ranModel.reload()
-            crackedModel.reload()
-            refreshWifiStates()
+            ranModel.reload();
+            crackedModel.reload();
+            refreshWifiStates();
+            // 若成功完成且配置了完成后操作，启动倒计时确认弹窗
+            if (code === 0 && AppConfig.postCrackAction > 0) {
+                postActionCountdownDialog.startCountdown(AppConfig.postCrackAction);
+            }
         }
-        onErrorOccurred: (msg) => {
-            errorDialog.showMessage(msg)
-            errorDialog.open()
+        onErrorOccurred: msg => {
+            errorDialog.showMessage(msg);
+            errorDialog.open();
         }
     }
 
     // ── 在线猜密码 Runner（与 PipelineRunner 同级常驻单例，QML 引擎托管生命期）──
     OnlineGuessRunner {
         id: guessRunner
-        onLogMessage: (line) => {
+        onLogMessage: line => {
             // 在线猜密码按行首标记分级（P2-23）：与跑包侧「包含成功」的宽松口径分开，
             // 避免「连接成功：xxx」这类正常行被当成失败、也避免警告被吞。
-            let level = 0
-            if (line.startsWith("[错误]")) level = 3
-            else if (line.startsWith("[警告]")) level = 2
-            else if (line.includes("成功")) level = 1
-            else if (line.startsWith("[信息]")) level = 0
-            onlineGuessPage.appendLog(line, level)
+            let level = 0;
+            if (line.startsWith("[错误]"))
+                level = 3;
+            else if (line.startsWith("[警告]"))
+                level = 2;
+            else if (line.includes("成功"))
+                level = 1;
+            else if (line.startsWith("[信息]"))
+                level = 0;
+            onlineGuessPage.appendLog(line, level);
         }
-        onProgressChanged: (msg) => {
+        onProgressChanged: msg => {
             // 短状态进进度面板的「状态」格（按钮行不再设状态文字，状态只留一处）
-            onlineGuessPage.setPanelStatus(msg)
+            onlineGuessPage.setPanelStatus(msg);
         }
-        onGuessStatusChanged: (info) => {
-            onlineGuessPage.onlineProgress.dictName = info.dict
-            onlineGuessPage.onlineProgress.speedText = info.speed
-            onlineGuessPage.onlineProgress.progressValue = info.progress
-            onlineGuessPage.onlineProgress.progressText = info.progressText
-            onlineGuessPage.onlineProgress.crackedCount = info.cracked
-            onlineGuessPage.onlineProgress.totalCount = info.total
-            onlineGuessPage.onlineProgress.statusText = info.status
-            onlineGuessPage.onlineProgress.etaText = info.eta
+        onGuessStatusChanged: info => {
+            onlineGuessPage.onlineProgress.dictName = info.dict;
+            onlineGuessPage.onlineProgress.speedText = info.speed;
+            onlineGuessPage.onlineProgress.progressValue = info.progress;
+            onlineGuessPage.onlineProgress.progressText = info.progressText;
+            onlineGuessPage.onlineProgress.crackedCount = info.cracked;
+            onlineGuessPage.onlineProgress.totalCount = info.total;
+            onlineGuessPage.onlineProgress.statusText = info.status;
+            onlineGuessPage.onlineProgress.etaText = info.eta;
         }
         onNetworkCracked: (bssid, ssid, password) => {
-            onlineGuessPage.markCracked(bssid, ssid, password)
+            onlineGuessPage.markCracked(bssid, ssid, password);
         }
-        onFinished: (code) => {
-            onlineGuessPage.running = false
-            onlineGuessPage.paused = false
-            onlineGuessPage.setPanelStatus(code === 0 ? qsTr("完成") : qsTr("已停止"))
-            onlineGuessPage.refreshProgress()
+        onFinished: code => {
+            onlineGuessPage.running = false;
+            onlineGuessPage.paused = false;
+            onlineGuessPage.setPanelStatus(code === 0 ? qsTr("完成") : qsTr("已停止"));
+            onlineGuessPage.refreshProgress();
         }
     }
 
@@ -247,7 +281,7 @@ ApplicationWindow {
 
     // 路径规范化（Windows 下 QUrl::toLocalFile 用正斜杠，filesystem::path 用反斜杠）
     function normalizePath(p) {
-        return String(p).replace(/\\/g, "/")
+        return String(p).replace(/\\/g, "/");
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -287,145 +321,230 @@ ApplicationWindow {
             shadowScale: 1.0
         }
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
 
-        TitleBar {
-            id: titleBar
-            objectName: "titleBar"
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
-            window: root
-            themeManager: themeManager
-            windowTitle: root.title
-            running: root.running
-            themeMode: AppConfig.themeMode
-            onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
-            onAddDictRequested: addDictDialog.openAtSaved()
-            onSelectAllRequested: {
-                handshakeModel.selectAll(true)
-                crackTargetModel.selectAll(true)
-            }
-            onClearLogRequested: logModel.clear()
-            onThemeModeRequested: (mode) => { AppConfig.themeMode = mode; AppConfig.saveDefault() }
-            onOpenChangelogRequested: changelogDialog.open()
-            onOpenAboutRequested: aboutDialog.open()
-        }
-
-        // ── 主内容：左侧版块导航 + 右侧版块栈 ──
-        // 顶边留 4px：内容不贴着标题栏，圆角才有"窗口"的样子。
-        // 底部不留白：窗口下沿的 2px 间隙交给跑包页的状态栏（见 ui/StatusBar.qml），
-        // 只在该页内部留，整体仍然贴到窗口边。
-        // 左右留白为 0：外圈那层底色边（旧版的 8px margin）在圆角容器里像个多余的框，
-        // 卡片直接贴到窗口边即可，边距由各卡片自身的 padding 负责。
-        RowLayout {
-            objectName: "contentArea"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.topMargin: 4
-            spacing: 6
-
-        SideRail {
-            id: sideRail
-            objectName: "sideRail"
-            Layout.preferredWidth: sideRail.collapsed ? 56 : 100
-            Layout.fillHeight: true
-            themeManager: themeManager
-            currentIndex: workspaceStack.currentIndex
-            collapsed: AppConfig.sideRailCollapsed
-            onIndexRequested: (index) => { workspaceStack.currentIndex = index }
-            onToggleCollapsedRequested: {
-                AppConfig.sideRailCollapsed = !AppConfig.sideRailCollapsed
-                AppConfig.saveDefault()
-            }
-        }
-
-        StackLayout {
-            id: workspaceStack
-            objectName: "workspaceStack"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.rightMargin: 2
-            Layout.bottomMargin: 2
-            currentIndex: 0
-
-            // ── 版块 0: 跑包（原顶部 TabBar + leftStack 整块搬入 CrackWorkspace）──
-            CrackWorkspace {
-                id: crackWorkspace
-                handshakeModel: handshakeModel
-                wifiModel: wifiModel
-                crackTargetModel: crackTargetModel
-                dictionaryModel: dictionaryModel
-                logModel: logModel
-                hashcatConfig: hashcatConfig
-                ranModel: ranModel
-                crackedModel: crackedModel
+            TitleBar {
+                id: titleBar
+                objectName: "titleBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                window: root
                 themeManager: themeManager
-                addHandshakeDialog: addHandshakeDialog
-                addDictDialog: addDictDialog
-                addDictFolderDialog: addDictFolderDialog
-                runner: runner
+                windowTitle: root.title
                 running: root.running
-                paused: root.paused
-                onConvertMergeRequested: (files) => root.autoConvertMerge()
-                onAddToRanRequested: (line) => root.addToRanFile(line)
-                onAddToCrackedRequested: (line) => root.addToCrackedFile(line)
-                onRemoveFromRanRequested: (mac, essid) => root.removeFromRanFile(mac, essid)
-                onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedFile(mac, essid)
-                onExportCrackedResult: (count, path) => {
-                    if (count < 0)
-                        logModel.append(qsTr("[错误] 导出已破解失败：") + path, 3)
-                    else if (count === 0)
-                        logModel.append(qsTr("[信息] 列表中没有已破解的 AP 可导出"), 0)
-                    else
-                        logModel.append(qsTr("[信息] 已导出 ") + count
-                                       + qsTr(" 个已破解 AP 到 ") + path, 0)
+                themeMode: AppConfig.themeMode
+                onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
+                onAddDictRequested: addDictDialog.openAtSaved()
+                onSelectAllRequested: {
+                    handshakeModel.selectAll(true);
+                    crackTargetModel.selectAll(true);
                 }
-                onRanHistoryChanged: root.refreshSkipped()
-                onCrackedHistoryChanged: root.refreshWifiStates()
-                onStartRequested: root.startCrack()
-                onStopRequested: runner.cancel()
-                onPauseToggleRequested: {
-                    root.paused = !root.paused
-                    runner.setPaused(root.paused)
+                onClearLogRequested: logModel.clear()
+                onThemeModeRequested: mode => {
+                    AppConfig.themeMode = mode;
+                    AppConfig.saveDefault();
                 }
-                onFinishRequested: runner.requestFinish()
-                onOpenOutputRequested: {
-                    // 打开工作目录（AppConfig.workDir）
-                    Qt.openUrlExternally("file:///" + AppConfig.workDir)
-                }
+                onOpenChangelogRequested: changelogDialog.open()
+                onOpenAboutRequested: aboutDialog.open()
             }
 
-            // ── 版块 1: 猜密码（在线猜密码真实页）──
-            OnlineGuessPage {
-                id: onlineGuessPage
-                objectName: "guessPasswordPage"
-                themeManager: themeManager
-                guessRunner: guessRunner
-                running: false
+            // ── 主内容：左侧版块导航 + 右侧版块栈 ──
+            // 顶边留 4px：内容不贴着标题栏，圆角才有"窗口"的样子。
+            // 底部不留白：窗口下沿的 2px 间隙交给跑包页的状态栏（见 ui/StatusBar.qml），
+            // 只在该页内部留，整体仍然贴到窗口边。
+            // 左右留白为 0：外圈那层底色边（旧版的 8px margin）在圆角容器里像个多余的框，
+            // 卡片直接贴到窗口边即可，边距由各卡片自身的 padding 负责。
+            RowLayout {
+                objectName: "contentArea"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-            }
+                Layout.topMargin: 4
+                spacing: 6
 
-            // ── 版块 2: 握手包工具（转换/过滤真实页，PLAN-PACKET-TOOL）──
-            PacketToolPage {
-                objectName: "packetToolPage"
-                themeManager: themeManager
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+                SideRail {
+                    id: sideRail
+                    objectName: "sideRail"
+                    Layout.preferredWidth: sideRail.collapsed ? 56 : 100
+                    Layout.fillHeight: true
+                    themeManager: themeManager
+                    currentIndex: workspaceStack.currentIndex
+                    collapsed: AppConfig.sideRailCollapsed
+                    onIndexRequested: index => {
+                        workspaceStack.currentIndex = index;
+                    }
+                    onToggleCollapsedRequested: {
+                        AppConfig.sideRailCollapsed = !AppConfig.sideRailCollapsed;
+                        AppConfig.saveDefault();
+                    }
+                }
 
-            // ── 版块 3: 字典工具 ──
-            DictionaryToolPage {
-                objectName: "dictToolPage"
-                themeManager: themeManager
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+                StackLayout {
+                    id: workspaceStack
+                    objectName: "workspaceStack"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.rightMargin: 2
+                    Layout.bottomMargin: 2
+                    currentIndex: 0
+
+                    // ── 版块 0: 跑包（原顶部 TabBar + leftStack 整块搬入 CrackWorkspace）──
+                    CrackWorkspace {
+                        id: crackWorkspace
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        handshakeModel: handshakeModel
+                        wifiModel: wifiModel
+                        crackTargetModel: crackTargetModel
+                        dictionaryModel: dictionaryModel
+                        logModel: logModel
+                        hashcatConfig: hashcatConfig
+                        ranModel: ranModel
+                        crackedModel: crackedModel
+                        themeManager: themeManager
+                        addHandshakeDialog: addHandshakeDialog
+                        addDictDialog: addDictDialog
+                        addDictFolderDialog: addDictFolderDialog
+                        runner: runner
+                        running: root.running
+                        paused: root.paused
+                        onConvertMergeRequested: files => root.autoConvertMerge()
+                        onAddToRanRequested: line => root.addToRanFile(line)
+                        onAddToCrackedRequested: line => root.addToCrackedFile(line)
+                        onRemoveFromRanRequested: (mac, essid) => root.removeFromRanFile(mac, essid)
+                        onRemoveFromCrackedRequested: (mac, essid) => root.removeFromCrackedFile(mac, essid)
+                        onExportCrackedResult: (count, path) => {
+                            if (count < 0)
+                                logModel.append(qsTr("[错误] 导出已破解失败：") + path, 3);
+                            else if (count === 0)
+                                logModel.append(qsTr("[信息] 列表中没有已破解的 AP 可导出"), 0);
+                            else
+                                logModel.append(qsTr("[信息] 已导出 ") + count + qsTr(" 个已破解 AP 到 ") + path, 0);
+                        }
+                        onRanHistoryChanged: root.refreshSkipped()
+                        onCrackedHistoryChanged: root.refreshWifiStates()
+                        onStartRequested: root.startCrack()
+                        onStopRequested: runner.cancel()
+                        onPauseToggleRequested: {
+                            root.paused = !root.paused;
+                            runner.setPaused(root.paused);
+                        }
+                        onFinishRequested: runner.requestFinish()
+                        onOpenOutputRequested: {
+                            // 打开工作目录（AppConfig.workDir）
+                            Qt.openUrlExternally("file:///" + AppConfig.workDir);
+                        }
+                    }
+
+                    // ── 版块 1: 猜密码（在线猜密码真实页）──
+                    OnlineGuessPage {
+                        id: onlineGuessPage
+                        objectName: "guessPasswordPage"
+                        themeManager: themeManager
+                        guessRunner: guessRunner
+                        running: false
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+
+                    // ── 版块 2: 握手包工具（转换/过滤真实页，PLAN-PACKET-TOOL）──
+                    PacketToolPage {
+                        objectName: "packetToolPage"
+                        themeManager: themeManager
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+
+                    // ── 版块 3: 字典工具 ──
+                    DictionaryToolPage {
+                        objectName: "dictToolPage"
+                        themeManager: themeManager
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+                }
+            } // RowLayout（主内容）
+        } // ColumnLayout（标题栏 + 主内容）
+
+        EdgeZone {
+            objectName: "edgeLeft"
+            edge: Qt.LeftEdge
+            width: 5
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            visible: root.visibility !== Window.Maximized
         }
-    } // RowLayout（主内容）
-    } // ColumnLayout（标题栏 + 主内容）
+        // 右边沿：从标题栏（34px）下方起算，上方留给窗口按钮
+        EdgeZone {
+            objectName: "edgeRight"
+            edge: Qt.RightEdge
+            width: 5
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: titleBar.height
+            anchors.bottom: parent.bottom
+            visible: root.visibility !== Window.Maximized
+        }
+        // 顶边沿：右端在窗口按钮区（右起 4×40=160px）前截断，避免盖住按钮点击
+        EdgeZone {
+            objectName: "edgeTop"
+            edge: Qt.TopEdge
+            height: 5
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.rightMargin: 160
+            visible: root.visibility !== Window.Maximized
+        }
+        EdgeZone {
+            objectName: "edgeBottom"
+            edge: Qt.BottomEdge
+            height: 5
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: root.visibility !== Window.Maximized
+        }
+        EdgeZone {
+            objectName: "cornerLT"
+            edge: Qt.LeftEdge | Qt.TopEdge
+            width: 14
+            height: 14
+            anchors.left: parent.left
+            anchors.top: parent.top
+            visible: root.visibility !== Window.Maximized
+        }
+        EdgeZone {
+            objectName: "cornerRT"
+            edge: Qt.RightEdge | Qt.TopEdge
+            width: 14
+            height: 14
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: titleBar.height
+            visible: root.visibility !== Window.Maximized
+        }
+        EdgeZone {
+            objectName: "cornerLB"
+            edge: Qt.LeftEdge | Qt.BottomEdge
+            width: 14
+            height: 14
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            visible: root.visibility !== Window.Maximized
+        }
+        EdgeZone {
+            objectName: "cornerRB"
+            edge: Qt.RightEdge | Qt.BottomEdge
+            width: 14
+            height: 14
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            visible: root.visibility !== Window.Maximized
+        }
+    } // windowSurface（圆角卡片）
 
     // ── 无边框边缘/四角缩放（全部 8 个方向，原生 startSystemResize 手感）──
     // 放在 windowSurface 内（clip 已开）：热区被裁到圆角以内，不会溢出到圆角之外。
@@ -437,33 +556,19 @@ ApplicationWindow {
         property int edge: 0
         hoverEnabled: true
         cursorShape: {
-            if (edge === (Qt.LeftEdge | Qt.TopEdge)
-                    || edge === (Qt.RightEdge | Qt.BottomEdge))
-                return Qt.SizeFDiagCursor
-            if (edge === (Qt.RightEdge | Qt.TopEdge)
-                    || edge === (Qt.LeftEdge | Qt.BottomEdge))
-                return Qt.SizeBDiagCursor
+            if (edge === (Qt.LeftEdge | Qt.TopEdge) || edge === (Qt.RightEdge | Qt.BottomEdge))
+                return Qt.SizeFDiagCursor;
+            if (edge === (Qt.RightEdge | Qt.TopEdge) || edge === (Qt.LeftEdge | Qt.BottomEdge))
+                return Qt.SizeBDiagCursor;
             if (edge === Qt.LeftEdge || edge === Qt.RightEdge)
-                return Qt.SizeHorCursor
-            return Qt.SizeVerCursor
+                return Qt.SizeHorCursor;
+            return Qt.SizeVerCursor;
         }
-        onPressed: (mouse) => {
+        onPressed: mouse => {
             if (mouse.button === Qt.LeftButton)
-                root.startSystemResize(edge)
+                root.startSystemResize(edge);
         }
     }
-
-    EdgeZone { objectName: "edgeLeft";   edge: Qt.LeftEdge;   width: 5;  anchors.left: parent.left;   anchors.top: parent.top;    anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
-    // 右边沿：从标题栏（34px）下方起算，上方留给窗口按钮
-    EdgeZone { objectName: "edgeRight";  edge: Qt.RightEdge;  width: 5;  anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
-    // 顶边沿：右端在窗口按钮区（右起 4×40=160px）前截断，避免盖住按钮点击
-    EdgeZone { objectName: "edgeTop";    edge: Qt.TopEdge;    height: 5; anchors.top: parent.top;      anchors.left: parent.left;  anchors.right: parent.right; anchors.rightMargin: 160; visible: root.visibility !== Window.Maximized }
-    EdgeZone { objectName: "edgeBottom"; edge: Qt.BottomEdge; height: 5; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; visible: root.visibility !== Window.Maximized }
-    EdgeZone { objectName: "cornerLT"; edge: Qt.LeftEdge | Qt.TopEdge;     width: 14; height: 14; anchors.left: parent.left;   anchors.top: parent.top;       visible: root.visibility !== Window.Maximized }
-    EdgeZone { objectName: "cornerRT"; edge: Qt.RightEdge | Qt.TopEdge;    width: 14; height: 14; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: titleBar.height; visible: root.visibility !== Window.Maximized }
-    EdgeZone { objectName: "cornerLB"; edge: Qt.LeftEdge | Qt.BottomEdge;  width: 14; height: 14; anchors.left: parent.left;   anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
-    EdgeZone { objectName: "cornerRB"; edge: Qt.RightEdge | Qt.BottomEdge; width: 14; height: 14; anchors.right: parent.right; anchors.bottom: parent.bottom; visible: root.visibility !== Window.Maximized }
-    } // windowSurface（圆角卡片）
 
     // ── 窗口轮廓线顶层覆盖（A 方案：1px 描边管轮廓，B 方案的 DWM 阴影管层次）──
     // 透明填充 + 1px 描边，与 windowSurface 同圆角、最大化时同步归零。
@@ -485,10 +590,10 @@ ApplicationWindow {
     Connections {
         target: AppConfig
         function onHistoryFileChanged() {
-            Qt.callLater(() => root.refreshWifiStates())
+            Qt.callLater(() => root.refreshWifiStates());
         }
         function onCrackedFileChanged() {
-            Qt.callLater(() => root.refreshWifiStates())
+            Qt.callLater(() => root.refreshWifiStates());
         }
     }
 
@@ -503,28 +608,28 @@ ApplicationWindow {
         // 记住上次打开的目录：Windows 原生对话框不会把导航结果写回 currentFolder，
         // 只能在接受时记录、打开前写回（见 openAtSaved）
         property url lastFolder: {
-            const saved = AppConfig.lastDialogDir("handshake")
-            return saved.length > 0 ? saved : ("file:///" + AppConfig.workDir)
+            const saved = AppConfig.lastDialogDir("handshake");
+            return saved.length > 0 ? saved : ("file:///" + AppConfig.workDir);
         }
         function openAtSaved() {
-            currentFolder = lastFolder
-            open()
+            currentFolder = lastFolder;
+            open();
         }
         onAccepted: {
-            let paths = []
+            let paths = [];
             for (const url of selectedFiles)
-                paths.push(url.toString())
+                paths.push(url.toString());
             if (paths.length > 0) {
                 // 记录选中的目录，下次打开沿用
-                const dir = paths[0].slice(0, paths[0].lastIndexOf("/"))
+                const dir = paths[0].slice(0, paths[0].lastIndexOf("/"));
                 if (dir.length > 0) {
-                    lastFolder = dir
-                    AppConfig.setLastDialogDir("handshake", dir)
-                    AppConfig.saveDefault()
+                    lastFolder = dir;
+                    AppConfig.setLastDialogDir("handshake", dir);
+                    AppConfig.saveDefault();
                 }
-                handshakeModel.addFiles(paths)
-                crackTargetModel.addFiles(paths)
-                root.autoConvertMerge()
+                handshakeModel.addFiles(paths);
+                crackTargetModel.addFiles(paths);
+                root.autoConvertMerge();
             }
         }
     }
@@ -540,25 +645,25 @@ ApplicationWindow {
         fileMode: FileDialog.OpenFiles
         nameFilters: ["字典文件 (*.txt *.dic *.lst)", "所有文件 (*.*)"]
         property url lastFolder: {
-            const saved = AppConfig.lastDialogDir("dict")
-            return saved.length > 0 ? saved : ("file:///" + AppConfig.workDir)
+            const saved = AppConfig.lastDialogDir("dict");
+            return saved.length > 0 ? saved : ("file:///" + AppConfig.workDir);
         }
         function openAtSaved() {
-            currentFolder = lastFolder
-            open()
+            currentFolder = lastFolder;
+            open();
         }
         onAccepted: {
-            let paths = []
+            let paths = [];
             for (const url of selectedFiles)
-                paths.push(url.toString())
+                paths.push(url.toString());
             if (paths.length > 0) {
-                const dir = paths[0].slice(0, paths[0].lastIndexOf("/"))
+                const dir = paths[0].slice(0, paths[0].lastIndexOf("/"));
                 if (dir.length > 0) {
-                    lastFolder = dir
-                    AppConfig.setLastDialogDir("dict", dir)
-                    AppConfig.saveDefault()
+                    lastFolder = dir;
+                    AppConfig.setLastDialogDir("dict", dir);
+                    AppConfig.saveDefault();
                 }
-                dictionaryModel.addPaths(paths)
+                dictionaryModel.addPaths(paths);
             }
         }
     }
@@ -567,16 +672,16 @@ ApplicationWindow {
         id: addDictFolderDialog
         title: qsTr("选择字典文件夹")
         function openAtSaved() {
-            const saved = AppConfig.lastDialogDir("dict")
-            currentFolder = saved.length > 0 ? saved : ("file:///" + AppConfig.workDir)
-            open()
+            const saved = AppConfig.lastDialogDir("dict");
+            currentFolder = saved.length > 0 ? saved : ("file:///" + AppConfig.workDir);
+            open();
         }
         onAccepted: {
-            const dir = selectedFolder.toString()
+            const dir = selectedFolder.toString();
             if (dir.length > 0) {
-                AppConfig.setLastDialogDir("dict", dir)
-                AppConfig.saveDefault()
-                dictionaryModel.addPaths([dir])
+                AppConfig.setLastDialogDir("dict", dir);
+                AppConfig.saveDefault();
+                dictionaryModel.addPaths([dir]);
             }
         }
     }
@@ -596,9 +701,11 @@ ApplicationWindow {
         background: Rectangle {
             radius: themeManager.radiusMedium
             color: {
-                if (parent.down) return primary ? Qt.darker(themeManager.accent, 1.35) : themeManager.surfaceHover
-                if (parent.hovered) return primary ? Qt.darker(themeManager.accent, 1.12) : themeManager.surfaceHover
-                return primary ? themeManager.accent : "transparent"
+                if (parent.down)
+                    return primary ? Qt.darker(themeManager.accent, 1.35) : themeManager.surfaceHover;
+                if (parent.hovered)
+                    return primary ? Qt.darker(themeManager.accent, 1.12) : themeManager.surfaceHover;
+                return primary ? themeManager.accent : "transparent";
             }
         }
         contentItem: Text {
@@ -659,7 +766,9 @@ ApplicationWindow {
             anchors.rightMargin: 16
             spacing: 10
 
-            Item { Layout.fillWidth: true }
+            Item {
+                Layout.fillWidth: true
+            }
         }
     }
 
@@ -682,33 +791,34 @@ ApplicationWindow {
 
         // 普通错误消息（顺带清掉上一次的路径清单）
         function showMessage(msg) {
-            errorLabel.text = msg
-            badPaths = []
-            badPathTotal = 0
+            errorLabel.text = msg;
+            badPaths = [];
+            badPathTotal = 0;
         }
 
         // 勾选的字典不可用：按「缺失 / 不可读 / 路径异常」分状态汇总，逐条列路径
         function showBadPaths(entries) {
-            badPathTotal = entries.length
-            badPaths = entries.slice(0, badPathLimit)
-            let nMissing = 0
-            let nUnreadable = 0
-            let nPathError = 0
+            badPathTotal = entries.length;
+            badPaths = entries.slice(0, badPathLimit);
+            let nMissing = 0;
+            let nUnreadable = 0;
+            let nPathError = 0;
             for (const e of entries) {
-                if (e.state === "missing") nMissing++
-                else if (e.state === "unreadable") nUnreadable++
-                else nPathError++
+                if (e.state === "missing")
+                    nMissing++;
+                else if (e.state === "unreadable")
+                    nUnreadable++;
+                else
+                    nPathError++;
             }
-            const parts = []
+            const parts = [];
             if (nMissing > 0)
-                parts.push(qsTr("缺失 %1 个").arg(nMissing))
+                parts.push(qsTr("缺失 %1 个").arg(nMissing));
             if (nUnreadable > 0)
-                parts.push(qsTr("无法读取 %1 个").arg(nUnreadable))
+                parts.push(qsTr("无法读取 %1 个").arg(nUnreadable));
             if (nPathError > 0)
-                parts.push(qsTr("路径异常 %1 个").arg(nPathError))
-            errorLabel.text = parts.length > 0
-                ? qsTr("勾选的字典不可用（%1），已全部跳过，请修正后重试").arg(parts.join(qsTr("、")))
-                : qsTr("请至少勾选一个字典")
+                parts.push(qsTr("路径异常 %1 个").arg(nPathError));
+            errorLabel.text = parts.length > 0 ? qsTr("勾选的字典不可用（%1），已全部跳过，请修正后重试").arg(parts.join(qsTr("、"))) : qsTr("请至少勾选一个字典");
         }
 
         // Qt 6.11 下 Dialog 不会自动居中（打开后落在窗口左上角），显式对父级居中
@@ -793,8 +903,7 @@ ApplicationWindow {
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.reason
-                                    color: modelData.state === "unreadable"
-                                           ? themeManager.warning : themeManager.error
+                                    color: modelData.state === "unreadable" ? themeManager.warning : themeManager.error
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                 }
@@ -806,9 +915,7 @@ ApplicationWindow {
                 // 超出显示上限时给出总数，避免用户以为「就这几个」
                 Label {
                     visible: errorDialog.badPathTotal > errorDialog.badPaths.length
-                    text: qsTr("…共 %1 条，此处仅显示前 %2 条；完整列表见「字典」页")
-                              .arg(errorDialog.badPathTotal)
-                              .arg(errorDialog.badPaths.length)
+                    text: qsTr("…共 %1 条，此处仅显示前 %2 条；完整列表见「字典」页").arg(errorDialog.badPathTotal).arg(errorDialog.badPaths.length)
                     color: themeManager.textSecondary
                     font.pixelSize: 11
                     Layout.fillWidth: true
@@ -827,9 +934,8 @@ ApplicationWindow {
                     visible: errorDialog.hasBadPaths
                     text: qsTr("复制路径")
                     onClicked: {
-                        dictionaryModel.copyBadPaths()
-                        crackWorkspace.statusBar.statusText = qsTr("已复制 %1 条路径到剪贴板")
-                                                .arg(errorDialog.badPathTotal)
+                        dictionaryModel.copyBadPaths();
+                        crackWorkspace.statusBar.statusText = qsTr("已复制 %1 条路径到剪贴板").arg(errorDialog.badPathTotal);
                     }
                 }
             }
@@ -840,6 +946,11 @@ ApplicationWindow {
                 onClicked: errorDialog.close()
             }
         }
+    }
+
+    PostActionCountdownDialog {
+        id: postActionCountdownDialog
+        themeManager: themeManager
     }
 
     Dialog {
@@ -958,9 +1069,9 @@ ApplicationWindow {
     // 逻辑函数
     // ═══════════════════════════════════════════════════════════════════
     function autoConvertMerge() {
-        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles();
         if (files.length === 0)
-            return
+            return;
         runner.setConfigMap({
             workDir: AppConfig.workDir,
             mergedHashFile: AppConfig.convertOutput,
@@ -975,69 +1086,70 @@ ApplicationWindow {
             autoAppendRan: AppConfig.autoAppendRan,
             autoExportCracked: AppConfig.autoExportCracked,
             hashcatParams: hashcatConfig.toMap()
-        })
-        root.running = true
-        runner.startConvertMerge()
+        });
+        root.running = true;
+        runner.startConvertMerge();
     }
 
     function startCrack() {
         if (root.running)
-            return // 正在跑包，忽略重复点击
+            // 正在跑包，忽略重复点击
+            return;
         if (AppConfig.hashcatTool.toString().length === 0) {
-            errorDialog.showMessage(qsTr("未找到 hashcat.exe，请确认 tools/hashcat/hashcat.exe 已随程序部署"))
-            errorDialog.open()
-            return
+            errorDialog.showMessage(qsTr("未找到 hashcat.exe，请确认 tools/hashcat/hashcat.exe 已随程序部署"));
+            errorDialog.open();
+            return;
         }
         if (AppConfig.hcxTool.toString().length === 0) {
-            errorDialog.showMessage(qsTr("未找到 hcxpcapngtool.exe，请确认 tools/ 目录已随程序部署"))
-            errorDialog.open()
-            return
+            errorDialog.showMessage(qsTr("未找到 hcxpcapngtool.exe，请确认 tools/ 目录已随程序部署"));
+            errorDialog.open();
+            return;
         }
-        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles();
         if (files.length === 0) {
-            errorDialog.showMessage(qsTr("请至少勾选一个握手包"))
-            errorDialog.open()
-            return
+            errorDialog.showMessage(qsTr("请至少勾选一个握手包"));
+            errorDialog.open();
+            return;
         }
         // 跑包前按当前磁盘实况重探一遍字典可用性
-        dictionaryModel.refreshExists()
+        dictionaryModel.refreshExists();
         if (hashcatConfig.attackMode !== 3 && dictionaryModel.enabledPaths().length === 0) {
-            errorDialog.showBadPaths(dictionaryModel.enabledBadEntries())
-            errorDialog.open()
-            return
+            errorDialog.showBadPaths(dictionaryModel.enabledBadEntries());
+            errorDialog.open();
+            return;
         }
         if (hashcatConfig.attackMode === 3 && hashcatConfig.mask.length === 0) {
-            errorDialog.showMessage(qsTr("请输入掩码，如 ?d?d?d?d?d?d?d?d"))
-            errorDialog.open()
-            return
+            errorDialog.showMessage(qsTr("请输入掩码，如 ?d?d?d?d?d?d?d?d"));
+            errorDialog.open();
+            return;
         }
 
         // 跑包目标集合：取层级树模型过滤次优重复项后的 hc22000 待跑行
-        const records = crackTargetModel.enabledLines()
+        const records = crackTargetModel.enabledLines();
         if (records.length === 0) {
             if (crackTargetModel.totalCount > 0 && crackTargetModel.filterSkipped) {
-                errorDialog.showMessage(qsTr("所有 WIFI 均已跑过或已破解，无可跑项（可取消勾选「过滤跑过的」重新跑包）"))
+                errorDialog.showMessage(qsTr("所有 WIFI 均已跑过或已破解，无可跑项（可取消勾选「过滤跑过的」重新跑包）"));
             } else {
-                errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"))
+                errorDialog.showMessage(qsTr("WIFI 列表为空，请先添加并勾选握手包"));
             }
-            errorDialog.open()
-            return
+            errorDialog.open();
+            return;
         }
 
         // 打印本轮待跑目标清单（名称 + MAC）到日志首行
-        const summaries = crackTargetModel.activeTargetSummaries()
-        logModel.append(qsTr("[信息] 开始跑包，本轮待跑 %1 个目标：").arg(summaries.length), 0)
+        const summaries = crackTargetModel.activeTargetSummaries();
+        logModel.append(qsTr("[信息] 开始跑包，本轮待跑 %1 个目标：").arg(summaries.length), 0);
         for (const s of summaries) {
-            logModel.append(qsTr("  • ") + s, 0)
+            logModel.append(qsTr("  • ") + s, 0);
         }
 
-        root.doStartCrack()
+        root.doStartCrack();
     }
 
     function doStartCrack() {
-        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles()
-        const records = crackTargetModel.enabledLines()
-        crackTargetModel.running = true
+        const files = crackTargetModel.enabledFiles().length > 0 ? crackTargetModel.enabledFiles() : handshakeModel.enabledFiles();
+        const records = crackTargetModel.enabledLines();
+        crackTargetModel.running = true;
         runner.setConfigMap({
             workDir: AppConfig.workDir,
             mergedHashFile: AppConfig.convertOutput,
@@ -1053,105 +1165,108 @@ ApplicationWindow {
             autoAppendRan: AppConfig.autoAppendRan,
             autoExportCracked: AppConfig.autoExportCracked,
             hashcatParams: hashcatConfig.toMap()
-        })
-        runner.start()
-        root.running = true
+        });
+        runner.start();
+        root.running = true;
     }
 
     function saveDictList() {
         if (loadingDicts)
-            return
-        AppConfig.dictionaryEntries = dictionaryModel.allEntries()
-        AppConfig.saveDefault()
+            return;
+        AppConfig.dictionaryEntries = dictionaryModel.allEntries();
+        AppConfig.saveDefault();
     }
 
     /// 任一列表变化后按当前「跑过」「已破解」两个文件整体重算 WIFI 状态：
     /// 「已跑过」标记 = 跑过 ∪ 已破解；「已破解」绿标 = 已破解。
     /// 必须两步都做：只刷跳过标记时，清空已破解后行会残留「已跑过」。
     function refreshWifiStates() {
-        refreshSkipped()
-        syncCrackedFromCrackedList()
+        refreshSkipped();
+        syncCrackedFromCrackedList();
     }
 
     // 从「已破解」文件收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表与层级树「已破解」标记
     function syncCrackedFromCrackedList() {
-        wifiModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords())
-        crackTargetModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords())
+        wifiModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords());
+        crackTargetModel.syncCrackedFromKeys(crackedModel.allKeys(), crackedModel.allKeyPasswords());
     }
 
     // 从两个文件模型收集全部复合键 (MAC+ESSID)，刷新 WIFI 列表与层级树「已跑过」标记
     function refreshSkipped() {
-        let set = new Set()
+        let set = new Set();
         for (const k of ranModel.allKeys())
-            set.add(k)
+            set.add(k);
         for (const k of crackedModel.allKeys())
-            set.add(k)
-        const arr = Array.from(set)
-        wifiModel.setSkipped(arr)
-        crackTargetModel.setSkipped(arr)
+            set.add(k);
+        const arr = Array.from(set);
+        wifiModel.setSkipped(arr);
+        crackTargetModel.setSkipped(arr);
     }
 
     /// 把 WIFI 列表里未破解的 AP 记录到「已跑过」中
     function addToRanFile(line) {
-        const lines = (line && line.length > 0) ? [line]
-            : (crackTargetModel.enabledUncrackedLines().length > 0
-               ? crackTargetModel.enabledUncrackedLines() : wifiModel.enabledUncrackedLines())
+        const lines = (line && line.length > 0) ? [line] : (crackTargetModel.enabledUncrackedLines().length > 0 ? crackTargetModel.enabledUncrackedLines() : wifiModel.enabledUncrackedLines());
         if (lines.length === 0) {
-            logModel.append("[信息] 没有可加入「已跑过」中的未破解 AP", 0)
-            return
+            logModel.append("[信息] 没有可加入「已跑过」中的未破解 AP", 0);
+            return;
         }
-        const added = ranModel.appendLines(lines)
-        logModel.append("[信息] 已追加 " + added + " 个未破解 AP 到「已跑过」文件中")
-        refreshSkipped()
+        const added = ranModel.appendLines(lines);
+        logModel.append("[信息] 已追加 " + added + " 个未破解 AP 到「已跑过」文件中");
+        refreshSkipped();
     }
 
     /// 把行内加号对应的单个已破解 AP 记录到「已破解」中
     function addToCrackedFile(line) {
         if (!line || line.length === 0)
-            return
-        let rec = crackTargetModel.crackedRecordByLine(line)
+            return;
+        let rec = crackTargetModel.crackedRecordByLine(line);
         if (!rec || !rec.line)
-            rec = wifiModel.crackedRecordByLine(line)
-        const records = (rec && rec.line) ? [rec] : [{ line: line, password: "" }]
-        const added = crackedModel.appendCrackedRecords(records)
-        logModel.append("[信息] 已追加 " + added + " 个已破解 AP 到「已破解」文件中")
+            rec = wifiModel.crackedRecordByLine(line);
+        const records = (rec && rec.line) ? [rec] : [
+            {
+                line: line,
+                password: ""
+            }
+        ];
+        const added = crackedModel.appendCrackedRecords(records);
+        logModel.append("[信息] 已追加 " + added + " 个已破解 AP 到「已破解」文件中");
         if (!records[0].password || records[0].password.length === 0)
-            logModel.append("[警告] 有 1 个已破解 AP 无密码记录（仅标记状态，密码待 password.txt 补齐）", 2)
-        refreshWifiStates()
+            logModel.append("[警告] 有 1 个已破解 AP 无密码记录（仅标记状态，密码待 password.txt 补齐）", 2);
+        refreshWifiStates();
     }
 
     /// 把 WIFI 列表行内减号对应的 AP 从「已破解」文件移除，并刷新「已破解」标记。
     /// 移除后该行绿标消失、恢复加号（可再次记录）。
     function removeFromCrackedFile(mac, essid) {
         if (crackedModel.removeRecord(mac, essid))
-            logModel.append("[信息] 已从「已破解」中移除 " + essid + "（" + mac + "）")
+            logModel.append("[信息] 已从「已破解」中移除 " + essid + "（" + mac + "）");
         else
-            logModel.append("[信息] 「已破解」中未找到 " + essid + "（" + mac + "），无需移除")
-        refreshWifiStates()
+            logModel.append("[信息] 「已破解」中未找到 " + essid + "（" + mac + "），无需移除");
+        refreshWifiStates();
     }
 
     /// 把 WIFI 列表行内减号对应的 AP 从「已跑过」文件移除，并刷新「已跑过」标记。
     /// 移除后该行恢复加号（可再次加入）；已破解项不移除（其「跑过」标记来自已破解文件）。
     function removeFromRanFile(mac, essid) {
         if (ranModel.removeRecord(mac, essid))
-            logModel.append("[信息] 已从「已跑过」中移除 " + essid + "（" + mac + "）")
+            logModel.append("[信息] 已从「已跑过」中移除 " + essid + "（" + mac + "）");
         else
-            logModel.append("[信息] 「已跑过」中未找到 " + essid + "（" + mac + "），无需移除")
-        refreshSkipped()
+            logModel.append("[信息] 「已跑过」中未找到 " + essid + "（" + mac + "），无需移除");
+        refreshSkipped();
     }
 
     Component.onCompleted: {
         // 启动恢复：参数面板 + 「过滤跑过的」开关
-        hashcatConfig.applyFromMap(AppConfig.hashcatParams)
-        wifiModel.filterSkipped = AppConfig.filterSkipped
-        crackTargetModel.filterSkipped = AppConfig.filterSkipped
-        loadingDicts = true
-        dictionaryModel.restoreFromEntries(AppConfig.dictionaryEntries)
-        loadingDicts = false
+        hashcatConfig.applyFromMap(AppConfig.hashcatParams);
+        wifiModel.filterSkipped = AppConfig.filterSkipped;
+        crackTargetModel.filterSkipped = AppConfig.filterSkipped;
+        loadingDicts = true;
+        dictionaryModel.restoreFromEntries(AppConfig.dictionaryEntries);
+        loadingDicts = false;
         // 启动时按两个文件首算一次：已破解文件里的 AP 标绿、两个文件里的 AP 标跑过
-        ranModel.reload()
-        crackedModel.reload()
-        refreshWifiStates()
-        logModel.append(qsTr("WifiTools 已启动"), 0)
+        ranModel.reload();
+        crackedModel.reload();
+        refreshWifiStates();
+        logModel.append(qsTr("WifiTools 已启动"), 0);
     }
 }

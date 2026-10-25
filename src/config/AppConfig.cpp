@@ -290,6 +290,38 @@ void AppConfig::setLastDialogDir(const QString& key, const QString& url)
     emit lastDialogDirsChanged();
 }
 
+void AppConfig::setRestTimerEnabled(bool v)
+{
+    if (m_restTimerEnabled == v)
+        return;
+    m_restTimerEnabled = v;
+    emit restTimerEnabledChanged();
+}
+
+void AppConfig::setRestWorkMinutes(int v)
+{
+    if (m_restWorkMinutes == v)
+        return;
+    m_restWorkMinutes = v;
+    emit restWorkMinutesChanged();
+}
+
+void AppConfig::setRestRestMinutes(int v)
+{
+    if (m_restRestMinutes == v)
+        return;
+    m_restRestMinutes = v;
+    emit restRestMinutesChanged();
+}
+
+void AppConfig::setPostCrackAction(int v)
+{
+    if (m_postCrackAction == v)
+        return;
+    m_postCrackAction = v;
+    emit postCrackActionChanged();
+}
+
 void AppConfig::resetDefaults()
 {
     // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
@@ -298,12 +330,17 @@ void AppConfig::resetDefaults()
     setHideParent(true);
     setAutoAppendRan(false);
     setAutoExportCracked(true);
+    setRestTimerEnabled(false);
+    setRestWorkMinutes(30);
+    setRestRestMinutes(5);
+    setPostCrackAction(0);
 
     // 外部工具默认路径（相对程序目录）
     const QString appDir = QCoreApplication::applicationDirPath();
     setHashcatTool(appDir + QStringLiteral("/tools/hashcat/hashcat.exe"));
     setHcxTool(appDir + QStringLiteral("/tools/MSYS2/hcxtools/hcxpcapngtool.exe"));
 }
+
 
 QString AppConfig::defaultWorkDir() const
 {
@@ -349,6 +386,14 @@ bool AppConfig::load(const QString& jsonFile)
     }
     if (obj.contains(QStringLiteral("lastDialogDirs")))
         setLastDialogDirs(obj[QStringLiteral("lastDialogDirs")].toObject().toVariantMap());
+    if (obj.contains(QStringLiteral("restTimerEnabled")))
+        setRestTimerEnabled(obj[QStringLiteral("restTimerEnabled")].toBool(false));
+    if (obj.contains(QStringLiteral("restWorkMinutes")))
+        setRestWorkMinutes(obj[QStringLiteral("restWorkMinutes")].toInt(30));
+    if (obj.contains(QStringLiteral("restRestMinutes")))
+        setRestRestMinutes(obj[QStringLiteral("restRestMinutes")].toInt(5));
+    if (obj.contains(QStringLiteral("postCrackAction")))
+        setPostCrackAction(obj[QStringLiteral("postCrackAction")].toInt(0));
 
     if (obj.contains(QStringLiteral("dictionaryEntries"))) {
         QVariantList entries;
@@ -392,6 +437,11 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("sideRailCollapsed")] = m_sideRailCollapsed;
     obj[QStringLiteral("hashcatParams")] = QJsonObject::fromVariantMap(m_hashcatParams);
     obj[QStringLiteral("lastDialogDirs")] = QJsonObject::fromVariantMap(m_lastDialogDirs);
+    obj[QStringLiteral("restTimerEnabled")] = m_restTimerEnabled;
+    obj[QStringLiteral("restWorkMinutes")]  = m_restWorkMinutes;
+    obj[QStringLiteral("restRestMinutes")]  = m_restRestMinutes;
+    obj[QStringLiteral("postCrackAction")]  = m_postCrackAction;
+
 
     // 字典条目（路径 + 勾选状态）
     QJsonArray dictArr;

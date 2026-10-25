@@ -10,6 +10,7 @@ ToolBar {
     required property bool paused
     required property var wifiModel
     required property var themeManager
+    property bool showOpenDirButton: true
 
     signal startRequested()
     signal stopRequested()
@@ -76,6 +77,7 @@ ToolBar {
             flat: true
             objectName: "openOutputButton"
             implicitHeight: 30
+            visible: root.showOpenDirButton
             palette.buttonText: root.themeManager.textSecondary
             onClicked: root.openOutputRequested()
         }
@@ -83,6 +85,7 @@ ToolBar {
         Rectangle {
             Layout.fillHeight: true
             Layout.preferredWidth: 1
+            visible: root.showOpenDirButton
             color: root.themeManager.border
         }
 

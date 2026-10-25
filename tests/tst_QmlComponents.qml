@@ -3957,4 +3957,179 @@ Item {
             dlg.destroy()
         }
     }
+
+    TestCase {
+        name: "CrackOptionsAndActionTests"
+        when: windowShown
+
+        function test_crackRestCardLoadsAndBinds() {
+            let theme = makeTheme()
+            let timer = Qt.createQmlObject('import WifiTools; RestTimerController {}', root)
+            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackRestCard.qml", {
+                "themeManager": theme,
+                "restTimer": timer,
+                "running": false,
+                "width": 260
+            })
+            verify(!!card, "CrackRestCard loads successfully")
+
+            let check = root.findByNameDeep(card, "restTimerEnableCheck")
+            verify(!!check, "restTimerEnableCheck exists")
+            compare(check.checked, AppConfig.restTimerEnabled)
+
+            let workSpin = root.findByNameDeep(card, "restWorkMinutesSpin")
+            verify(!!workSpin, "restWorkMinutesSpin exists")
+            compare(workSpin.value, AppConfig.restWorkMinutes)
+
+            let restSpin = root.findByNameDeep(card, "restRestMinutesSpin")
+            verify(!!restSpin, "restRestMinutesSpin exists")
+            compare(restSpin.value, AppConfig.restRestMinutes)
+
+            card.destroy()
+            timer.destroy()
+            theme.destroy()
+        }
+
+        function test_crackPostActionCardLoadsAndBinds() {
+            let theme = makeTheme()
+            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackPostActionCard.qml", {
+                "themeManager": theme,
+                "running": false,
+                "width": 260
+            })
+            verify(!!card, "CrackPostActionCard loads successfully")
+
+            let combo = root.findByNameDeep(card, "postActionCombo")
+            verify(!!combo, "postActionCombo exists")
+            compare(combo.currentIndex, AppConfig.postCrackAction)
+
+            card.destroy()
+            theme.destroy()
+        }
+
+        function test_postActionCountdownDialog() {
+            let theme = makeTheme()
+            let dlg = loadComponent("qrc:/qt/qml/WifiTools/ui/PostActionCountdownDialog.qml", {
+                "themeManager": theme
+            })
+            verify(!!dlg, "PostActionCountdownDialog loads successfully")
+
+            // 启动倒计时
+            dlg.startCountdown(SystemPower.ActionShutdown)
+            compare(dlg.action, SystemPower.ActionShutdown)
+            compare(dlg.remainingSeconds, 30)
+
+            // 取消倒计时
+            dlg.cancelCountdown()
+            compare(dlg.visible, false)
+
+            dlg.destroy()
+            theme.destroy()
+        }
+
+        function test_crackTargetOptionsCardLoadsAndBinds() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetOptionsCard.qml", {
+                "themeManager": theme,
+                "targetModel": model,
+                "running": false,
+                "width": 260
+            })
+            verify(!!card, "CrackTargetOptionsCard loads successfully")
+
+            let hideParent = root.findByNameDeep(card, "hideParentCheck")
+            verify(!!hideParent, "hideParentCheck exists")
+            compare(hideParent.checked, model.hideParent)
+
+            let hideEmpty = root.findByNameDeep(card, "hideEmptyCheck")
+            verify(!!hideEmpty, "hideEmptyCheck exists")
+            compare(hideEmpty.checked, model.hideEmpty)
+
+            let hideDups = root.findByNameDeep(card, "hideDuplicatesCheck")
+            verify(!!hideDups, "hideDuplicatesCheck exists")
+            compare(hideDups.checked, model.hideDuplicates)
+
+            let filterSkipped = root.findByNameDeep(card, "filterSkippedCheck")
+            verify(!!filterSkipped, "filterSkippedCheck exists")
+            compare(filterSkipped.checked, model.filterSkipped)
+
+            card.destroy()
+            model.destroy()
+            theme.destroy()
+        }
+
+        function test_crackActionsCardLoadsAndBinds() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackActionsCard.qml", {
+                "themeManager": theme,
+                "targetModel": model,
+                "running": false,
+                "width": 260
+            })
+            verify(!!card, "CrackActionsCard loads successfully")
+
+            let startBtn = root.findByNameDeep(card, "startStopButton")
+            verify(!!startBtn, "startStopButton exists in CrackActionsCard")
+            let startSignalFired = false
+            card.startRequested.connect(function() {
+                startSignalFired = true
+            })
+            mouseClick(startBtn)
+            compare(startSignalFired, true, "Clicking start button triggers startRequested signal")
+
+            let exportBtn = root.findByNameDeep(card, "exportCrackedButton")
+            verify(!!exportBtn, "exportCrackedButton exists")
+
+            let exportSignalFired = false
+            card.exportRequested.connect(function() {
+                exportSignalFired = true
+            })
+            mouseClick(exportBtn)
+            compare(exportSignalFired, true, "Clicking export button triggers exportRequested signal")
+
+            let openDirBtn = root.findByNameDeep(card, "openOutputButton")
+            verify(!!openDirBtn, "openOutputButton exists")
+
+            let openSignalFired = false
+            card.openOutputRequested.connect(function() {
+                openSignalFired = true
+            })
+            mouseClick(openDirBtn)
+            compare(openSignalFired, true, "Clicking open output button triggers openOutputRequested signal")
+
+            card.destroy()
+            model.destroy()
+            theme.destroy()
+        }
+
+        function test_crackStatsCardLoadsAndBinds() {
+            let theme = makeTheme()
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root)
+            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackStatsCard.qml", {
+                "themeManager": theme,
+                "targetModel": model,
+                "width": 260
+            })
+            verify(!!card, "CrackStatsCard loads successfully")
+
+            let hsCount = root.findByNameDeep(card, "statsHandshakeCount")
+            verify(!!hsCount, "statsHandshakeCount exists in CrackStatsCard")
+            compare(hsCount.text, "0", "Initial handshake count is 0")
+
+            let targetCount = root.findByNameDeep(card, "statsTargetCount")
+            verify(!!targetCount, "statsTargetCount exists in CrackStatsCard")
+            compare(targetCount.text, "0", "Initial target count is 0")
+
+            let skippedCount = root.findByNameDeep(card, "statsSkippedCount")
+            verify(!!skippedCount, "statsSkippedCount exists in CrackStatsCard")
+            compare(skippedCount.text, "0", "Initial skipped count is 0")
+
+            card.destroy()
+            model.destroy()
+            theme.destroy()
+        }
+    }
 }
+

@@ -189,6 +189,11 @@ private slots:
         model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Apple"), QStringLiteral("C:/caps/home.pcap"), line1);
         model.addRecord(QStringLiteral("001122334466"), QStringLiteral("Banana"), QStringLiteral("C:/caps/home.pcap"), line2);
 
+        // 初始状态：两个目标均待跑
+        QCOMPARE(model.totalCount(), 2);
+        QCOMPARE(model.pendingCount(), 2);
+        QCOMPARE(model.ranCount(), 0);
+
         // 搜索 "Banana"
         model.setSearchKeyword(QStringLiteral("Banana"));
         // 只有 1 个文件 + 1 个匹配的 WiFi = 2 行
@@ -200,9 +205,45 @@ private slots:
 
         // 标记 Apple 已破解
         model.setCracked(QStringLiteral("001122334455"), QStringLiteral("secret"));
+        QCOMPARE(model.crackedCount(), 1);
+        QCOMPARE(model.pendingCount(), 1);
+
         model.setFilterChip(QStringLiteral("cracked"));
         QCOMPARE(model.rowCount(), 2);
         QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Apple"));
+
+        // 筛选待跑：应只有 Banana
+        model.setFilterChip(QStringLiteral("pending"));
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Banana"));
+
+        // 标记 Banana 历史已跑过
+        model.setSkipped({QStringLiteral("001122334466\u001FBanana")});
+        QCOMPARE(model.ranCount(), 1);
+        QCOMPARE(model.pendingCount(), 0);
+
+        // 筛选已跑过：应只有 Banana
+        model.setFilterChip(QStringLiteral("ran"));
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::EssidRole).toString(), QStringLiteral("Banana"));
+
+        // 测试切换 filterSkipped：
+        // filterSkipped == true 时，Apple (cracked) 与 Banana (skipped) 均属已排除
+        QCOMPARE(model.filterSkipped(), true);
+        QCOMPARE(model.skippedCount(), 2);
+        model.setFilterChip(QStringLiteral("skipped"));
+        QCOMPARE(model.rowCount(), 3); // 1 个文件 + 2 个排除项
+
+        // 取消勾选「过滤跑过的」：已排除归 0，Banana 重新参与跑包变为待跑
+        model.setFilterSkipped(false);
+        QCOMPARE(model.skippedCount(), 0);
+        QCOMPARE(model.pendingCount(), 1);
+        QCOMPARE(model.rowCount(), 0); // 已排除视图下无可见项
+
+        // 重新开启「过滤跑过的」：已排除恢复为 2
+        model.setFilterSkipped(true);
+        QCOMPARE(model.skippedCount(), 2);
+        QCOMPARE(model.rowCount(), 3);
 
         model.setFilterChip(QStringLiteral("all"));
         QCOMPARE(model.rowCount(), 3);
@@ -285,6 +326,70 @@ private slots:
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::File));
         QCOMPARE(model.data(model.index(1, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::Wifi));
+    }
+
+    void testAddDirectoryAsParent() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const QString dirPath = tempDir.path();
+        const QString dirName = QFileInfo(dirPath).fileName();
+
+        // 在临时目录下创建两个实际抓包文件
+        const QString cap1 = QDir(dirPath).filePath(QStringLiteral("cap1.pcap"));
+        const QString cap2 = QDir(dirPath).filePath(QStringLiteral("cap2.cap"));
+        {
+            QFile f1(cap1);
+            QVERIFY(f1.open(QIODevice::WriteOnly));
+            f1.write("dummy-pcap");
+            f1.close();
+
+            QFile f2(cap2);
+            QVERIFY(f2.open(QIODevice::WriteOnly));
+            f2.write("dummy-cap");
+            f2.close();
+        }
+
+        CrackTargetTreeModel model;
+        QStringList packets = model.addPaths({ dirPath });
+        QCOMPARE(packets.size(), 2);
+        QCOMPARE(model.fileCount(), 1);
+
+        // 父项名字必须是目录名！
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::NodeTypeRole).toInt(), int(NodeType::File));
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::FileNameRole).toString(), dirName);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::IsDirRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::PacketCountRole).toInt(), 2);
+
+        // 验证 packetFilesForIndex 与 enabledFiles
+        QStringList pFiles = model.packetFilesForIndex(0);
+        QCOMPARE(pFiles.size(), 2);
+        QStringList enFiles = model.enabledFiles();
+        QCOMPARE(enFiles.size(), 2);
+        QVERIFY(!enFiles.contains(dirPath)); // 绝不能包含目录自身
+
+        // 向该目录下的各包添加记录
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("486f6d6557694669"));
+        const QString line2 = makeEapolLine(QStringLiteral("223344556677"), QStringLiteral("4775657374"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("HomeWiFi"), cap1, line1);
+        model.addRecord(QStringLiteral("223344556677"), QStringLiteral("Guest"), cap2, line2);
+
+        // 仍为 1 个父项，2 个子项
+        QCOMPARE(model.fileCount(), 1);
+        QCOMPARE(model.allWifiCount(), 2);
+        QCOMPARE(model.rowCount(), 3);
+
+        // 测试状态更新：转换中 -> 已转换
+        model.setFileStatusByResult(cap1, QStringLiteral("ok"), true, 2, 0);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("转换中「1/2」"));
+
+        model.setFileStatusByResult(cap2, QStringLiteral("ok"), true, 3, 0);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("2 个有效包"));
+
+        // 测试去重统计后，父项仍显示有效包数量（而非旧版去重统计「2/7」）
+        model.setFileMergeStats(cap1, 2, 3);
+        model.setFileMergeStats(cap2, 3, 4);
+        QCOMPARE(model.data(model.index(0, 0), CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("2 个有效包"));
     }
 };
 

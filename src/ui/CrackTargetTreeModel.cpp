@@ -7,6 +7,7 @@
 #include "../utils/PathUtils.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -79,7 +80,22 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
         case HandshakeTypeRole:    return QString();
         case QualityScoreRole:     return 0;
         case PasswordRole:         return QString();
-        case StatusRole:           return file.status;
+        case StatusRole: {
+            if (file.status == tr("待转换") || file.status.startsWith(tr("转换中")) || file.status == tr("失败"))
+                return file.status;
+            if (file.status == tr("无握手包"))
+                return file.status;
+            int validCount = 0;
+            for (const auto& w : file.wifis) {
+                if (!w.duplicate)
+                    validCount++;
+            }
+            if (validCount > 0)
+                return tr("%1 个有效包").arg(validCount);
+            if (file.wifis.isEmpty())
+                return tr("无握手包");
+            return tr("0 个有效包");
+        }
         case StatusCodeRole:       return -1;
         case EnabledRole:          return file.enabled;
         case PartiallyCheckedRole: return file.partiallyChecked;
@@ -90,12 +106,17 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
         case LineRole:             return QString();
         case WifiCountRole:        return file.wifis.size();
         case DedupStatsRole: {
-            if (file.status.contains(QStringLiteral("去重")))
-                return file.status;
-            return QStringLiteral("%1 个 WIFI (%2)").arg(file.wifis.size()).arg(file.status);
+            int validCount = 0;
+            for (const auto& w : file.wifis) {
+                if (!w.duplicate)
+                    validCount++;
+            }
+            return tr("%1 个有效包").arg(validCount);
         }
         case FileIndexRole:        return vrow.fileIndex;
         case WifiIndexRole:        return -1;
+        case IsDirRole:            return file.isDir;
+        case PacketCountRole:      return file.packetFiles.size();
         default:                   return {};
         }
     }
@@ -155,6 +176,8 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
     case DedupStatsRole:       return QString();
     case FileIndexRole:        return vrow.fileIndex;
     case WifiIndexRole:        return vrow.wifiIndex;
+    case IsDirRole:            return false;
+    case PacketCountRole:      return 0;
     default:                   return {};
     }
 }
@@ -184,6 +207,8 @@ QHash<int, QByteArray> CrackTargetTreeModel::roleNames() const
         {DedupStatsRole,       "dedupStats"},
         {FileIndexRole,        "fileIndex"},
         {WifiIndexRole,        "wifiIndex"},
+        {IsDirRole,            "isDir"},
+        {PacketCountRole,      "packetCount"},
     };
 }
 
@@ -216,29 +241,103 @@ int CrackTargetTreeModel::findFileIndex(const QString& filePath) const
     for (int i = 0; i < m_files.size(); ++i) {
         if (normalizePath(m_files[i].filePath).toLower() == norm)
             return i;
+        for (const auto& pf : m_files[i].packetFiles) {
+            if (normalizePath(pf).toLower() == norm)
+                return i;
+        }
     }
     return -1;
 }
 
-void CrackTargetTreeModel::addFiles(const QStringList& paths)
+QStringList CrackTargetTreeModel::packetFilesForIndex(int fileIndex) const
+{
+    if (fileIndex < 0 || fileIndex >= m_files.size())
+        return {};
+    const auto& f = m_files[fileIndex];
+    if (f.isDir)
+        return f.packetFiles;
+    return QStringList{ f.filePath };
+}
+
+QStringList CrackTargetTreeModel::addPaths(const QStringList& paths)
 {
     bool added = false;
+    QStringList allNewPackets;
+
     for (const auto& rawPath : paths) {
         QString norm = normalizePath(rawPath);
         if (norm.isEmpty())
             norm = rawPath;
-        if (findFileIndex(norm) >= 0)
-            continue;
 
-        FileNode node;
-        node.filePath = norm;
-        node.fileName = QFileInfo(norm).fileName();
-        node.status = tr("待转换");
-        node.enabled = true;
-        node.partiallyChecked = false;
-        node.expanded = true;
-        m_files.push_back(node);
-        added = true;
+        QFileInfo fi(norm);
+        // 如果是真实存在的目录：加载里面所有的抓包文件，并以目录名为父项的名字
+        if (fi.exists() && fi.isDir()) {
+            QString dirName = fi.fileName();
+            if (dirName.isEmpty())
+                dirName = fi.absoluteFilePath();
+
+            // 检查该目录是否已存在
+            bool dirExists = false;
+            for (const auto& f : m_files) {
+                if (normalizePath(f.filePath).toLower() == norm.toLower()) {
+                    dirExists = true;
+                    break;
+                }
+            }
+            if (dirExists)
+                continue;
+
+            // 递归扫描该目录下所有抓包文件 (.pcap / .pcapng / .cap)
+            QDirIterator it(norm,
+                            QStringList{ QStringLiteral("*.pcap"), QStringLiteral("*.pcapng"), QStringLiteral("*.cap") },
+                            QDir::Files,
+                            QDirIterator::Subdirectories);
+            QStringList foundPackets;
+            while (it.hasNext()) {
+                foundPackets.append(normalizePath(it.next()));
+            }
+
+            if (foundPackets.isEmpty())
+                continue;
+
+            FileNode node;
+            node.filePath = norm;
+            node.fileName = dirName; // 以目录名为父项的名字
+            node.status = tr("待转换");
+            node.enabled = true;
+            node.partiallyChecked = false;
+            node.expanded = true;
+            node.isDir = true;
+            node.packetFiles = foundPackets;
+            for (const auto& pf : foundPackets) {
+                node.packetStats[normalizePath(pf).toLower()] = PacketStat{};
+            }
+
+            m_files.push_back(node);
+            added = true;
+            allNewPackets.append(foundPackets);
+        } else {
+            // 普通抓包文件（或测试虚拟路径）
+            if (findFileIndex(norm) >= 0)
+                continue;
+
+            FileNode node;
+            node.filePath = norm;
+            node.fileName = fi.fileName();
+            if (node.fileName.isEmpty())
+                node.fileName = norm;
+            node.status = tr("待转换");
+            node.enabled = true;
+            node.partiallyChecked = false;
+            node.expanded = true;
+            node.isDir = false;
+            node.packetFiles = { norm };
+            node.packetStats[norm.toLower()] = PacketStat{};
+
+            m_files.push_back(node);
+            added = true;
+            allNewPackets.append(norm);
+        }
     }
 
     if (added) {
@@ -246,6 +345,12 @@ void CrackTargetTreeModel::addFiles(const QStringList& paths)
         emit fileCountChanged();
         emit selectionChanged();
     }
+    return allNewPackets;
+}
+
+void CrackTargetTreeModel::addFiles(const QStringList& paths)
+{
+    addPaths(paths);
 }
 
 void CrackTargetTreeModel::removeFile(int fileIndex)
@@ -260,8 +365,10 @@ void CrackTargetTreeModel::removeFile(int fileIndex)
     emit fileCountChanged();
     emit allWifiCountChanged();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
+    emit ranCountChanged();
     emit skippedCountChanged();
     emit selectionChanged();
 }
@@ -287,8 +394,10 @@ void CrackTargetTreeModel::clear()
     emit fileCountChanged();
     emit allWifiCountChanged();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
+    emit ranCountChanged();
     emit skippedCountChanged();
     emit selectionChanged();
 }
@@ -378,6 +487,7 @@ void CrackTargetTreeModel::setFileEnabled(int fileIndex, bool enabled)
 
     rebuildVisibleRows();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
     emit selectionChanged();
@@ -396,6 +506,7 @@ void CrackTargetTreeModel::setWifiEnabled(int fileIndex, int wifiIndex, bool ena
 
     rebuildVisibleRows();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
     emit selectionChanged();
@@ -424,6 +535,7 @@ void CrackTargetTreeModel::selectAll(bool enabled)
 
     rebuildVisibleRows();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
     emit selectionChanged();
@@ -440,6 +552,7 @@ void CrackTargetTreeModel::invertSelection()
 
     rebuildVisibleRows();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
     emit selectionChanged();
@@ -478,19 +591,76 @@ void CrackTargetTreeModel::setFileStatusByResult(const QString& inputFile, const
                                                 bool success, int pairsWritten, int exitCode)
 {
     Q_UNUSED(message)
-    QString st = tr("失败");
-    if (success) {
-        st = tr("已转换");
-    } else if (exitCode == 0 && pairsWritten == 0) {
-        st = tr("无握手包");
+    const int idx = findFileIndex(inputFile);
+    if (idx < 0)
+        return;
+
+    auto& file = m_files[idx];
+    if (!file.isDir) {
+        QString st = tr("失败");
+        if (success) {
+            st = tr("已转换");
+        } else if (exitCode == 0 && pairsWritten == 0) {
+            st = tr("无握手包");
+        }
+        setFileStatus(idx, st);
+        return;
     }
-    setFileStatusByPath(inputFile, st);
+
+    // 目录节点：追踪各包完成进度
+    const QString normInput = normalizePath(inputFile).toLower();
+    auto& ps = file.packetStats[normInput];
+    ps.finished = true;
+    ps.success = success;
+    ps.pairsWritten = pairsWritten;
+    ps.exitCode = exitCode;
+
+    int finishedCount = 0;
+    int successCount = 0;
+    int totalPairs = 0;
+    for (const auto& p : file.packetStats) {
+        if (p.finished) {
+            finishedCount++;
+            if (p.success) {
+                successCount++;
+                totalPairs += p.pairsWritten;
+            }
+        }
+    }
+
+    const int totalPackets = file.packetFiles.size();
+    if (finishedCount < totalPackets) {
+        setFileStatus(idx, tr("转换中「%1/%2」").arg(finishedCount).arg(totalPackets));
+    } else {
+        if (successCount > 0 || !file.wifis.isEmpty()) {
+            setFileStatus(idx, tr("已转换"));
+        } else if (finishedCount == totalPackets && totalPairs == 0) {
+            setFileStatus(idx, tr("无握手包"));
+        } else {
+            setFileStatus(idx, tr("失败"));
+        }
+    }
 }
 
 void CrackTargetTreeModel::setFileMergeStats(const QString& filePath, int kept, int total)
 {
-    const int dup = total - kept;
-    setFileStatusByPath(filePath, tr("去重「%1/%2」").arg(dup).arg(total));
+    const int idx = findFileIndex(filePath);
+    if (idx < 0)
+        return;
+
+    auto& file = m_files[idx];
+    if (!file.isDir) {
+        setFileStatus(idx, tr("已转换"));
+        return;
+    }
+
+    // 目录节点：累加内部包的去重统计
+    const QString norm = normalizePath(filePath).toLower();
+    auto& ps = file.packetStats[norm];
+    ps.kept = kept;
+    ps.total = total;
+
+    setFileStatus(idx, tr("已转换"));
 }
 
 void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
@@ -506,17 +676,24 @@ void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
         fn.enabled = true;
         fn.partiallyChecked = false;
         fn.expanded = true;
+        fn.isDir = false;
+        fn.packetFiles = { sourceFile };
+        fn.packetStats[sourceFile.toLower()] = PacketStat{ true, true, 1, 0, -1, -1 };
         m_files.push_back(fn);
         fIdx = m_files.size() - 1;
         emit fileCountChanged();
     }
 
     auto& file = m_files[fIdx];
-    // 检查本文件内是否已有该条记录
+    // 检查本父项内是否已有该条记录
     for (const auto& existing : file.wifis) {
         if (!line.isEmpty() && existing.line == line)
             return;
-        if (existing.mac.compare(mac, Qt::CaseInsensitive) == 0 && existing.essid == essid)
+        // 单文件父项：同 AP 记录已存在时直接忽略
+        // 目录父项：若来自同一源抓包文件则忽略，来自不同抓包文件则放行由 recalculateDuplicates 评定优选
+        if (!file.isDir && existing.mac.compare(mac, Qt::CaseInsensitive) == 0 && existing.essid == essid)
+            return;
+        if (file.isDir && existing.mac.compare(mac, Qt::CaseInsensitive) == 0 && existing.essid == essid && existing.sourceFile == sourceFile)
             return;
     }
 
@@ -551,8 +728,10 @@ void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
 
     emit allWifiCountChanged();
     emit totalCountChanged();
+    emit pendingCountChanged();
     emit crackedCountChanged();
     emit runningCountChanged();
+    emit ranCountChanged();
     emit skippedCountChanged();
 }
 
@@ -629,7 +808,17 @@ void CrackTargetTreeModel::pruneToSources(const QStringList& allSources)
 
     bool changed = false;
     for (int i = m_files.size() - 1; i >= 0; --i) {
-        if (!keep.contains(normalizePath(m_files[i].filePath).toLower())) {
+        const auto& f = m_files[i];
+        bool shouldKeep = keep.contains(normalizePath(f.filePath).toLower());
+        if (!shouldKeep && f.isDir) {
+            for (const auto& pf : f.packetFiles) {
+                if (keep.contains(normalizePath(pf).toLower())) {
+                    shouldKeep = true;
+                    break;
+                }
+            }
+        }
+        if (!shouldKeep) {
             m_files.removeAt(i);
             changed = true;
         }
@@ -641,8 +830,10 @@ void CrackTargetTreeModel::pruneToSources(const QStringList& allSources)
         emit fileCountChanged();
         emit allWifiCountChanged();
         emit totalCountChanged();
+        emit pendingCountChanged();
         emit crackedCountChanged();
         emit runningCountChanged();
+        emit ranCountChanged();
         emit skippedCountChanged();
         emit selectionChanged();
     }
@@ -699,6 +890,7 @@ void CrackTargetTreeModel::applyCrackedInfos(const QVariantList& infos)
         rebuildVisibleRows();
         emit crackedCountChanged();
         emit runningCountChanged();
+        emit pendingCountChanged();
     }
 }
 
@@ -722,6 +914,7 @@ void CrackTargetTreeModel::setCracked(const QString& mac, const QString& passwor
         rebuildVisibleRows();
         emit crackedCountChanged();
         emit runningCountChanged();
+        emit pendingCountChanged();
     }
 }
 
@@ -783,7 +976,9 @@ void CrackTargetTreeModel::setSkipped(const QStringList& keys)
         recalculateDuplicates();
         rebuildVisibleRows();
         emit skippedCountChanged();
+        emit ranCountChanged();
         emit runningCountChanged();
+        emit pendingCountChanged();
     }
 }
 
@@ -791,8 +986,14 @@ QStringList CrackTargetTreeModel::enabledFiles() const
 {
     QStringList out;
     for (const auto& file : m_files) {
-        if (file.enabled || file.partiallyChecked)
-            out.push_back(file.filePath);
+        if (file.enabled || file.partiallyChecked) {
+            if (file.isDir) {
+                for (const auto& pf : file.packetFiles)
+                    out.push_back(pf);
+            } else {
+                out.push_back(file.filePath);
+            }
+        }
     }
     return out;
 }
@@ -800,8 +1001,15 @@ QStringList CrackTargetTreeModel::enabledFiles() const
 QStringList CrackTargetTreeModel::allFiles() const
 {
     QStringList out;
-    for (const auto& file : m_files)
+    for (const auto& file : m_files) {
         out.push_back(file.filePath);
+        if (file.isDir) {
+            for (const auto& pf : file.packetFiles) {
+                if (!out.contains(pf))
+                    out.push_back(pf);
+            }
+        }
+    }
     return out;
 }
 
@@ -1004,6 +1212,18 @@ int CrackTargetTreeModel::totalCount() const
     return count;
 }
 
+int CrackTargetTreeModel::pendingCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (!w.duplicate && !w.cracked && (!m_filterSkipped || !w.skipped) && w.enabled)
+                ++count;
+        }
+    }
+    return count;
+}
+
 int CrackTargetTreeModel::crackedCount() const
 {
     int count = 0;
@@ -1029,8 +1249,22 @@ int CrackTargetTreeModel::runningCount() const
     return count;
 }
 
+int CrackTargetTreeModel::ranCount() const
+{
+    int count = 0;
+    for (const auto& file : m_files) {
+        for (const auto& w : file.wifis) {
+            if (!w.duplicate && w.skipped)
+                ++count;
+        }
+    }
+    return count;
+}
+
 int CrackTargetTreeModel::skippedCount() const
 {
+    if (!m_filterSkipped)
+        return 0;
     int count = 0;
     for (const auto& file : m_files) {
         for (const auto& w : file.wifis) {
@@ -1049,6 +1283,8 @@ void CrackTargetTreeModel::setFilterSkipped(bool filter)
     rebuildVisibleRows();
     emit filterSkippedChanged();
     emit runningCountChanged();
+    emit pendingCountChanged();
+    emit skippedCountChanged();
 }
 
 void CrackTargetTreeModel::setHideDuplicates(bool hide)
@@ -1086,6 +1322,7 @@ void CrackTargetTreeModel::setRunning(bool r)
     rebuildVisibleRows();
     emit runningChanged();
     emit runningCountChanged();
+    emit pendingCountChanged();
 }
 
 void CrackTargetTreeModel::setFilterChip(const QString& chip)
@@ -1108,6 +1345,9 @@ void CrackTargetTreeModel::setSearchKeyword(const QString& keyword)
 
 bool CrackTargetTreeModel::passesFilterChip(const WifiNode& wifi) const
 {
+    if (m_filterChip == QStringLiteral("pending")) {
+        return !wifi.duplicate && !wifi.cracked && (!m_filterSkipped || !wifi.skipped) && wifi.enabled;
+    }
     if (m_filterChip == QStringLiteral("running")) {
         return m_running && wifi.enabled && !wifi.duplicate &&
                (!m_filterSkipped || !wifi.skipped) && !wifi.cracked;
@@ -1115,8 +1355,11 @@ bool CrackTargetTreeModel::passesFilterChip(const WifiNode& wifi) const
     if (m_filterChip == QStringLiteral("cracked")) {
         return wifi.cracked;
     }
+    if (m_filterChip == QStringLiteral("ran")) {
+        return wifi.skipped;
+    }
     if (m_filterChip == QStringLiteral("skipped")) {
-        return wifi.skipped || wifi.cracked;
+        return m_filterSkipped && (wifi.skipped || wifi.cracked);
     }
     return true; // "all"
 }

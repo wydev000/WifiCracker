@@ -30,14 +30,26 @@ struct WifiNode {
     bool    duplicate = false; // 是否为次优重复项（同 MAC+ESSID）
 };
 
+struct PacketStat {
+    bool finished = false;
+    bool success = false;
+    int pairsWritten = 0;
+    int exitCode = 0;
+    int kept = -1;
+    int total = -1;
+};
+
 struct FileNode {
-    QString filePath;          // 抓包文件绝对路径
-    QString fileName;          // 文件名
+    QString filePath;          // 抓包文件绝对路径 或 目录绝对路径
+    QString fileName;          // 文件名 或 目录名（父项显示名）
     QString status;            // 转换状态（"待转换", "已转换", "无握手包", "去重「2/5」", "失败" 等）
     bool    enabled = true;    // 父级是否勾选（三态计算）
     bool    partiallyChecked = false;
     bool    expanded = true;   // 是否展开
     QVector<WifiNode> wifis;   // 该文件解析出的子 WiFi 列表
+    bool    isDir = false;     // 是否为目录节点
+    QStringList packetFiles;   // 包含的所有抓包文件（单文件包含自己，目录包含所有扫描出的包）
+    QHash<QString, PacketStat> packetStats; // 内部各包文件的转换与去重状态追踪
 };
 
 struct VisibleRow {
@@ -54,8 +66,10 @@ class CrackTargetTreeModel : public QAbstractListModel {
     Q_PROPERTY(int fileCount READ fileCount NOTIFY fileCountChanged)
     Q_PROPERTY(int allWifiCount READ allWifiCount NOTIFY allWifiCountChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY totalCountChanged)
+    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY pendingCountChanged)
     Q_PROPERTY(int crackedCount READ crackedCount NOTIFY crackedCountChanged)
     Q_PROPERTY(int runningCount READ runningCount NOTIFY runningCountChanged)
+    Q_PROPERTY(int ranCount READ ranCount NOTIFY ranCountChanged)
     Q_PROPERTY(int skippedCount READ skippedCount NOTIFY skippedCountChanged)
     Q_PROPERTY(bool allEnabled READ allEnabled NOTIFY selectionChanged)
     Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
@@ -90,6 +104,8 @@ public:
         DedupStatsRole,
         FileIndexRole,
         WifiIndexRole,
+        IsDirRole,
+        PacketCountRole,
     };
 
     explicit CrackTargetTreeModel(QObject* parent = nullptr);
@@ -98,8 +114,10 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // ── 抓包文件操作 ──
+    // ── 抓包文件与目录操作 ──
+    Q_INVOKABLE QStringList addPaths(const QStringList& paths);
     Q_INVOKABLE void addFiles(const QStringList& paths);
+    Q_INVOKABLE QStringList packetFilesForIndex(int fileIndex) const;
     Q_INVOKABLE void removeFile(int fileIndex);
     Q_INVOKABLE void removeAt(int visibleRow);
     Q_INVOKABLE void clear();
@@ -161,8 +179,10 @@ public:
     int fileCount() const { return m_files.size(); }
     int allWifiCount() const;
     int totalCount() const;
+    int pendingCount() const;
     int crackedCount() const;
     int runningCount() const;
+    int ranCount() const;
     int skippedCount() const;
 
     bool filterSkipped() const { return m_filterSkipped; }
@@ -197,8 +217,10 @@ signals:
     void fileCountChanged();
     void allWifiCountChanged();
     void totalCountChanged();
+    void pendingCountChanged();
     void crackedCountChanged();
     void runningCountChanged();
+    void ranCountChanged();
     void skippedCountChanged();
     void selectionChanged();
     void filterSkippedChanged();
@@ -224,7 +246,7 @@ private:
     bool m_hideEmpty = true;
     bool m_hideParent = false;
     bool m_running = false;
-    QString m_filterChip = QStringLiteral("all"); // "all", "running", "cracked", "skipped"
+    QString m_filterChip = QStringLiteral("all"); // "all", "pending", "running", "cracked", "ran", "skipped"
     QString m_searchKeyword;
 };
 

@@ -97,6 +97,9 @@ wifitools_add_test(test_online_scanner     test_online_scanner.cpp)
 wifitools_add_test(test_online_guess_runner test_online_guess_runner.cpp)
 wifitools_add_test(test_online_models     test_online_models.cpp)
 wifitools_add_test(test_online_scan_bridge test_online_scan_bridge.cpp)
+wifitools_add_test(test_rest_timer       test_rest_timer.cpp)
+wifitools_add_test(test_system_power     test_system_power.cpp)
+
 
 # 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序
 # 那两份一致，故进程内路径相同），否则测不到"代码写的路径"与"实际注册的路径"是否一致。

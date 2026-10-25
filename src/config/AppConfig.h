@@ -48,6 +48,11 @@ class AppConfig : public QObject {
     Q_PROPERTY(QVariantMap hashcatParams READ hashcatParams WRITE setHashcatParams NOTIFY hashcatParamsChanged)
     // 各文件对话框记住的上次目录（key → file:// URL），避免每次打开都要重新导航
     Q_PROPERTY(QVariantMap lastDialogDirs READ lastDialogDirs WRITE setLastDialogDirs NOTIFY lastDialogDirsChanged)
+    // 定时休息与完成后操作配置（持久化，启动恢复）
+    Q_PROPERTY(bool restTimerEnabled READ restTimerEnabled WRITE setRestTimerEnabled NOTIFY restTimerEnabledChanged)
+    Q_PROPERTY(int restWorkMinutes READ restWorkMinutes WRITE setRestWorkMinutes NOTIFY restWorkMinutesChanged)
+    Q_PROPERTY(int restRestMinutes READ restRestMinutes WRITE setRestRestMinutes NOTIFY restRestMinutesChanged)
+    Q_PROPERTY(int postCrackAction READ postCrackAction WRITE setPostCrackAction NOTIFY postCrackActionChanged)
 
 public:
     explicit AppConfig(QObject* parent = nullptr);
@@ -104,6 +109,15 @@ public:
     /// 记录某对话框的上次目录（file:// URL；空串表示清除）
     Q_INVOKABLE void setLastDialogDir(const QString& key, const QString& url);
 
+    bool restTimerEnabled() const { return m_restTimerEnabled; }
+    void setRestTimerEnabled(bool v);
+    int restWorkMinutes() const { return m_restWorkMinutes; }
+    void setRestWorkMinutes(int v);
+    int restRestMinutes() const { return m_restRestMinutes; }
+    void setRestRestMinutes(int v);
+    int postCrackAction() const { return m_postCrackAction; }
+    void setPostCrackAction(int v);
+
     /// 用默认值填充（工作目录 = 我的文档/WifiTools，避开 OneDrive 重定向）
     Q_INVOKABLE void resetDefaults();
     /// 默认工作目录（Documents/WifiTools）
@@ -152,6 +166,10 @@ signals:
     void sideRailCollapsedChanged();
     void hashcatParamsChanged();
     void lastDialogDirsChanged();
+    void restTimerEnabledChanged();
+    void restWorkMinutesChanged();
+    void restRestMinutesChanged();
+    void postCrackActionChanged();
 
 private:
     /// 按当前 m_workDir 重算全部派生路径（转换/输出/跑过/字典列表）
@@ -181,6 +199,11 @@ private:
     bool m_sideRailCollapsed = true; // 默认折叠：侧栏只留图标轨，把横向空间让给内容
     QVariantMap m_hashcatParams;
     QVariantMap m_lastDialogDirs;
+    bool m_restTimerEnabled = false;
+    int m_restWorkMinutes = 30;
+    int m_restRestMinutes = 5;
+    int m_postCrackAction = 0; // 0=无操作, 1=睡眠, 2=休眠, 3=关机
 };
+
 
 } // namespace wifitools

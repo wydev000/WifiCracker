@@ -235,20 +235,14 @@ Item {
             verify(!!contentArea, "主内容区存在")
             const gap = contentArea.y - (bar.y + bar.height)
             compare(gap, 4, "标题栏与内容之间留 4px 间隙")
-            // 窗口下沿的 2px 间隙归跑包页状态栏所有（contentArea 不再留底部白边）
             compare(surface.height - (contentArea.y + contentArea.height), 0,
-                    "内容区不占满窗口下沿（底部白边交给状态栏）")
-            const statusBar = findInWindow(win, "crackStatusBar")
-            verify(!!statusBar, "跑包页状态栏存在")
-            // 间隙必须来自「控件整体上移」，不能来自「压低 background」：
-            // 后者会让按钮（按工具栏全高摆放）溢出胶囊外。
-            // 用 mapToItem 把状态栏底边换算到 windowSurface 坐标，避免跨父级坐标系混用。
-            const barBottom = statusBar.mapToItem(surface, 0, statusBar.height).y
-            compare(surface.height - barBottom, 2, "状态栏整体上移，底边留 2px 间隙")
-            compare(statusBar.background.height, statusBar.height,
-                    "状态栏背景铺满控件高度（未被压低）")
-            compare(statusBar.background.width, statusBar.width,
-                    "状态栏背景铺满控件宽度（未被内缩）")
+                    "内容区占满窗口下沿")
+            const startBtn = findInWindow(win, "startStopButton")
+            verify(!!startBtn, "开始跑包按钮在右下角卡片中存在")
+            const actionsCard = findInWindow(win, "crackActionsCard")
+            verify(!!actionsCard, "右下角快捷操作卡片存在")
+            const progressPanel = findInWindow(win, "crackProgress")
+            verify(!!progressPanel, "跑包进度面板存在")
             const icon = findInWindow(win, "appIcon")
             verify(!!icon, "程序图标在标题栏最左侧")
             verify(icon.x >= 0 && icon.x < 16, "图标靠左（x=" + icon.x + "）")

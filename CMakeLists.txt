@@ -36,7 +36,10 @@ set(WIFITOOLS_LIB_SOURCES
     # Phase 5: 配置 + 编排
     src/config/AppConfig.cpp
     src/pipeline/PipelineRunner.cpp
+    src/pipeline/RestTimerController.cpp
+    src/utils/SystemPower.cpp
     # Phase 6: UI 模型层
+
     src/ui/HandshakeListModel.cpp
     src/ui/WifiListModel.cpp
     src/ui/CrackTargetTreeModel.cpp
@@ -117,11 +120,21 @@ qt_add_qml_module(wifitools_lib
         ui/PacketConvertPanel.qml
         ui/PacketFilterPanel.qml
         ui/OnlineGuessPage.qml
+        ui/CrackStatsCard.qml
+        ui/CrackTargetOptionsCard.qml
+        ui/CrackActionsCard.qml
+        ui/CrackRestCard.qml
+        ui/CrackPostActionCard.qml
+        ui/PostActionCountdownDialog.qml
     SOURCES
+
         ${WIFITOOLS_LIB_SOURCES}
         src/config/AppConfig.h
         src/pipeline/PipelineRunner.h
+        src/pipeline/RestTimerController.h
+        src/utils/SystemPower.h
         src/dict/DictLineReader.h
+
         src/dict/LineHasher.h
         src/dict/FingerprintSet.h
         src/dict/ExternalSorter.h
@@ -179,7 +192,9 @@ target_include_directories(wifitools_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/capture
     ${CMAKE_CURRENT_SOURCE_DIR}/src/packet
     ${CMAKE_CURRENT_SOURCE_DIR}/src/online
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
 )
+
 
 target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
 
