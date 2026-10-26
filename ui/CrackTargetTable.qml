@@ -410,9 +410,10 @@ ColumnLayout {
                             Label {
                                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                 text: qsTr("文件 / WIFI 名称")
-                                font.bold: true
-                                font.pixelSize: 12
-                                color: root.themeManager.textPrimary
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
 
                             Item {
@@ -453,9 +454,10 @@ ColumnLayout {
 
                             Label {
                                 text: qsTr("路由器 MAC")
-                                font.bold: true
-                                font.pixelSize: 12
-                                color: root.themeManager.textPrimary
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
 
                             Button {
@@ -502,9 +504,10 @@ ColumnLayout {
 
                             Label {
                                 text: qsTr("密码")
-                                font.bold: true
-                                font.pixelSize: 12
-                                color: root.themeManager.textPrimary
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
                             Button {
                                 flat: true
@@ -548,9 +551,10 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
                                 text: qsTr("状态")
-                                font.bold: true
-                                font.pixelSize: 12
-                                color: root.themeManager.textPrimary
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
                         }
 
@@ -580,9 +584,10 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
                                 text: qsTr("操作")
-                                font.bold: true
-                                font.pixelSize: 12
-                                color: root.themeManager.textPrimary
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
                         }
                     }

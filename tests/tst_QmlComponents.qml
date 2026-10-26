@@ -3955,12 +3955,16 @@ Item {
             let view = root.findByNameDeep(ctx.panel, "packetFilterPacketView");
             verify(!!view, "packetFilterPacketView exists");
             tryVerify(function () {
-                return view.count === 2;
-            }, 2000, "packet view shows 2 rows");
+                return view.count === 3;
+            }, 2000, "packet view shows 3 rows (1 file parent + 2 packet items)");
             tryVerify(function () {
-                return view.itemAtIndex(0) !== null && view.itemAtIndex(1) !== null;
+                return view.itemAtIndex(0) !== null && view.itemAtIndex(1) !== null && view.itemAtIndex(2) !== null;
             }, 2000, "packet delegates created");
-            let d0 = view.itemAtIndex(0);
+            let dFile = view.itemAtIndex(0);
+            let fnLabel = root.findByNameDeep(dFile, "packetFilterFileNameLabel");
+            verify(!!fnLabel, "filename label exists on parent row");
+            compare(fnLabel.text, "a.pcap", "parent row displays packet file name");
+            let d0 = view.itemAtIndex(1);
             let rssi0 = root.findByNameDeep(d0, "packetRssiCell");
             verify(!!rssi0, "rssi cell exists");
             compare(rssi0.text, "—", "no-signal row shows dash");
@@ -4064,29 +4068,29 @@ Item {
             let view = root.findByNameDeep(ctx.panel, "packetFilterPacketView");
             verify(!!view, "packetFilterPacketView exists");
             tryVerify(function () {
-                return view.count === 3;
-            }, 2000, "packet view shows 3 rows");
+                return view.count === 4;
+            }, 2000, "packet view shows 4 rows (1 parent + 3 packets)");
             // 面板 toggle：同写法点一次过滤（不同分隔符写法也命中同一 AP）
             ctx.panel.toggleApFilter("aabbccddeeff", "aa:bb:cc:dd:ee:ff");
             tryVerify(function () {
-                return ctx.packets.hasBssidFilter && view.count === 2;
-            }, 2000, "ap filter narrows to 2 rows");
-            // 保序：过滤后首行 delegate 的序号列仍显示原 index 0（delegate 第一列绑 model.pktIndex）
-            let d0 = view.itemAtIndex(0);
-            verify(!!d0, "first filtered delegate exists");
+                return ctx.packets.hasBssidFilter && view.count === 3;
+            }, 2000, "ap filter narrows to 3 rows (1 parent + 2 packets)");
+            // 保序：过滤后首行报文 delegate 的序号列仍显示原 index 0（delegate 第一列绑 model.pktIndex）
+            let d0 = view.itemAtIndex(1);
+            verify(!!d0, "first filtered packet delegate exists");
             let idxCell = root.findByNameDeep(d0, "packetIndexCell");
             verify(!!idxCell, "index cell exists");
             compare(String(idxCell.text), "0", "first filtered row keeps index 0");
             // 再点同一 AP = 取消
             ctx.panel.toggleApFilter("aabbccddeeff", "aa:bb:cc:dd:ee:ff");
             tryVerify(function () {
-                return !ctx.packets.hasBssidFilter && view.count === 3;
+                return !ctx.packets.hasBssidFilter && view.count === 4;
             }, 2000, "re-tap clears filter");
             // 点别的 AP = 切换
             ctx.panel.toggleApFilter("112233445566", "11:22:33:44:55:66");
             tryVerify(function () {
-                return view.count === 1;
-            }, 2000, "switch to other AP shows 1 row");
+                return view.count === 2;
+            }, 2000, "switch to other AP shows 2 rows (1 parent + 1 packet)");
             let clearBtn = root.findByNameDeep(ctx.panel, "packetFilterApClearButton");
             verify(!!clearBtn && clearBtn.visible, "clear-all button visible while filtered");
             let filterLabel = root.findByNameDeep(ctx.panel, "packetFilterApFilterLabel");
@@ -4094,8 +4098,8 @@ Item {
             // “全部”清除
             mouseClick(clearBtn);
             tryVerify(function () {
-                return !ctx.packets.hasBssidFilter && view.count === 3;
-            }, 2000, "clear-all restores 3 rows");
+                return !ctx.packets.hasBssidFilter && view.count === 4;
+            }, 2000, "clear-all restores 4 rows (1 parent + 3 packets)");
             destroyPacketCtx(ctx);
         }
 

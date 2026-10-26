@@ -57,6 +57,8 @@ struct PacketFilterRequest {
     QString essidKey;
     bool useMinDbm = false;
     int minDbm = -70;
+    QString frameType;
+    QString channelFilter;
     bool handshakeOnly = false;
     bool timeWindow = false;
     quint64 timeBeginUs = 0;

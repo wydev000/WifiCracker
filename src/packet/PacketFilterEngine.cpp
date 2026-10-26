@@ -2,6 +2,8 @@
 
 #include "PacketConvertEngine.h"
 
+#include <QRegularExpression>
+
 #include "../capture/Dot11Parser.h"
 #include "../capture/PcapReader.h"
 #include "../capture/RadiotapParser.h"
@@ -98,17 +100,23 @@ bool PacketFilterEngine::pass(const capture::PacketInfo& info,
         if (!hit)
             return false;
     }
-    // ESSID 关键字（大小写敏感子串；建不出映射默认保留并计数）。
+    // ESSID / 名称关键字（大小写不敏感子串；建不出映射默认保留并计数）。
     if (!opts.essidKey.isEmpty()) {
         const auto it = info.bssid.empty() ? essidByBssid.end()
                                             : essidByBssid.find(info.bssid);
         if (it == essidByBssid.end()) {
-            unknownEssidKeptOut = true;
+            if (!info.essid.empty()) {
+                const QString essid = QString::fromStdString(info.essid);
+                if (!essid.contains(opts.essidKey, Qt::CaseInsensitive))
+                    return false;
+            } else {
+                unknownEssidKeptOut = true;
+            }
         } else {
             const QString essid =
                 QString::fromUtf8(it->second.data(),
                                   static_cast<qsizetype>(it->second.size()));
-            if (!essid.contains(opts.essidKey, Qt::CaseSensitive))
+            if (!essid.contains(opts.essidKey, Qt::CaseInsensitive))
                 return false;
         }
     }
@@ -124,6 +132,39 @@ bool PacketFilterEngine::pass(const capture::PacketInfo& info,
     // 只留握手相关帧（EAPOL + beacon/probe）。
     if (opts.handshakeOnly && !info.handshakeRelated)
         return false;
+    // 帧类型过滤（支持逗号分隔多个类型，大小写不敏感）
+    if (!opts.frameType.trimmed().isEmpty()) {
+        const QString ft = QString::fromStdString(info.frameType);
+        const QStringList allowed = opts.frameType.split(QChar(','), Qt::SkipEmptyParts);
+        bool match = false;
+        for (const QString& a : allowed) {
+            if (ft.contains(a.trimmed(), Qt::CaseInsensitive)) {
+                match = true;
+                break;
+            }
+        }
+        if (!match)
+            return false;
+    }
+    // 信道过滤（逗号/空格分隔，如 1, 6, 11）
+    if (!opts.channelFilter.trimmed().isEmpty()) {
+        if (info.channel > 0) {
+            const QStringList parts = opts.channelFilter.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+            bool match = false;
+            for (const QString& p : parts) {
+                bool ok = false;
+                const int ch = p.toInt(&ok);
+                if (ok && ch == info.channel) {
+                    match = true;
+                    break;
+                }
+            }
+            if (!match)
+                return false;
+        } else {
+            return false;
+        }
+    }
     // 时间窗口（含端点）。
     if (opts.timeWindow
         && (info.timestampUs < opts.timeBeginUs || info.timestampUs > opts.timeEndUs))
@@ -191,6 +232,7 @@ PacketInspectResult PacketFilterEngine::inspect(const std::string& inputUtf8,
             row.bssid = QString::fromStdString(info.bssid);
             row.sta = QString::fromStdString(info.sta);
             row.frameType = QString::fromStdString(info.frameType);
+            row.essid = QString::fromStdString(info.essid);
             row.rssiDbm = info.rssiDbm;
             row.channel = info.channel;
             row.freqMhz = info.freqMhz;

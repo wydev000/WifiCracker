@@ -136,9 +136,11 @@ private slots:
     void run_minDbmFiltersWeakKeepsNoSignal();
     void run_allFilteredStillWritesLegalContainer();
     void run_outputIsReReadable();
+    void pass_channelAndNameFilter();
     // AP 聚合纯视图过滤（PacketListModel）：大小写/分隔符不敏感、保序、
     // 非法输入 0 匹配不清屏、新预览清空旧过滤。
     void listModel_apFilterViewOnly();
+    void listModel_nameChannelFrameFilter();
 };
 
 void TestPacketFilter::validate_rejectsHashInput()
@@ -358,6 +360,86 @@ void TestPacketFilter::listModel_apFilterViewOnly()
     m.setRows({r2});
     QVERIFY(!m.hasBssidFilter());
     QCOMPARE(m.rowCount(), 1);
+}
+
+void TestPacketFilter::pass_channelAndNameFilter()
+{
+    PacketInfo info = infoWith(std::nullopt);
+    info.channel = 6;
+    info.essid = "MyHomeWiFi";
+
+    PacketFilterOptions o;
+    bool noSig = false, unkEssid = false;
+
+    // 默认空条件通过
+    QVERIFY(PacketFilterEngine::pass(info, o, {}, noSig, unkEssid));
+
+    // 信道匹配
+    o.channelFilter = QStringLiteral("1, 6, 11");
+    QVERIFY(PacketFilterEngine::pass(info, o, {}, noSig, unkEssid));
+
+    // 信道不匹配
+    o.channelFilter = QStringLiteral("1, 11");
+    QVERIFY(!PacketFilterEngine::pass(info, o, {}, noSig, unkEssid));
+
+    // 名字大小写不敏感匹配
+    o.channelFilter.clear();
+    o.essidKey = QStringLiteral("myhome");
+    QVERIFY(PacketFilterEngine::pass(info, o, {}, noSig, unkEssid));
+
+    // 名字不匹配
+    o.essidKey = QStringLiteral("OtherSSID");
+    QVERIFY(!PacketFilterEngine::pass(info, o, {}, noSig, unkEssid));
+}
+
+void TestPacketFilter::listModel_nameChannelFrameFilter()
+{
+    using wifitools::PacketListModel;
+    PacketListModel m;
+    QVariantMap r0, r1, r2;
+    r0[QStringLiteral("index")] = 0;
+    r0[QStringLiteral("bssid")] = QStringLiteral("aa:bb:cc:dd:ee:01");
+    r0[QStringLiteral("essid")] = QStringLiteral("Office_5G");
+    r0[QStringLiteral("frameType")] = QStringLiteral("Beacon");
+    r0[QStringLiteral("channel")] = 36;
+
+    r1[QStringLiteral("index")] = 1;
+    r1[QStringLiteral("bssid")] = QStringLiteral("aa:bb:cc:dd:ee:02");
+    r1[QStringLiteral("essid")] = QStringLiteral("Guest_2G");
+    r1[QStringLiteral("frameType")] = QStringLiteral("Probe Resp");
+    r1[QStringLiteral("channel")] = 6;
+
+    r2[QStringLiteral("index")] = 2;
+    r2[QStringLiteral("bssid")] = QStringLiteral("aa:bb:cc:dd:ee:03");
+    r2[QStringLiteral("essid")] = QStringLiteral("Office_2G");
+    r2[QStringLiteral("frameType")] = QStringLiteral("EAPOL");
+    r2[QStringLiteral("channel")] = 6;
+
+    m.setRows({r0, r1, r2});
+    QCOMPARE(m.rowCount(), 3);
+
+    // 名字过滤（Office，大小写不敏感，匹配 r0 和 r2）
+    m.setNameFilter(QStringLiteral("office"));
+    QCOMPARE(m.rowCount(), 2);
+
+    // 叠加信道过滤（信道 6，匹配 r2）
+    m.setChannelFilter(QStringLiteral("6"));
+    QCOMPARE(m.rowCount(), 1);
+    QCOMPARE(m.index(0, 0).data(wifitools::PacketListModel::IndexRole).toULongLong(), std::uint64_t(2));
+
+    // 清空名字，只按信道 6 过滤（匹配 r1 和 r2）
+    m.setNameFilter(QString());
+    QCOMPARE(m.rowCount(), 2);
+
+    // 叠加帧类型过滤（只看 EAPOL）
+    m.setFrameTypeFilter(QStringLiteral("EAPOL"));
+    QCOMPARE(m.rowCount(), 1);
+    QCOMPARE(m.index(0, 0).data(wifitools::PacketListModel::IndexRole).toULongLong(), std::uint64_t(2));
+
+    // 清空全部过滤
+    m.setChannelFilter(QString());
+    m.setFrameTypeFilter(QString());
+    QCOMPARE(m.rowCount(), 3);
 }
 
 QTEST_MAIN(TestPacketFilter)

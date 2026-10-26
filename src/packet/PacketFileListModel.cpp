@@ -3,6 +3,7 @@
 #include "../utils/PathUtils.h"
 
 #include <QDateTime>
+#include <QDirIterator>
 #include <QFileInfo>
 
 namespace wifitools {
@@ -47,9 +48,32 @@ QHash<int, QByteArray> PacketFileListModel::roleNames() const
     };
 }
 
+QStringList PacketFileListModel::expandDirectories(const QStringList& paths) const
+{
+    QStringList result;
+    for (const auto& rawPath : paths) {
+        const auto path = PathUtils::urlToLocalPath(rawPath);
+        QFileInfo info(path);
+        if (info.exists() && info.isDir()) {
+            QDirIterator it(path, {
+                                QStringLiteral("*.pcap"), QStringLiteral("*.pcapng"), QStringLiteral("*.cap"),
+                                QStringLiteral("*.hccapx"), QStringLiteral("*.hc22000"), QStringLiteral("*.22000")
+                            },
+                            QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                result.append(it.next());
+            }
+        } else {
+            result.append(path);
+        }
+    }
+    return result;
+}
+
 void PacketFileListModel::addFiles(const QStringList& paths)
 {
-    for (const auto& rawPath : paths) {
+    const QStringList resolved = expandDirectories(paths);
+    for (const auto& rawPath : resolved) {
         // URL → 本地路径（处理 file:/// 和百分号编码）
         const auto path = PathUtils::urlToLocalPath(rawPath);
         // 已存在则跳过
@@ -79,7 +103,7 @@ void PacketFileListModel::addFiles(const QStringList& paths)
         m_items.push_back(item);
         endInsertRows();
     }
-    if (!paths.isEmpty())
+    if (!resolved.isEmpty())
         emit selectionChanged();
 }
 

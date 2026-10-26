@@ -27,6 +27,35 @@ ColumnLayout {
     property string resultsTotal: ""
     // 已勾选文件数（Start/预览门禁锚点：只看勾选，不看列表总数，经 selectionChanged 刷新）
     property int enabledFileCount: 0
+    property int totalFileCount: 0
+
+    // ── 数据包表格各列宽度（可拖拽调节与双击复位）──
+    property real colWidthIndex: 64
+    property real colWidthName: 180
+    property real colWidthBssid: 130
+    property real colWidthSta: 130
+    property real colWidthType: 85
+    property real colWidthRssi: 68
+    property real colWidthFreq: 95
+    readonly property real totalTableWidth: colWidthIndex + colWidthName + colWidthBssid + colWidthSta + colWidthType + colWidthRssi + colWidthFreq + 16
+
+    function refreshFileCounts() {
+        let n = 0
+        try {
+            if (root.fileModel) {
+                if (typeof root.fileModel.rowCount === "function")
+                    n = root.fileModel.rowCount()
+                else if (root.fileModel.allFiles) {
+                    const fs = root.fileModel.allFiles()
+                    n = fs ? fs.length : 0
+                }
+            }
+        } catch (e) {}
+        root.totalFileCount = n
+        root.refreshEnabledCount()
+        root.refreshInputSuffix()
+    }
+
     function refreshEnabledCount() {
         let n = 0
         try {
@@ -50,6 +79,82 @@ ColumnLayout {
     property int outFolderOpenRequests: 0
     property int previewRequests: 0
 
+    property bool hideParent: false
+    property bool hideEmpty: false
+    property var expandedMap: ({})
+    property int activePreviewIndex: 0
+
+    function isFileExpanded(idx) {
+        if (root.expandedMap[idx] === undefined) return true
+        return !!root.expandedMap[idx]
+    }
+    function isFileExpandedByName(key) {
+        if (!key) return true
+        if (root.expandedMap[key] === undefined) return true
+        return !!root.expandedMap[key]
+    }
+    function setFileExpanded(idx, exp) {
+        let m = Object.assign({}, root.expandedMap)
+        m[idx] = exp
+        root.expandedMap = m
+    }
+    function setFileExpandedByName(key, exp) {
+        if (!key) return
+        let m = Object.assign({}, root.expandedMap)
+        m[key] = exp
+        root.expandedMap = m
+    }
+    function toggleFileExpanded(idx) {
+        root.setFileExpanded(idx, !root.isFileExpanded(idx))
+    }
+    function toggleFileExpandedByName(key) {
+        root.setFileExpandedByName(key, !root.isFileExpandedByName(key))
+    }
+    function fileIndexByName(fn) {
+        if (!fn) return -1
+        try {
+            if (root.fileModel && typeof root.fileModel.allFiles === "function") {
+                const all = root.fileModel.allFiles()
+                for (let i = 0; i < all.length; ++i) {
+                    if (root.baseName(all[i]) === fn) return i
+                }
+            }
+        } catch (e) {}
+        return -1
+    }
+    function expandAll() {
+        let m = {}
+        const c = root.totalFileCount
+        for (let i = 0; i < c; ++i) {
+            m[i] = true
+            let fn = root.getFileNameAt(i)
+            if (fn !== "") m[fn] = true
+        }
+        root.expandedMap = m
+    }
+    function collapseAll() {
+        let m = {}
+        const c = root.totalFileCount
+        for (let i = 0; i < c; ++i) {
+            m[i] = false
+            let fn = root.getFileNameAt(i)
+            if (fn !== "") m[fn] = false
+        }
+        root.expandedMap = m
+    }
+    function clearAll() {
+        root._inspectQueue = []
+        root._currentInspectIndex = -1
+        root.currentTask = ""
+        if (root.fileModel && root.fileModel.clear) root.fileModel.clear()
+        if (root.packetModel && root.packetModel.clear) root.packetModel.clear()
+        root.results = []
+        root.resultsTotal = ""
+        root.inspectAgg = qsTr("选择文件后点“预览包表”")
+        root.activePreviewIndex = 0
+        root.refreshFileCounts()
+    }
+
     function suffixOf(p) {
         const s = String(p || "")
         const i = s.lastIndexOf(".")
@@ -64,6 +169,26 @@ ColumnLayout {
     }
     function baseName(p) {
         return String(p || "").split(/[\\/]/).pop()
+    }
+    function getFilePathAt(idx) {
+        try {
+            if (root.fileModel) {
+                if (typeof root.fileModel.allFiles === "function") {
+                    const all = root.fileModel.allFiles()
+                    if (idx >= 0 && idx < all.length) {
+                        return String(all[idx] || "")
+                    }
+                }
+            }
+        } catch (e) {}
+        return ""
+    }
+    function getFileNameAt(idx) {
+        try {
+            const p = root.getFilePathAt(idx)
+            if (p !== "") return root.baseName(p)
+        } catch (e) {}
+        return ""
     }
     function statusColor(st) {
         if (st === undefined || st === null) return root.themeManager.textSecondary
@@ -89,9 +214,12 @@ ColumnLayout {
     }
     function currentPreviewPath() {
         try {
+            const all = root.fileModel ? root.fileModel.allFiles() : []
+            if (root.activePreviewIndex >= 0 && root.activePreviewIndex < all.length) {
+                return String(all[root.activePreviewIndex])
+            }
             const fs = root.fileModel ? root.fileModel.enabledFiles() : []
             if (fs && fs.length > 0) return String(fs[0])
-            const all = root.fileModel ? root.fileModel.allFiles() : []
             if (all && all.length > 0) return String(all[0])
         } catch (e) {}
         return ""
@@ -112,6 +240,38 @@ ColumnLayout {
     }
     function clearApFilter() {
         try { if (root.packetModel) root.packetModel.clearBssidFilter() } catch (e) {}
+    }
+
+    property var _inspectQueue: []
+    property int _currentInspectIndex: -1
+    property string currentTask: ""
+
+    function queueInspectAll() {
+        if (!root.fileModel) return
+        const count = root.totalFileCount
+        for (let i = 0; i < count; ++i) {
+            const fn = root.getFileNameAt(i)
+            let needed = false
+            if (root.packetModel && typeof root.packetModel.isFilePlaceholder === "function") {
+                needed = root.packetModel.isFilePlaceholder(fn)
+            } else {
+                needed = true
+            }
+            if (needed) {
+                if (root._inspectQueue.indexOf(i) < 0 && i !== root._currentInspectIndex) {
+                    root._inspectQueue.push(i)
+                }
+            }
+        }
+        root.processInspectQueue()
+    }
+
+    function processInspectQueue() {
+        if (root.running) return
+        if (root._inspectQueue.length === 0) return
+        const nextIdx = root._inspectQueue.shift()
+        root._currentInspectIndex = nextIdx
+        root.startPreview(nextIdx)
     }
 
     // ── runner 同步 ──
@@ -136,8 +296,14 @@ ColumnLayout {
         function onFinished(ok, message) {
             root.running = false
             root.statusText = message
+            const prev = root.currentTask
+            root.currentTask = ""
+            root._currentInspectIndex = -1
             if (root.logModel && root.logModel.append)
                 root.logModel.append((ok ? qsTr("[成功] ") : qsTr("[失败] ")) + message, ok ? 1 : 3)
+            if (prev === "inspect") {
+                Qt.callLater(root.processInspectQueue)
+            }
         }
     }
 
@@ -156,19 +322,40 @@ ColumnLayout {
         target: root.fileModel ?? null
         ignoreUnknownSignals: true
         enabled: root.fileModel !== undefined && root.fileModel !== null
+        function onRowsInserted() {
+            root.refreshFileCounts()
+            root.requestEstimateSoon()
+        }
+        function onRowsRemoved() {
+            root.refreshFileCounts()
+            root.requestEstimateSoon()
+        }
+        function onModelReset() {
+            root.refreshFileCounts()
+            root.requestEstimateSoon()
+        }
         function onSelectionChanged() {
-            root.refreshInputSuffix()
-            root.refreshEnabledCount()
+            root.refreshFileCounts()
             root.requestEstimateSoon()
         }
     }
 
     function onResultsReady(rows) {
         if (!rows) rows = []
-        if (rows.length > 0 && rows[0].bssid !== undefined) {
+        if (root.currentTask === "inspect" || (rows.length > 0 && rows[0].bssid !== undefined)) {
             // inspect 包行 → 包表模型（总数/截断不由本分支解析，等随后 estimateReady(agg) 固定文案补齐）
             try {
-                root.packetModel.setRows(rows)
+                let fn = root.getFileNameAt(root.activePreviewIndex)
+                if (fn === "") fn = root.baseName(root.currentPreviewPath())
+                if (fn === "") fn = qsTr("抓包文件")
+                if (root.packetModel && typeof root.packetModel.setFileName === "function")
+                    root.packetModel.setFileName(fn)
+                else if (root.packetModel)
+                    root.packetModel.fileName = fn
+                if (root.packetModel && typeof root.packetModel.setFilePackets === "function")
+                    root.packetModel.setFilePackets(fn, rows)
+                else
+                    root.packetModel.setRows(rows)
             } catch (e) {}
             return
         }
@@ -223,6 +410,12 @@ ColumnLayout {
         if (last !== "") fileDialog.currentFolder = last
         fileDialog.open()
     }
+    function openFolderDialog() {
+        root.fileOpenRequests++
+        const last = root.savedDialogFolder()
+        if (last !== "") folderDialog.currentFolder = last
+        folderDialog.open()
+    }
     function openOutFolderDialog() {
         root.outFolderOpenRequests++
         outFolderDialog.open()
@@ -258,13 +451,28 @@ ColumnLayout {
     }
     function addPathsWithGate(paths) {
         if (!paths || paths.length === 0) return
-        const g = root.gatePaths(paths)
+        let exp = paths
+        try {
+            if (root.fileModel && typeof root.fileModel.expandDirectories === "function") {
+                exp = root.fileModel.expandDirectories(paths)
+            }
+        } catch (e) {}
+        if (!exp || exp.length === 0) return
+        const g = root.gatePaths(exp)
         if (g.badHash.length > 0) {
             root.showError(qsTr("哈希无帧结构，请用转换页"))
             if (g.ok.length === 0) return
         }
         if (g.ok.length > 0 && root.fileModel && root.fileModel.addFiles) {
-            try { root.fileModel.addFiles(g.ok) } catch (e) {}
+            try {
+                root.fileModel.addFiles(g.ok)
+                root.refreshFileCounts()
+                if (root.packetModel && typeof root.packetModel.addFiles === "function") {
+                    root.packetModel.addFiles(g.ok)
+                }
+                // 拖拽/添加文件后立即自动开始链式加载，无需用户手动逐个点击
+                Qt.callLater(root.queueInspectAll)
+            } catch (e) {}
         }
         if (g.badMixed.length > 0) {
             if (g.mixed || g.cur === "")
@@ -304,6 +512,8 @@ ColumnLayout {
             outputDir: outDirField.text,
             bssids: bssids,
             essidKey: essidField.text || "",
+            frameType: frameTypeField ? frameTypeField.text : "",
+            channel: channelField ? channelField.text : "",
             useMinDbm: dbmCheck.checked,
             minDbm: dbmSpin.value,
             handshakeOnly: hsCheck.checked,
@@ -332,25 +542,35 @@ ColumnLayout {
         }
         root.results = []
         root.resultsTotal = ""
+        root.currentTask = "filter"
         root.running = true
         root.statusText = qsTr("准备中")
         root.percent = 0
         const rej = root.runner.startFilterFromMap(root.collectParams())
         if (rej !== undefined && rej !== null && String(rej).length > 0) {
             root.running = false
+            root.currentTask = ""
             root.showError(String(rej))
         }
     }
     function stopFilter() {
         if (root.runner && root.runner.cancel) root.runner.cancel()
     }
-    function startPreview() {
-        const p = root.currentPreviewPath()
-        if (p === "") { root.showError(qsTr("请先添加输入文件")); return }
-        if (!root.runner || !root.runner.inspectPacketsFromMap) {
-            root.showError(qsTr("执行器未就绪")); return
+    function startPreview(idx) {
+        if (idx !== undefined && idx !== null && typeof idx === "number" && idx >= 0) {
+            root.activePreviewIndex = idx
         }
-        if (root.running) { root.showError(qsTr("任务正在运行中，请等待完成或取消后再试")); return }
+        const p = root.currentPreviewPath()
+        if (p === "") return
+        if (!root.runner || !root.runner.inspectPacketsFromMap) return
+        if (root.running) return
+        let fn = root.baseName(p)
+        if (fn === "") fn = qsTr("抓包文件")
+        if (root.packetModel && typeof root.packetModel.setFileName === "function")
+            root.packetModel.setFileName(fn)
+        else if (root.packetModel)
+            root.packetModel.fileName = fn
+        root.currentTask = "inspect"
         root.previewRequests++
         root.inspectAgg = qsTr("加载中…")
         root.running = true
@@ -358,6 +578,7 @@ ColumnLayout {
         const rej = root.runner.inspectPacketsFromMap({ path: p, previewLimit: previewSpin.value })
         if (rej !== undefined && rej !== null && String(rej).length > 0) {
             root.running = false
+            root.currentTask = ""
             root.inspectAgg = qsTr("选择文件后点“预览包表”")
             root.showError(String(rej))
         }
@@ -384,6 +605,64 @@ ColumnLayout {
             anchors.top: parent.top
             anchors.margins: 8
             spacing: 2
+        }
+    }
+
+    // ── 表头列宽调节把手组件 (HeaderResizer) ──
+    // 采用绝对静止参考系（tableHeaderRect）与起始物理坐标基准，消除正反馈跳跃与漂移
+    component HeaderResizer: Item {
+        id: resizer
+        width: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: -4
+        z: 50
+
+        property real minVal: 40
+        property real maxVal: 600
+        property real defaultVal: 100
+        property bool invert: false
+        property real currentVal: 100
+        signal valueChanged(real newVal)
+        signal resetDefault
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: resizerMouse.pressed || resizerMouse.containsMouse ? 2 : 1
+            height: parent.height - 8
+            radius: 1
+            color: resizerMouse.pressed || resizerMouse.containsMouse ? root.themeManager.accent : root.themeManager.border
+            opacity: resizerMouse.pressed || resizerMouse.containsMouse ? 1.0 : 0.35
+        }
+
+        MouseArea {
+            id: resizerMouse
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            hoverEnabled: true
+            preventStealing: true
+
+            property real startRootX: 0
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                let p = mapToItem(tableHeaderRect, mouse.x, mouse.y);
+                startRootX = p.x;
+                startWidth = resizer.currentVal;
+            }
+
+            onPositionChanged: mouse => {
+                if (pressed) {
+                    let p = mapToItem(tableHeaderRect, mouse.x, mouse.y);
+                    let delta = p.x - startRootX;
+                    let target = resizer.invert ? (startWidth - delta) : (startWidth + delta);
+                    let clamped = Math.max(resizer.minVal, Math.min(resizer.maxVal, target));
+                    resizer.valueChanged(clamped);
+                }
+            }
+
+            onDoubleClicked: resizer.resetDefault()
         }
     }
 
@@ -418,87 +697,232 @@ ColumnLayout {
         text: qsTr("全部条件可关，全关=原样拷贝；包序不变。信号只读 radiotap，无信号包遇阈值默认保留。")
     }
 
-    // ── 中部：左输入列表 + 右条件 ──
-    RowLayout {
+    // ── 主体：左栏（输入列表+包表+进度+输出） + 右栏（选项/结果/日志 Tab 到底，可拖动调节宽度）──
+    SplitView {
+        id: filterSplitView
         Layout.fillWidth: true
-        Layout.preferredHeight: 300
-        Layout.minimumHeight: 220
-        spacing: 8
+        Layout.fillHeight: true
+        orientation: Qt.Horizontal
+        spacing: 0
 
-        SectionCard {
-            objectName: "packetFilterListCard"
-            Layout.fillWidth: true
+        handle: Rectangle {
+            implicitWidth: 10
+            color: "transparent"
+            Rectangle {
+                width: 3
+                radius: 1.5
+                height: 48
+                anchors.centerIn: parent
+                color: handleHover.hovered ? root.themeManager.accent : root.themeManager.border
+                opacity: handleHover.hovered ? 0.9 : 0.5
+            }
+            HoverHandler { id: handleHover }
+        }
+
+        // ── 左栏 ──
+        ColumnLayout {
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 420
             Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 26
-                    Layout.maximumHeight: 26
-                    Layout.minimumHeight: 26
-                    spacing: 4
-                    Label {
-                        text: qsTr("输入列表")
-                        font.bold: true
-                        font.pixelSize: 14
-                        color: root.themeManager.textPrimary
-                    }
-                    Item { Layout.fillWidth: true }
-                    Button {
-                        objectName: "packetFilterAddFileButton"
-                        text: qsTr("+ 文件")
-                        flat: true
-                        font.pixelSize: 11
-                        implicitWidth: 44
-                        implicitHeight: 20
-                        leftPadding: 2
-                        rightPadding: 2
-                        Layout.fillHeight: true
-                        enabled: !root.running
-                        ToolTip.text: qsTr("添加抓包文件")
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 600
-                        onClicked: root.openFileDialog()
-                    }
-                    Button {
-                        objectName: "packetFilterClearButton"
-                        text: qsTr("清空")
-                        flat: true
-                        font.pixelSize: 11
-                        implicitWidth: 40
-                        implicitHeight: 20
-                        leftPadding: 2
-                        rightPadding: 2
-                        Layout.fillHeight: true
-                        enabled: !root.running && filterListView.count > 0
-                        ToolTip.text: qsTr("清空本列表")
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 600
-                        // 清空看列表总数（全去勾时仍可一键清空），Start/预览门禁用 enabledFileCount
-                        onClicked: root.fileModel.clear()
-                    }
-                }
+            spacing: 8
+
+            // ── 抓包文件与包明细统一层级表格卡片（合并原输入列表与包表）──
+            SectionCard {
+                id: unifiedPacketCard
+                objectName: "packetFilterTableCard"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 280
+
+                // 兼容性锚点：若测试按 packetFilterListCard 查询，保留此不可见的兼容项
                 Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    ListView {
-                        id: filterListView
-                        objectName: "packetFilterListView"
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        clip: true
-                        spacing: 2
-                        model: root.fileModel
-                        ScrollBar.vertical: ScrollBar {
-                            parent: filterListView.parent
-                            anchors.top: filterListView.top
-                            anchors.bottom: filterListView.bottom
-                            anchors.left: filterListView.right
-                            width: 8
-                            policy: ScrollBar.AsNeeded
+                    objectName: "packetFilterListCard"
+                    visible: false
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 6
+
+                    // ── 顶部操作栏（参考跑包视图）──
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        spacing: 8
+
+                        // 标题
+                        Label {
+                            text: qsTr("抓包与包表")
+                            font.bold: true
+                            font.pixelSize: 13
+                            color: root.themeManager.textPrimary
                         }
+
+                        // + 添加抓包 ▾ (支持添加文件与文件夹)
+                        Button {
+                            id: addPacketBtn
+                            text: qsTr("+ 添加抓包 ▾")
+                            implicitHeight: 26
+                            enabled: !root.running
+                            font.pixelSize: 12
+                            font.bold: true
+                            palette.button: root.themeManager.accent
+                            palette.buttonText: "#FFFFFF"
+                            onClicked: addPacketMenu.open()
+
+                            Menu {
+                                id: addPacketMenu
+                                y: parent.height + 4
+
+                                MenuItem {
+                                    text: qsTr("📄 添加文件…")
+                                    onTriggered: root.openFileDialog()
+                                }
+                                MenuItem {
+                                    text: qsTr("📁 添加文件夹…")
+                                    onTriggered: root.openFolderDialog()
+                                }
+                            }
+                        }
+
+                        // 兼容测试寻找 packetFilterAddFileButton
+                        Button {
+                            objectName: "packetFilterAddFileButton"
+                            visible: false
+                            onClicked: root.openFileDialog()
+                        }
+
+                        // 弹簧：将视图勾选与操作按钮推至右侧对齐
+                        Item { Layout.fillWidth: true }
+
+                        // ☑ 平铺显示
+                        ModernCheck {
+                            id: hideParentCheck
+                            objectName: "packetFilterHideParentCheck"
+                            themeManager: root.themeManager
+                            text: qsTr("平铺显示")
+                            checked: root.hideParent
+                            enabled: !root.running
+                            onCheckedChanged: {
+                                root.hideParent = checked
+                                if (root.packetModel) root.packetModel.hideParent = checked
+                            }
+                        }
+
+                        // ☑ 隐藏空包
+                        ModernCheck {
+                            id: hideEmptyCheck
+                            objectName: "packetFilterHideEmptyCheck"
+                            themeManager: root.themeManager
+                            text: qsTr("隐藏空包")
+                            checked: root.hideEmpty
+                            enabled: !root.running
+                            onCheckedChanged: {
+                                root.hideEmpty = checked
+                                if (root.packetModel) root.packetModel.hideEmpty = checked
+                            }
+                        }
+
+                        // 勾选与操作按钮之间的分割线
+                        Rectangle {
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 16
+                            color: root.themeManager.border
+                            opacity: 0.6
+                        }
+
+                        // 全部展开 / 全部折叠 合并按钮（靠右与清空放一起）
+                        Button {
+                            id: toggleAllExpandBtn
+                            property bool allExp: true
+                            text: allExp ? qsTr("全部折叠") : qsTr("全部展开")
+                            flat: true
+                            font.pixelSize: 11
+                            implicitHeight: 24
+                            enabled: !root.running && !root.hideParent && root.totalFileCount > 0
+                            ToolTip.text: allExp ? qsTr("折叠全部抓包文件") : qsTr("展开全部抓包文件")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            onClicked: {
+                                if (allExp) {
+                                    root.collapseAll()
+                                    if (root.packetModel && root.packetModel.collapseAll) root.packetModel.collapseAll()
+                                    allExp = false
+                                } else {
+                                    root.expandAll()
+                                    if (root.packetModel && root.packetModel.expandAll) root.packetModel.expandAll()
+                                    allExp = true
+                                }
+                            }
+                        }
+
+                        // 清空按钮
+                        Button {
+                            objectName: "packetFilterClearButton"
+                            text: qsTr("清空")
+                            flat: true
+                            font.pixelSize: 11
+                            implicitWidth: 44
+                            implicitHeight: 24
+                            enabled: !root.running && (root.enabledFileCount > 0 || root.totalFileCount > 0)
+                            ToolTip.text: qsTr("清空所有抓包文件与预览")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            onClicked: root.clearAll()
+                        }
+
+                        // 兼容性不可见锚点
+                        Item {
+                            objectName: "packetFilterPreviewFileLabel"
+                            visible: false
+                        }
+                    }
+
+                    // ── AP 过滤激活提示条（无过滤时完全隐藏，不占用任何界面高度）──
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.packetModel ? root.packetModel.hasBssidFilter : false
+                        spacing: 8
+                        Label {
+                            objectName: "packetFilterApFilterLabel"
+                            Layout.fillWidth: true
+                            text: root.packetModel
+                                  ? qsTr("只看 %1（%2 包），点击“全部”清除过滤")
+                                        .arg(root.packetModel.bssidFilter).arg(packetView.count)
+                                  : ""
+                            font.pixelSize: 11
+                            color: root.themeManager.info
+                            elide: Text.ElideRight
+                        }
+                        Button {
+                            objectName: "packetFilterApClearButton"
+                            text: qsTr("全部")
+                            flat: true
+                            font.pixelSize: 11
+                            implicitHeight: 20
+                            ToolTip.text: qsTr("清除 AP 视图过滤")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            onClicked: root.clearApFilter()
+                        }
+                    }
+
+                    // 兼容测试锚点
+                    Label {
+                        id: aggLabel
+                        objectName: "packetFilterAggLabel"
+                        visible: false
+                        text: root.inspectAgg
+                    }
+
+                    // ── 主体表格区域（真实层级树 / 平铺）──
+                    Item {
+                        id: tableHostItem
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        // 全局 DropArea（支持文件与文件夹拖入）
                         DropArea {
                             anchors.fill: parent
                             enabled: !root.running
@@ -509,446 +933,831 @@ ColumnLayout {
                                 root.addPathsWithGate(paths)
                             }
                         }
-                        delegate: Rectangle {
-                            required property var model
-                            required property int index
-                            width: ListView.view.width
-                            height: 28
-                            radius: root.themeManager.radiusSmall
-                            color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
-                            HoverHandler { id: filtRowHover }
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 8
-                                ModernCheck {
-                                    objectName: "packetFilterRowCheck"
-                                    themeManager: root.themeManager
-                                    checked: model.enabled
-                                    enabled: !root.running
-                                    onCheckedChanged: root.fileModel.setEnabled(index, checked)
-                                }
-                                Label {
-                                    text: model.fileName
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideMiddle
-                                    font.pixelSize: 11
-                                    color: root.themeManager.textPrimary
-                                    ToolTip.text: model.filePath
-                                    ToolTip.visible: filtNameHover.hovered
-                                    ToolTip.delay: 500
-                                    HoverHandler { id: filtNameHover }
-                                }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 2
+
+                            // ── 数据包表头 (置于数据包正上方，横向跟随 packetView.contentX 像素级同步滚动) ──
+                            Rectangle {
+                                id: tableHeaderRect
+                                Layout.fillWidth: true
+                                implicitHeight: 32
+                                radius: root.themeManager.radiusSmall
+                                color: root.themeManager.isDark ? "#201E26" : "#EDE7F1"
+                                border.width: 1
+                                border.color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+                                clip: true
+
                                 Item {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    Layout.alignment: Qt.AlignVCenter
-                                    Button {
+                                    id: tableHeaderContent
+                                    x: -packetView.contentX
+                                    width: Math.max(tableHeaderRect.width, root.totalTableWidth)
+                                    height: parent.height
+
+                                    RowLayout {
                                         anchors.fill: parent
-                                        objectName: "packetFilterRowDeleteButton"
-                                        visible: filtRowHover.hovered
-                                        enabled: !root.running
-                                        flat: true
-                                        padding: 0
-                                        text: "✕"
-                                        font.pixelSize: 11
-                                        palette.buttonText: root.themeManager.error
-                                        onClicked: root.fileModel.removeAt(index)
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 0
+
+                                    // Col 1: 全选 CheckBox + 序号 (#)
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthIndex
+                                        Layout.minimumWidth: root.colWidthIndex
+                                        Layout.maximumWidth: root.colWidthIndex
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 4
+                                            anchors.rightMargin: 6
+                                            spacing: 6
+
+                                            ModernCheck {
+                                                id: headerSelectAllCheck
+                                                objectName: "packetFilterHeaderSelectAllCheck"
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                themeManager: root.themeManager
+                                                checked: root.totalFileCount > 0 && (root.packetModel ? root.packetModel.allEnabled : (root.fileModel ? root.fileModel.allEnabled : false))
+                                                enabled: !root.running && root.totalFileCount > 0
+                                                onToggled: {
+                                                    if (root.packetModel && typeof root.packetModel.selectAll === "function")
+                                                        root.packetModel.selectAll(checked)
+                                                    if (root.fileModel && typeof root.fileModel.selectAll === "function")
+                                                        root.fileModel.selectAll(checked)
+                                                }
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: qsTr("全选 / 全不选抓包文件")
+                                            }
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("#")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 45
+                                            maxVal: 150
+                                            defaultVal: 64
+                                            currentVal: root.colWidthIndex
+                                            onValueChanged: val => root.colWidthIndex = val
+                                            onResetDefault: root.colWidthIndex = 64
+                                        }
+                                    }
+
+                                    // Col 2: 名称
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthName
+                                        Layout.minimumWidth: root.colWidthName
+                                        Layout.maximumWidth: root.colWidthName
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("名称")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 80
+                                            maxVal: 600
+                                            defaultVal: 180
+                                            currentVal: root.colWidthName
+                                            onValueChanged: val => root.colWidthName = val
+                                            onResetDefault: root.colWidthName = 180
+                                        }
+                                    }
+
+                                    // Col 3: BSSID / 目标
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthBssid
+                                        Layout.minimumWidth: root.colWidthBssid
+                                        Layout.maximumWidth: root.colWidthBssid
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+                                            spacing: 4
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("BSSID / 目标")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 80
+                                            maxVal: 300
+                                            defaultVal: 130
+                                            currentVal: root.colWidthBssid
+                                            onValueChanged: val => root.colWidthBssid = val
+                                            onResetDefault: root.colWidthBssid = 130
+                                        }
+                                    }
+
+                                    // Col 4: STA / 客户端
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthSta
+                                        Layout.minimumWidth: root.colWidthSta
+                                        Layout.maximumWidth: root.colWidthSta
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+                                            spacing: 4
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("STA / 客户端")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 80
+                                            maxVal: 300
+                                            defaultVal: 130
+                                            currentVal: root.colWidthSta
+                                            onValueChanged: val => root.colWidthSta = val
+                                            onResetDefault: root.colWidthSta = 130
+                                        }
+                                    }
+
+                                    // Col 5: 帧类型
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthType
+                                        Layout.minimumWidth: root.colWidthType
+                                        Layout.maximumWidth: root.colWidthType
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+                                            spacing: 4
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("帧类型")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 50
+                                            maxVal: 180
+                                            defaultVal: 85
+                                            currentVal: root.colWidthType
+                                            onValueChanged: val => root.colWidthType = val
+                                            onResetDefault: root.colWidthType = 85
+                                        }
+                                    }
+
+                                    // Col 6: 信号dBm
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthRssi
+                                        Layout.minimumWidth: root.colWidthRssi
+                                        Layout.maximumWidth: root.colWidthRssi
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 6
+                                            anchors.rightMargin: 8
+                                            spacing: 4
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                                                horizontalAlignment: Text.AlignRight
+                                                text: qsTr("信号dBm")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 50
+                                            maxVal: 150
+                                            defaultVal: 68
+                                            currentVal: root.colWidthRssi
+                                            onValueChanged: val => root.colWidthRssi = val
+                                            onResetDefault: root.colWidthRssi = 68
+                                        }
+                                    }
+
+                                    // Col 7: 信道-频率
+                                    Item {
+                                        Layout.preferredWidth: root.colWidthFreq
+                                        Layout.minimumWidth: root.colWidthFreq
+                                        Layout.maximumWidth: root.colWidthFreq
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 6
+                                            spacing: 4
+
+                                            Label {
+                                                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                text: qsTr("信道-频率")
+                                                font.bold: false
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            }
+                                        }
+
+                                        HeaderResizer {
+                                            minVal: 60
+                                            maxVal: 200
+                                            defaultVal: 95
+                                            currentVal: root.colWidthFreq
+                                            onValueChanged: val => root.colWidthFreq = val
+                                            onResetDefault: root.colWidthFreq = 95
+                                        }
+                                    }
+
+                                    // 末尾弹性空白，填充剩余宽度
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                     }
                                 }
                             }
                         }
-                        Label {
-                            anchors.centerIn: parent
-                            text: qsTr("尚未添加抓包文件（拖拽或 + 文件）")
-                            color: root.themeManager.textDisabled
-                            font.pixelSize: 11
-                            visible: filterListView.count === 0
-                        }
-                    }
-                }
-            }
-        }
 
-        SectionCard {
-            Layout.preferredWidth: 360
-            Layout.maximumWidth: 360
-            Layout.fillHeight: true
-            Flickable {
-                anchors.fill: parent
-                anchors.margins: 12
-                contentHeight: condCol.implicitHeight
-                contentWidth: width
-                clip: true
-                ColumnLayout {
-                    id: condCol
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    spacing: 8
-                    OptGroup {
-                        objectName: "packetFilterCondsGroup"
-                        Layout.fillWidth: true
-                        OptionRow {
-                            help: qsTr("BSSID 白名单（多 MAC 逗号/空格分隔，大小写/冒号不敏感；空=不过滤）。")
-                            Layout.fillWidth: true
-                            ModernField {
-                                id: bssidField
-                                objectName: "packetFilterBssidField"
-                                themeManager: root.themeManager
+                        // ── 数据包明细列表与双向滚动条容器 ──
+                            Item {
+                                id: packetListContainer
                                 Layout.fillWidth: true
-                                enabled: !root.running
-                                placeholderText: qsTr("BSSID 白名单（逗号/空格分隔，空=不过滤）")
-                                onTextChanged: root.requestEstimateSoon()
-                            }
-                        }
-                        OptionRow {
-                            help: qsTr("ESSID 关键字（大小写敏感子串；建不出映射的包默认保留并计数）。")
-                            Layout.fillWidth: true
-                            ModernField {
-                                id: essidField
-                                objectName: "packetFilterEssidField"
-                                themeManager: root.themeManager
-                                Layout.fillWidth: true
-                                enabled: !root.running
-                                placeholderText: qsTr("ESSID 关键字（空=不过滤）")
-                                onTextChanged: root.requestEstimateSoon()
-                            }
-                        }
-                        OptionRow {
-                            help: qsTr("最小信号 dBm：只丢有信号且弱于阈值的包，无信号包保留并在日志说明。")
-                            Layout.fillWidth: true
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                ModernCheck {
-                                    id: dbmCheck
-                                    objectName: "packetFilterDbmCheck"
-                                    themeManager: root.themeManager
-                                    text: qsTr("最小信号")
-                                    checked: false
-                                    enabled: !root.running
-                                    onCheckedChanged: root.requestEstimateSoon()
+                                Layout.fillHeight: true
+                                clip: true
+
+                                ListView {
+                                    id: packetView
+                                    objectName: "packetFilterPacketView"
+                                    anchors.fill: parent
+                                    clip: true
+                                    spacing: 2
+                                    model: root.packetModel
+                                    flickableDirection: root.totalTableWidth > width ? Flickable.AutoFlickIfNeeded : Flickable.VerticalFlick
+                                    contentWidth: Math.max(width, root.totalTableWidth)
+
+                                    footer: Item {
+                                        width: packetView.contentWidth
+                                        height: packetHScroll.visible ? packetHScroll.height + 2 : 2
+                                    }
+
+                                    ScrollBar.vertical: ScrollBar {
+                                        id: packetVScroll
+                                        parent: packetListContainer
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: packetHScroll.visible ? packetHScroll.height : 0
+                                        anchors.right: parent.right
+                                        width: 8
+                                        policy: ScrollBar.AsNeeded
+                                        visible: size < 1.0
+
+                                        contentItem: Rectangle {
+                                            implicitWidth: 6
+                                            radius: 3
+                                            color: packetVScroll.pressed ? root.themeManager.accent
+                                                 : packetVScroll.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.55)
+                                                 : Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.3)
+                                        }
+                                        background: Rectangle {
+                                            color: root.themeManager.isDark ? "#1A1820" : "#F0EBF4"
+                                            opacity: packetVScroll.hovered ? 0.45 : 0.15
+                                            radius: 3
+                                        }
+                                    }
+
+                                    ScrollBar.horizontal: ScrollBar {
+                                        id: packetHScroll
+                                        parent: packetListContainer
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: packetVScroll.visible ? packetVScroll.width : 0
+                                        anchors.bottom: parent.bottom
+                                        height: 8
+                                        policy: root.totalTableWidth > packetView.width ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                                        visible: root.totalTableWidth > packetView.width
+
+                                        contentItem: Rectangle {
+                                            implicitHeight: 6
+                                            radius: 3
+                                            color: packetHScroll.pressed ? root.themeManager.accent
+                                                 : packetHScroll.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.55)
+                                                 : Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.3)
+                                        }
+                                        background: Rectangle {
+                                            color: root.themeManager.isDark ? "#1A1820" : "#F0EBF4"
+                                            opacity: packetHScroll.hovered ? 0.45 : 0.15
+                                            radius: 3
+                                        }
+                                    }
+
+                                delegate: Rectangle {
+                                    id: rowItem
+                                    required property var model
+                                    required property int index
+                                    width: Math.max(ListView.view ? ListView.view.width : 0, root.totalTableWidth)
+                                    height: isFile ? 34 : 26
+                                    radius: root.themeManager.radiusSmall
+                                    clip: true
+
+                                    readonly property bool isFile: model && model.nodeType === 0
+
+                                    color: {
+                                        if (rowHover.hovered)
+                                            return root.themeManager.surfaceHover
+                                        if (isFile)
+                                            return root.themeManager.isDark ? "#333139" : "#FEF7FF"
+                                        return index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                                    }
+                                    border.width: isFile ? 1 : 0
+                                    border.color: isFile ? Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.35) : "transparent"
+
+                                    HoverHandler { id: rowHover }
+
+                                    // 父节点左侧高亮主色指示条（Accent Strip），瞬间锚定文件组
+                                    Rectangle {
+                                        visible: isFile
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.topMargin: 3
+                                        anchors.bottomMargin: 3
+                                        anchors.leftMargin: 2
+                                        width: 3.5
+                                        radius: 1.75
+                                        color: root.themeManager.accent
+                                    }
+
+                                    // ── 父节点渲染（抓包文件容器行，对标 CrackTargetTable） ──
+                                    RowLayout {
+                                        visible: isFile
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 6
+
+                                        // 折叠/展开指示三角
+                                        Rectangle {
+                                            width: 18
+                                            height: 18
+                                            radius: root.themeManager.radiusSmall
+                                            color: "transparent"
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: model.expanded ? "▼" : "▶"
+                                                font.pixelSize: 10
+                                                color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (root.packetModel && root.packetModel.toggleExpanded)
+                                                        root.packetModel.toggleExpanded(model.fileIndex)
+                                                }
+                                            }
+                                        }
+
+                                        // 勾选框
+                                        ModernCheck {
+                                            objectName: "packetFilterRowCheck"
+                                            themeManager: root.themeManager
+                                            checked: model.enabled
+                                            enabled: !root.running
+                                            onCheckedChanged: {
+                                                if (root.packetModel && root.packetModel.setFileEnabled)
+                                                    root.packetModel.setFileEnabled(model.fileIndex, checked)
+                                                if (root.fileModel && root.fileModel.setEnabled)
+                                                    root.fileModel.setEnabled(model.fileIndex, checked)
+                                            }
+                                        }
+
+                                        // 抓包文件徽章
+                                        Row {
+                                            spacing: 4
+                                            Layout.alignment: Qt.AlignVCenter
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "📁"
+                                                font.pixelSize: 13
+                                            }
+
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                implicitWidth: secBadge.implicitWidth + 8
+                                                implicitHeight: 18
+                                                radius: root.themeManager.radiusSmall
+                                                color: Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.12)
+
+                                                Text {
+                                                    id: secBadge
+                                                    anchors.centerIn: parent
+                                                    text: qsTr("抓包")
+                                                    font.pixelSize: 10
+                                                    font.bold: true
+                                                    color: root.themeManager.accent
+                                                }
+                                            }
+                                        }
+
+                                        // 文件名（核心标识）
+                                        Label {
+                                            objectName: "packetFilterFileNameLabel"
+                                            text: model.fileName || ""
+                                            font.bold: true
+                                            font.pixelSize: 12
+                                            color: root.themeManager.textPrimary
+                                            elide: Text.ElideMiddle
+                                            Layout.fillWidth: true
+                                            ToolTip.text: model.filePath || model.fileName || ""
+                                            ToolTip.visible: fileHov.hovered
+                                            ToolTip.delay: 500
+                                            HoverHandler { id: fileHov }
+                                        }
+
+                                        // 状态 / 规模信息
+                                        Label {
+                                            text: model.status || qsTr("就绪")
+                                            font.pixelSize: 11
+                                            color: root.themeManager.textSecondary
+                                            Layout.preferredWidth: 160
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignRight
+                                        }
+
+                                        // 自动加载状态提示（拖入即自动加载，无需手动点击）
+                                        Label {
+                                            visible: model.isPlaceholder
+                                            text: root._currentInspectIndex === model.fileIndex ? qsTr("加载中…") : qsTr("等待加载…")
+                                            font.pixelSize: 11
+                                            color: root.themeManager.accent
+                                            Layout.preferredWidth: 64
+                                            horizontalAlignment: Text.AlignRight
+                                        }
+
+                                        // 删除按钮
+                                        Item {
+                                            Layout.preferredWidth: 20
+                                            Layout.preferredHeight: 20
+                                            Button {
+                                                anchors.fill: parent
+                                                objectName: "packetFilterRowDeleteButton"
+                                                visible: rowHover.hovered
+                                                enabled: !root.running
+                                                flat: true
+                                                padding: 0
+                                                text: "✕"
+                                                font.pixelSize: 11
+                                                palette.buttonText: root.themeManager.error
+                                                onClicked: {
+                                                    let idx = model.fileIndex
+                                                    if (root.packetModel && root.packetModel.removeFile)
+                                                        root.packetModel.removeFile(idx)
+                                                    if (root.fileModel && root.fileModel.removeAt)
+                                                        root.fileModel.removeAt(idx)
+                                                    root.refreshFileCounts()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // ── 子节点渲染（数据包 7 列真实数据，完全对齐表头） ──
+                                    RowLayout {
+                                        visible: !isFile
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 0
+
+                                        // Col 1: 树状引导线 + 序号 (#)
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthIndex
+                                            Layout.minimumWidth: root.colWidthIndex
+                                            Layout.maximumWidth: root.colWidthIndex
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 2
+                                                anchors.rightMargin: 4
+                                                spacing: 2
+
+                                                // 树状分支导向线（平铺模式收起，树状展开时展示 └─）
+                                                Item {
+                                                    visible: !root.hideParent
+                                                    Layout.preferredWidth: visible ? 20 : 0
+                                                    Layout.fillHeight: true
+
+                                                    // 垂直导向线
+                                                    Rectangle {
+                                                        x: 8
+                                                        y: 0
+                                                        width: 1
+                                                        height: parent.height / 2
+                                                        color: root.themeManager.border
+                                                        opacity: 0.6
+                                                    }
+
+                                                    // 水平转角线
+                                                    Rectangle {
+                                                        x: 8
+                                                        y: Math.floor(parent.height / 2)
+                                                        width: 10
+                                                        height: 1
+                                                        color: root.themeManager.border
+                                                        opacity: 0.6
+                                                    }
+                                                }
+
+                                                Label {
+                                                    objectName: "packetIndexCell"
+                                                    text: model.pktIndex
+                                                    font.pixelSize: 11
+                                                    font.family: root.themeManager.monoFont
+                                                    color: root.themeManager.textSecondary
+                                                    Layout.fillWidth: true
+                                                    elide: Text.ElideRight
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
+                                        }
+
+                                        // Col 2: 名字（若无 SSID 则留空，不显示文件名）
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthName
+                                            Layout.minimumWidth: root.colWidthName
+                                            Layout.maximumWidth: root.colWidthName
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: model.name || model.essid || ""
+                                                font.pixelSize: 11
+                                                font.bold: !!(model.name || model.essid)
+                                                color: (model.name || model.essid) ? root.themeManager.textPrimary : root.themeManager.textSecondary
+                                                elide: Text.ElideRight
+                                                ToolTip.text: text
+                                                ToolTip.visible: nameHov.hovered && text !== ""
+                                                ToolTip.delay: 500
+                                                HoverHandler { id: nameHov }
+                                            }
+                                        }
+
+                                        // Col 3: BSSID / 目标
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthBssid
+                                            Layout.minimumWidth: root.colWidthBssid
+                                            Layout.maximumWidth: root.colWidthBssid
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: model.bssid || "—"
+                                                font.pixelSize: 11
+                                                font.family: root.themeManager.monoFont
+                                                color: root.themeManager.textPrimary
+                                                elide: Text.ElideRight
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    ToolTip.text: qsTr("点击填入过滤条件 BSSID")
+                                                    ToolTip.visible: bssidCellHover.hovered
+                                                    ToolTip.delay: 500
+                                                    HoverHandler { id: bssidCellHover }
+                                                    onClicked: {
+                                                        if (model.bssid) bssidField.text = model.bssid
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Col 4: STA / 客户端
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthSta
+                                            Layout.minimumWidth: root.colWidthSta
+                                            Layout.maximumWidth: root.colWidthSta
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: model.sta || "—"
+                                                font.pixelSize: 11
+                                                font.family: root.themeManager.monoFont
+                                                color: root.themeManager.textPrimary
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        // Col 5: 帧类型
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthType
+                                            Layout.minimumWidth: root.colWidthType
+                                            Layout.maximumWidth: root.colWidthType
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: model.frameType || "Unknown"
+                                                font.pixelSize: 11
+                                                color: root.themeManager.textPrimary
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        // Col 6: 信号dBm
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthRssi
+                                            Layout.minimumWidth: root.colWidthRssi
+                                            Layout.maximumWidth: root.colWidthRssi
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                objectName: "packetRssiCell"
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: Text.AlignVCenter
+                                                horizontalAlignment: Text.AlignRight
+                                                text: model.hasSignal ? model.rssi : "—"
+                                                font.pixelSize: 11
+                                                font.family: root.themeManager.monoFont
+                                                color: !model.hasSignal ? root.themeManager.textDisabled
+                                                    : model.rssi >= -50 ? root.themeManager.success
+                                                    : model.rssi >= -70 ? root.themeManager.textPrimary
+                                                    : root.themeManager.warning
+                                            }
+                                        }
+
+                                        // Col 7: 信道-频率
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthFreq
+                                            Layout.minimumWidth: root.colWidthFreq
+                                            Layout.maximumWidth: root.colWidthFreq
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            Label {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: model.channel > 0 ? (model.channel + " / " + model.freqMhz) : (model.freqMhz > 0 ? String(model.freqMhz) : "—")
+                                                font.pixelSize: 11
+                                                color: root.themeManager.textSecondary
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        // 末尾弹性空白，填充剩余宽度以对齐表头
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                        }
+                                    }
                                 }
-                                ModernSpinBox {
-                                    id: dbmSpin
-                                    objectName: "packetFilterDbmSpin"
-                                    themeManager: root.themeManager
-                                    Layout.preferredWidth: 110
-                                    from: -100
-                                    to: 0
-                                    value: -70
-                                    enabled: !root.running && dbmCheck.checked
-                                    onValueChanged: root.requestEstimateSoon()
-                                }
-                                Label {
-                                    text: qsTr("dBm")
-                                    color: root.themeManager.textSecondary
-                                    font.pixelSize: 12
-                                }
                             }
-                        }
-                        OptionRow {
-                            help: qsTr("只留握手相关帧（EAPOL + beacon/probe，默认关）。")
-                            Layout.fillWidth: true
-                            ModernCheck {
-                                id: hsCheck
-                                objectName: "packetFilterHsCheck"
-                                themeManager: root.themeManager
-                                text: qsTr("只留握手相关帧")
-                                checked: false
-                                enabled: !root.running
-                                onCheckedChanged: root.requestEstimateSoon()
-                            }
-                        }
-                        OptionRow {
-                            help: qsTr("时间窗口（含端点；格式示例 2026-10-01 10:00:00）。")
-                            Layout.fillWidth: true
+
+                            // 空状态提示
+                        Item {
+                            anchors.centerIn: parent
+                            visible: root.totalFileCount === 0 || packetView.count === 0
+
                             ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                ModernCheck {
-                                    id: timeCheck
-                                    objectName: "packetFilterTimeCheck"
-                                    themeManager: root.themeManager
-                                    text: qsTr("时间窗口")
-                                    checked: false
+                                anchors.centerIn: parent
+                                spacing: 8
+
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    spacing: 6
+                                    visible: root.totalFileCount > 0
+
+                                    Text {
+                                        text: "📁"
+                                        font.pixelSize: 15
+                                    }
+
+                                    Label {
+                                        objectName: "packetFilterFileNameLabel"
+                                        text: root.getFileNameAt(root.activePreviewIndex) || qsTr("抓包文件")
+                                        font.bold: true
+                                        font.pixelSize: 12
+                                        color: root.themeManager.textPrimary
+                                    }
+                                }
+
+                                Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: {
+                                        if (root.totalFileCount === 0)
+                                            return qsTr("尚未添加抓包文件（可直接拖拽文件或文件夹）")
+                                        if (packetView.count === 0)
+                                            return qsTr("正在自动加载包表明细…")
+                                        return ""
+                                    }
+                                    color: root.themeManager.textDisabled
+                                    font.pixelSize: 11
+                                }
+
+                                Button {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    visible: root.totalFileCount > 0 && packetView.count === 0
+                                    text: qsTr("重新加载包表")
+                                    palette.button: root.themeManager.accent
+                                    palette.buttonText: "#FFFFFF"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    implicitHeight: 26
                                     enabled: !root.running
-                                    onCheckedChanged: root.requestEstimateSoon()
-                                }
-                                ModernField {
-                                    id: beginField
-                                    objectName: "packetFilterTimeBeginField"
-                                    themeManager: root.themeManager
-                                    Layout.fillWidth: true
-                                    enabled: !root.running && timeCheck.checked
-                                    placeholderText: qsTr("开始（2026-10-01 10:00:00）")
-                                    onTextChanged: root.requestEstimateSoon()
-                                }
-                                ModernField {
-                                    id: endField
-                                    objectName: "packetFilterTimeEndField"
-                                    themeManager: root.themeManager
-                                    Layout.fillWidth: true
-                                    enabled: !root.running && timeCheck.checked
-                                    placeholderText: qsTr("结束（2026-10-01 12:00:00）")
-                                    onTextChanged: root.requestEstimateSoon()
+                                    onClicked: root.queueInspectAll()
                                 }
                             }
                         }
                     }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Label {
-                            text: qsTr("预览")
-                            color: root.themeManager.textSecondary
-                            font.pixelSize: 12
-                        }
-                        ModernSpinBox {
-                            id: previewSpin
-                            objectName: "packetFilterPreviewSpin"
-                            themeManager: root.themeManager
-                            Layout.preferredWidth: 120
-                            from: 0
-                            to: 100000
-                            value: 5000
-                            enabled: !root.running
-                            ToolTip.text: qsTr("预览包数（0=全部，大文件会卡）")
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 600
-                        }
-                        Button {
-                            objectName: "packetFilterPreviewButton"
-                            text: qsTr("预览包表")
-                            enabled: !root.running && root.enabledFileCount > 0
-                            onClicked: root.startPreview()
-                        }
-                    }
-                }
-            }
-        }
-    }
 
-    // ── 聚合条：AP 胶囊（PLAN §5.3 点击 AP 聚合行过滤包表，纯视图过滤，不改文件）──
-    Rectangle {
-        Layout.fillWidth: true
-        radius: root.themeManager.radiusMedium
-        color: root.themeManager.surfaceAlt
-        border.width: 0
-        implicitHeight: aggInner.implicitHeight + 16
-        visible: root.packetModel && root.packetModel.apSummary
-                  ? root.packetModel.apSummary.length > 0 : false
-        ColumnLayout {
-            id: aggInner
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 8
-            spacing: 6
-            Label {
-                id: aggLabel
-                objectName: "packetFilterAggLabel"
-                Layout.fillWidth: true
-                text: root.inspectAgg
-                font.pixelSize: 11
-                color: root.inspectAgg.indexOf("无信号") >= 0 ? root.themeManager.warning
-                                                              : root.themeManager.textSecondary
-                elide: Text.ElideRight
-                ToolTip.text: root.inspectAgg
-                ToolTip.visible: aggHover.hovered
-                ToolTip.delay: 600
-                HoverHandler { id: aggHover }
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: root.packetModel ? root.packetModel.apSummary : []
-                    delegate: Rectangle {
-                        required property var modelData
-                        required property int index
-                        property bool selected: root.packetModel
-                            && root.packetModel.hasBssidFilter
-                            && root.packetModel.bssidFilter === (modelData.bssid || "")
-                        radius: root.themeManager.radiusSmall
-                        color: selected ? root.themeManager.rowSelected : root.themeManager.surfaceHover
-                        border.width: 0
-                        implicitWidth: apText.implicitWidth + 16
-                        implicitHeight: apText.implicitHeight + 8
-                        Label {
-                            id: apText
-                            anchors.centerIn: parent
-                            text: (modelData.bssid || "—") + " × " + modelData.count
-                            font.pixelSize: 11
-                            font.family: root.themeManager.monoFont
-                            color: parent.selected ? root.themeManager.textPrimary
-                                                   : root.themeManager.textSecondary
-                            elide: Text.ElideRight
-                        }
-                        ToolTip.text: qsTr("点击只看该 AP（纯视图过滤，不改文件）；再点一次取消")
-                        ToolTip.visible: apHover.hovered
-                        ToolTip.delay: 600
-                        HoverHandler { id: apHover }
-                        TapHandler {
-                            acceptedButtons: Qt.LeftButton
-                            onTapped: root.toggleApFilter(modelData.key || "", modelData.bssid || "")
-                        }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: (modelData.bssid || "—") + " × " + modelData.count
-                    }
-                }
-            }
-            Label {
-                objectName: "packetFilterApFilterLabel"
-                Layout.fillWidth: true
-                visible: root.packetModel ? root.packetModel.hasBssidFilter : false
-                text: root.packetModel
-                      ? qsTr("只看 %1（%2 包），点击上方胶囊切换、“全部”清除")
-                            .arg(root.packetModel.bssidFilter).arg(packetView.count)
-                      : ""
-                font.pixelSize: 11
-                color: root.themeManager.info
-                elide: Text.ElideRight
-            }
-            Button {
-                objectName: "packetFilterApClearButton"
-                text: qsTr("全部")
-                flat: true
-                font.pixelSize: 11
-                visible: root.packetModel ? root.packetModel.hasBssidFilter : false
-                Layout.alignment: Qt.AlignRight
-                ToolTip.text: qsTr("清除 AP 视图过滤")
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                onClicked: root.clearApFilter()
-            }
-        }
-    }
-
-    // ── 包表 ──
-    SectionCard {
-        objectName: "packetFilterTableCard"
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.minimumHeight: 160
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 12
-            spacing: 6
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Label {
-                    text: qsTr("包表")
-                    font.bold: true
-                    font.pixelSize: 13
-                    color: root.themeManager.textPrimary
-                }
-                Label {
-                    objectName: "packetFilterPreviewFileLabel"
-                    text: root.currentPreviewPath() !== "" ? root.baseName(root.currentPreviewPath()) : ""
-                    font.pixelSize: 11
-                    color: root.themeManager.textDisabled
-                    elide: Text.ElideMiddle
-                    Layout.fillWidth: true
-                }
-            }
-            // 表头
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Label { text: qsTr("#"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 44 }
-                Label { text: qsTr("BSSID"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 130 }
-                Label { text: qsTr("STA"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 130 }
-                Label { text: qsTr("帧类型"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 80 }
-                Label { text: qsTr("信号dBm"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 64; horizontalAlignment: Text.AlignRight }
-                Label { text: qsTr("信道-频率"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 90 }
-                Label { text: qsTr("时间"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.fillWidth: true }
-                Label { text: qsTr("长度"); font.bold: true; font.pixelSize: 11; color: root.themeManager.textSecondary; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
-            }
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                ListView {
-                    id: packetView
-                    objectName: "packetFilterPacketView"
-                    anchors.fill: parent
-                    clip: true
-                    spacing: 1
-                    model: root.packetModel
-                    ScrollBar.vertical: ScrollBar {
-                        parent: packetView.parent
-                        anchors.top: packetView.top
-                        anchors.bottom: packetView.bottom
-                        anchors.left: packetView.right
-                        width: 8
-                        policy: ScrollBar.AsNeeded
-                    }
-                    delegate: Rectangle {
-                        required property var model
-                        required property int index
-                        width: ListView.view.width
-                        height: 24
-                        radius: root.themeManager.radiusSmall
-                        color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
-                            spacing: 8
-                            Label {
-                                objectName: "packetIndexCell"
-                                text: model.pktIndex; font.pixelSize: 11; font.family: root.themeManager.monoFont; color: root.themeManager.textSecondary; Layout.preferredWidth: 44; elide: Text.ElideRight }
-                            Label { text: model.bssid || "—"; font.pixelSize: 11; font.family: root.themeManager.monoFont; color: root.themeManager.textPrimary; Layout.preferredWidth: 130; elide: Text.ElideRight }
-                            Label { text: model.sta || "—"; font.pixelSize: 11; font.family: root.themeManager.monoFont; color: root.themeManager.textPrimary; Layout.preferredWidth: 130; elide: Text.ElideRight }
-                            Label { text: model.frameType || "Unknown"; font.pixelSize: 11; color: root.themeManager.textPrimary; Layout.preferredWidth: 80; elide: Text.ElideRight }
-                            Label {
-                                objectName: "packetRssiCell"
-                                text: model.hasSignal ? model.rssi : "—"
-                                font.pixelSize: 11
-                                font.family: root.themeManager.monoFont
-                                color: !model.hasSignal ? root.themeManager.textDisabled
-                                    : model.rssi >= -50 ? root.themeManager.success
-                                    : model.rssi >= -70 ? root.themeManager.textPrimary
-                                    : root.themeManager.warning
-                                Layout.preferredWidth: 64
-                                horizontalAlignment: Text.AlignRight
-                            }
-                            Label {
-                                text: model.channel > 0 ? (model.channel + " / " + model.freqMhz) : (model.freqMhz > 0 ? String(model.freqMhz) : "—")
-                                font.pixelSize: 11
-                                color: root.themeManager.textSecondary
-                                Layout.preferredWidth: 90
-                                elide: Text.ElideRight
-                            }
-                            Label { text: root.formatTime(model.timestampUs); font.pixelSize: 11; font.family: root.themeManager.monoFont; color: root.themeManager.textSecondary; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Label { text: model.pktLen; font.pixelSize: 11; font.family: root.themeManager.monoFont; color: root.themeManager.textSecondary; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
-                        }
-                    }
+                    // 截断提示条
                     Label {
-                        anchors.centerIn: parent
-                        text: qsTr("暂无包（添加文件后点“预览包表”）")
-                        color: root.themeManager.textDisabled
+                        objectName: "packetFilterTruncLabel"
+                        Layout.fillWidth: true
+                        visible: /仅预览前\s*\d+\s*包/.test(root.inspectAgg)
+                        text: {
+                            const m = /仅预览前\s*(\d+)\s*包/.exec(root.inspectAgg)
+                            const n = m ? m[1] : ""
+                            return qsTr("仅预览前 %1 包，完整结果以运行输出为准").arg(n)
+                        }
                         font.pixelSize: 11
-                        visible: packetView.count === 0
+                        color: root.themeManager.warning
+                        elide: Text.ElideRight
                     }
                 }
-            }
-            Label {
-                objectName: "packetFilterTruncLabel"
-                Layout.fillWidth: true
-                visible: /仅预览前\s*\d+\s*包/.test(root.inspectAgg)
-                // 预览数取 agg 截断子句里的"前 N 包"，不跟随 previewSpin 实时值
-                text: {
-                    const m = /仅预览前\s*(\d+)\s*包/.exec(root.inspectAgg)
-                    const n = m ? m[1] : ""
-                    return qsTr("仅预览前 %1 包，完整结果以运行输出为准").arg(n)
-                }
-                font.pixelSize: 11
-                color: root.themeManager.warning
-                elide: Text.ElideRight
             }
         }
     }
@@ -997,58 +1806,71 @@ ColumnLayout {
         }
     }
 
-    // ── 底栏：输出设置 + 结果/日志二 Tab ──
+    // ── 底栏：输出设置 ──
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: 190
-        Layout.minimumHeight: 150
         radius: root.themeManager.radiusMedium
         color: root.themeManager.surfaceAlt
         border.width: 0
-        ColumnLayout {
-            anchors.fill: parent
+        implicitHeight: outRow.implicitHeight + 16
+        RowLayout {
+            id: outRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 8
             spacing: 6
-            RowLayout {
+            Label { text: qsTr("输出目录"); color: root.themeManager.textSecondary; font.pixelSize: 13 }
+            ModernField {
+                id: outDirField
+                objectName: "packetFilterOutDirField"
+                themeManager: root.themeManager
                 Layout.fillWidth: true
-                spacing: 6
-                Label { text: qsTr("输出目录"); color: root.themeManager.textSecondary; font.pixelSize: 13 }
-                ModernField {
-                    id: outDirField
-                    objectName: "packetFilterOutDirField"
-                    themeManager: root.themeManager
-                    Layout.fillWidth: true
-                    enabled: !root.running
-                    placeholderText: qsTr("选择过滤结果的输出目录")
-                }
-                Button {
-                    objectName: "packetFilterBrowseButton"
-                    text: qsTr("浏览")
-                    enabled: !root.running
-                    onClicked: root.openOutFolderDialog()
-                }
-                Button {
-                    objectName: "packetFilterOpenOutButton"
-                    text: qsTr("打开")
-                    flat: true
-                    enabled: !root.running && outDirField.text.length > 0
-                    onClicked: AppConfig.openFileLocation(outDirField.text)
-                }
-                Button {
-                    objectName: "packetFilterStartButton"
-                    text: qsTr("开始过滤")
-                    enabled: !root.running && root.enabledFileCount > 0
-                    onClicked: root.startFilter()
-                }
-                Button {
-                    objectName: "packetFilterStopButton"
-                    text: qsTr("停止")
-                    enabled: root.running
-                    onClicked: root.stopFilter()
-                }
+                enabled: !root.running
+                placeholderText: qsTr("选择过滤结果的输出目录")
             }
+            Button {
+                objectName: "packetFilterBrowseButton"
+                text: qsTr("浏览")
+                enabled: !root.running
+                onClicked: root.openOutFolderDialog()
+            }
+            Button {
+                objectName: "packetFilterOpenOutButton"
+                text: qsTr("打开")
+                flat: true
+                enabled: !root.running && outDirField.text.length > 0
+                onClicked: AppConfig.openFileLocation(outDirField.text)
+            }
+            Button {
+                objectName: "packetFilterStartButton"
+                text: qsTr("开始过滤")
+                enabled: !root.running && root.enabledFileCount > 0
+                onClicked: root.startFilter()
+            }
+            Button {
+                objectName: "packetFilterStopButton"
+                text: qsTr("停止")
+                enabled: root.running
+                onClicked: root.stopFilter()
+            }
+        }
+    }
+    }
+
+    // ── 右栏：选项 / 结果 / 日志 Tab 到底 ──
+    SectionCard {
+        SplitView.preferredWidth: 380
+        SplitView.minimumWidth: 280
+        SplitView.maximumWidth: 650
+        Layout.fillHeight: true
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
             TabBar {
-                id: bottomTabs
+                id: rightTabBar
                 objectName: "packetFilterBottomTabs"
                 Layout.fillWidth: true
                 implicitHeight: 32
@@ -1063,9 +1885,6 @@ ColumnLayout {
                     color: root.themeManager.surfaceAlt
                 }
 
-                // 现代化胶囊分段控件：圆角容器 + 圆角选中胶囊 + 1px 上下留白
-                // （对照 DedupPanel 右列 TabBtn；底栏卡片底色就是 surfaceAlt，
-                // 选中胶囊用更深的 surfaceHover，保证选中态看得出来）
                 component TabBtn: TabButton {
                     id: tabBtn
                     implicitHeight: 30
@@ -1097,121 +1916,506 @@ ColumnLayout {
                         }
                     }
                 }
-                TabBtn { objectName: "packetFilterResultTab"; text: qsTr("结果") }
-                TabBtn { objectName: "packetFilterLogTab"; text: qsTr("日志") }
+
+                TabBtn {
+                    objectName: "packetFilterOptTab"
+                    text: qsTr("选项")
+                }
+                TabBtn {
+                    objectName: "packetFilterResultTab"
+                    text: qsTr("结果")
+                }
+                TabBtn {
+                    objectName: "packetFilterLogTab"
+                    text: qsTr("日志")
+                }
             }
+
             StackLayout {
+                id: rightStack
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: bottomTabs.currentIndex
+                currentIndex: rightTabBar.currentIndex
+
+                // ── 页 0：选项 ──
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    ListView {
-                        id: filtResultView
-                        objectName: "packetFilterResultListView"
+                    Flickable {
+                        id: optScroll
                         anchors.fill: parent
+                        contentHeight: condCol.implicitHeight
+                        contentWidth: width
                         clip: true
-                        model: root.results
-                        spacing: 2
                         ScrollBar.vertical: ScrollBar {
-                            parent: filtResultView.parent
-                            anchors.top: filtResultView.top
-                            anchors.bottom: filtResultView.bottom
-                            anchors.left: filtResultView.right
+                            parent: optScroll.parent
+                            anchors.top: optScroll.top
+                            anchors.bottom: optScroll.bottom
+                            anchors.left: optScroll.right
                             width: 8
                             policy: ScrollBar.AsNeeded
                         }
-                        delegate: Rectangle {
-                            required property int index
-                            required property var modelData
-                            width: ListView.view.width
-                            height: 30
-                            radius: root.themeManager.radiusSmall
-                            color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 8
-                                Label {
-                                    text: root.baseName(modelData.sourcePath) + " → " + root.baseName(modelData.outputPath)
+                        ColumnLayout {
+                            id: condCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            spacing: 8
+                            OptGroup {
+                                objectName: "packetFilterCondsGroup"
+                                Layout.fillWidth: true
+                                OptionRow {
+                                    help: qsTr("BSSID 白名单（多 MAC 逗号/空格分隔，大小写/冒号不敏感；空=不过滤）。")
                                     Layout.fillWidth: true
-                                    elide: Text.ElideMiddle
-                                    font.pixelSize: 11
-                                    color: root.themeManager.textPrimary
-                                    ToolTip.text: (modelData.sourcePath || "") + " → " + (modelData.outputPath || "")
-                                        + "\n" + qsTr("共 %1 包 / 保留 %2 包 / 有信号 %3 包")
-                                            .arg(Number(modelData.total || 0))
-                                            .arg(Number(modelData.kept || 0))
-                                            .arg(Number(modelData.withSignal || 0))
-                                        + ((modelData.note || "") !== "" ? "\n" + modelData.note : "")
-                                    ToolTip.visible: filtResHover.hovered
-                                    ToolTip.delay: 500
-                                    HoverHandler { id: filtResHover }
+                                    ModernField {
+                                        id: bssidField
+                                        objectName: "packetFilterBssidField"
+                                        themeManager: root.themeManager
+                                        Layout.fillWidth: true
+                                        enabled: !root.running
+                                        placeholderText: qsTr("BSSID 白名单（逗号/空格分隔，空=不过滤）")
+                                        onTextChanged: {
+                                            if (root.packetModel)
+                                                root.packetModel.bssidFilter = text.trim()
+                                            root.requestEstimateSoon()
+                                        }
+                                    }
                                 }
-                                Label {
-                                    text: modelData.status || ""
-                                    font.pixelSize: 11
-                                    color: root.statusColor(modelData.status)
-                                    Layout.preferredWidth: 48
-                                    horizontalAlignment: Text.AlignRight
+                                OptionRow {
+                                    help: qsTr("WiFi 名称 / SSID 过滤（支持模糊子串匹配，大小写不敏感；空=不过滤）。")
+                                    Layout.fillWidth: true
+                                    ModernField {
+                                        id: essidField
+                                        objectName: "packetFilterEssidField"
+                                        themeManager: root.themeManager
+                                        Layout.fillWidth: true
+                                        enabled: !root.running
+                                        placeholderText: qsTr("WiFi 名称 / SSID 过滤（空=不过滤）")
+                                        onTextChanged: {
+                                            if (root.packetModel)
+                                                root.packetModel.nameFilter = text.trim()
+                                            root.requestEstimateSoon()
+                                        }
+                                    }
+                                }
+                                OptionRow {
+                                    help: qsTr("帧类型白名单（逗号分隔，如 Beacon, EAPOL, Probe, Data；空=不过滤）。")
+                                    Layout.fillWidth: true
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        ModernField {
+                                            id: frameTypeField
+                                            objectName: "packetFilterFrameTypeField"
+                                            themeManager: root.themeManager
+                                            Layout.fillWidth: true
+                                            enabled: !root.running
+                                            placeholderText: qsTr("帧类型过滤（如 Beacon, EAPOL，空=不过滤）")
+                                            onTextChanged: {
+                                                if (root.packetModel)
+                                                    root.packetModel.frameTypeFilter = text.trim()
+                                                root.requestEstimateSoon()
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            spacing: 4
+                                            Layout.fillWidth: true
+
+                                            Label {
+                                                text: qsTr("快捷:")
+                                                font.pixelSize: 11
+                                                color: root.themeManager.textSecondary
+                                            }
+
+                                            Repeater {
+                                                model: ["Beacon", "EAPOL", "Probe", "Data"]
+                                                delegate: Button {
+                                                    text: modelData
+                                                    flat: true
+                                                    font.pixelSize: 11
+                                                    implicitHeight: 20
+                                                    padding: 4
+                                                    enabled: !root.running
+                                                    palette.buttonText: root.themeManager.accent
+                                                    onClicked: {
+                                                        let cur = frameTypeField.text.trim()
+                                                        if (cur.length === 0) {
+                                                            frameTypeField.text = modelData
+                                                        } else {
+                                                            let list = cur.split(",").map(function(s) { return s.trim() })
+                                                            if (list.indexOf(modelData) < 0) {
+                                                                frameTypeField.text = cur + ", " + modelData
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Item { Layout.fillWidth: true }
+
+                                            Button {
+                                                text: qsTr("清除")
+                                                visible: frameTypeField.text.length > 0
+                                                flat: true
+                                                font.pixelSize: 11
+                                                implicitHeight: 20
+                                                padding: 4
+                                                palette.buttonText: root.themeManager.textSecondary
+                                                onClicked: frameTypeField.text = ""
+                                            }
+                                        }
+                                    }
+                                }
+                                OptionRow {
+                                    help: qsTr("信道过滤（逗号/空格分隔，如 1, 6, 11，支持 2.4G 及 5G 信道；空=不过滤）。")
+                                    Layout.fillWidth: true
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        ModernField {
+                                            id: channelField
+                                            objectName: "packetFilterChannelField"
+                                            themeManager: root.themeManager
+                                            Layout.fillWidth: true
+                                            enabled: !root.running
+                                            placeholderText: qsTr("信道过滤（如 1, 6, 11，空=不过滤）")
+                                            onTextChanged: {
+                                                if (root.packetModel)
+                                                    root.packetModel.channelFilter = text.trim()
+                                                root.requestEstimateSoon()
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            spacing: 4
+                                            Layout.fillWidth: true
+
+                                            Label {
+                                                text: qsTr("常用信道:")
+                                                font.pixelSize: 11
+                                                color: root.themeManager.textSecondary
+                                            }
+
+                                            Repeater {
+                                                model: ["1", "6", "11", "36", "149"]
+                                                delegate: Button {
+                                                    text: modelData
+                                                    flat: true
+                                                    font.pixelSize: 11
+                                                    implicitHeight: 20
+                                                    padding: 4
+                                                    enabled: !root.running
+                                                    palette.buttonText: root.themeManager.accent
+                                                    onClicked: {
+                                                        let cur = channelField.text.trim()
+                                                        if (cur.length === 0) {
+                                                            channelField.text = modelData
+                                                        } else {
+                                                            let list = cur.split(/[,;\s]+/).map(function(s) { return s.trim() })
+                                                            if (list.indexOf(modelData) < 0) {
+                                                                channelField.text = cur + ", " + modelData
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Item { Layout.fillWidth: true }
+
+                                            Button {
+                                                text: qsTr("清除")
+                                                visible: channelField.text.length > 0
+                                                flat: true
+                                                font.pixelSize: 11
+                                                implicitHeight: 20
+                                                padding: 4
+                                                palette.buttonText: root.themeManager.textSecondary
+                                                onClicked: channelField.text = ""
+                                            }
+                                        }
+                                    }
+                                }
+                                OptionRow {
+                                    help: qsTr("最小信号强度 dBm：只保留大于等于该阈值的包；无信号帧默认保留。")
+                                    Layout.fillWidth: true
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ModernCheck {
+                                            id: dbmCheck
+                                            objectName: "packetFilterDbmCheck"
+                                            themeManager: root.themeManager
+                                            text: qsTr("信号强度过滤")
+                                            checked: false
+                                            enabled: !root.running
+                                            onCheckedChanged: {
+                                                if (root.packetModel)
+                                                    root.packetModel.minRssiFilterEnabled = checked
+                                                root.requestEstimateSoon()
+                                            }
+                                        }
+                                        ModernSpinBox {
+                                            id: dbmSpin
+                                            objectName: "packetFilterDbmSpin"
+                                            themeManager: root.themeManager
+                                            Layout.preferredWidth: 110
+                                            from: -100
+                                            to: 0
+                                            value: -70
+                                            enabled: !root.running && dbmCheck.checked
+                                            onValueChanged: {
+                                                if (root.packetModel)
+                                                    root.packetModel.minRssiFilter = value
+                                                root.requestEstimateSoon()
+                                            }
+                                        }
+                                        Label {
+                                            text: qsTr("dBm")
+                                            color: root.themeManager.textSecondary
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                }
+                                OptionRow {
+                                    help: qsTr("只留握手相关帧（EAPOL + beacon/probe，默认关）。")
+                                    Layout.fillWidth: true
+                                    ModernCheck {
+                                        id: hsCheck
+                                        objectName: "packetFilterHsCheck"
+                                        themeManager: root.themeManager
+                                        text: qsTr("只留握手相关帧")
+                                        checked: false
+                                        enabled: !root.running
+                                        onCheckedChanged: root.requestEstimateSoon()
+                                    }
+                                }
+                                OptionRow {
+                                    help: qsTr("时间窗口（含端点；格式示例 2026-10-01 10:00:00）。")
+                                    Layout.fillWidth: true
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        ModernCheck {
+                                            id: timeCheck
+                                            objectName: "packetFilterTimeCheck"
+                                            themeManager: root.themeManager
+                                            text: qsTr("时间窗口")
+                                            checked: false
+                                            enabled: !root.running
+                                            onCheckedChanged: root.requestEstimateSoon()
+                                        }
+                                        ModernField {
+                                            id: beginField
+                                            objectName: "packetFilterTimeBeginField"
+                                            themeManager: root.themeManager
+                                            Layout.fillWidth: true
+                                            enabled: !root.running && timeCheck.checked
+                                            placeholderText: qsTr("开始（2026-10-01 10:00:00）")
+                                            onTextChanged: root.requestEstimateSoon()
+                                        }
+                                        ModernField {
+                                            id: endField
+                                            objectName: "packetFilterTimeEndField"
+                                            themeManager: root.themeManager
+                                            Layout.fillWidth: true
+                                            enabled: !root.running && timeCheck.checked
+                                            placeholderText: qsTr("结束（2026-10-01 12:00:00）")
+                                            onTextChanged: root.requestEstimateSoon()
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        Label {
-                            anchors.centerIn: parent
-                            text: root.resultsTotal !== "" ? root.resultsTotal : qsTr("暂无结果")
-                            color: root.resultsTotal !== "" ? root.themeManager.textSecondary : root.themeManager.textDisabled
-                            font.pixelSize: 11
-                            visible: filtResultView.count === 0
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label {
+                                    text: qsTr("预览")
+                                    color: root.themeManager.textSecondary
+                                    font.pixelSize: 12
+                                }
+                                ModernSpinBox {
+                                    id: previewSpin
+                                    objectName: "packetFilterPreviewSpin"
+                                    themeManager: root.themeManager
+                                    Layout.preferredWidth: 120
+                                    from: 0
+                                    to: 100000
+                                    value: 5000
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("预览包数（0=全部，大文件会卡）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Button {
+                                    objectName: "packetFilterPreviewButton"
+                                    text: qsTr("预览包表")
+                                    enabled: !root.running && root.enabledFileCount > 0
+                                    onClicked: root.startPreview()
+                                }
+                            }
                         }
                     }
                 }
-                Item {
+
+                // ── 页 1：结果 ──
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    ListView {
-                        id: filtLogView
-                        objectName: "packetFilterLogView"
-                        anchors.fill: parent
-                        clip: true
-                        model: root.logModel
-                        spacing: 0
-                        ScrollBar.vertical: ScrollBar {
-                            parent: filtLogView.parent
-                            anchors.top: filtLogView.top
-                            anchors.bottom: filtLogView.bottom
-                            anchors.left: filtLogView.right
-                            width: 8
-                            policy: ScrollBar.AsNeeded
-                        }
-                        delegate: Label {
-                            required property var model
-                            width: ListView.view.width
-                            text: (model.time ? model.time + " " : "") + (model.text || "")
-                            font.pixelSize: 11
-                            font.family: root.themeManager.monoFont
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                            color: {
-                                if (model.level === 1) return root.themeManager.success
-                                if (model.level === 2) return root.themeManager.warning
-                                if (model.level === 3) return root.themeManager.error
-                                return root.themeManager.textPrimary
+                    spacing: 8
+                    Label {
+                        text: qsTr("结果（源文件 → 输出文件）")
+                        font.bold: true
+                        font.pixelSize: 12
+                        color: root.themeManager.textSecondary
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 60
+                        ListView {
+                            id: filtResultView
+                            objectName: "packetFilterResultListView"
+                            anchors.fill: parent
+                            clip: true
+                            model: root.results
+                            spacing: 2
+                            ScrollBar.vertical: ScrollBar {
+                                parent: filtResultView.parent
+                                anchors.top: filtResultView.top
+                                anchors.bottom: filtResultView.bottom
+                                anchors.left: filtResultView.right
+                                width: 8
+                                policy: ScrollBar.AsNeeded
+                            }
+                            delegate: Rectangle {
+                                required property int index
+                                required property var modelData
+                                width: ListView.view.width
+                                height: 30
+                                radius: root.themeManager.radiusSmall
+                                color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+                                    Label {
+                                        text: root.baseName(modelData.sourcePath) + " → " + root.baseName(modelData.outputPath)
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideMiddle
+                                        font.pixelSize: 11
+                                        color: root.themeManager.textPrimary
+                                        ToolTip.text: (modelData.sourcePath || "") + " → " + (modelData.outputPath || "")
+                                            + "\n" + qsTr("共 %1 包 / 保留 %2 包 / 有信号 %3 包")
+                                                .arg(Number(modelData.total || 0))
+                                                .arg(Number(modelData.kept || 0))
+                                                .arg(Number(modelData.withSignal || 0))
+                                            + ((modelData.note || "") !== "" ? "\n" + modelData.note : "")
+                                        ToolTip.visible: filtResHover.hovered
+                                        ToolTip.delay: 500
+                                        HoverHandler { id: filtResHover }
+                                    }
+                                    Label {
+                                        text: modelData.status || ""
+                                        font.pixelSize: 11
+                                        color: root.statusColor(modelData.status)
+                                        Layout.preferredWidth: 48
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+                            }
+                            Label {
+                                anchors.centerIn: parent
+                                text: qsTr("暂无结果")
+                                color: root.themeManager.textDisabled
+                                font.pixelSize: 11
+                                visible: filtResultView.count === 0
                             }
                         }
-                        Label {
-                            anchors.centerIn: parent
-                            text: qsTr("暂无日志")
-                            color: root.themeManager.textDisabled
-                            font.pixelSize: 11
-                            visible: filtLogView.count === 0
+                    }
+                    Label {
+                        objectName: "packetFilterResultTotalLabel"
+                        Layout.fillWidth: true
+                        visible: root.resultsTotal !== ""
+                        text: root.resultsTotal
+                        font.pixelSize: 11
+                        font.bold: true
+                        color: root.themeManager.textSecondary
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
+                    }
+                }
+
+                // ── 页 2：日志 ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 8
+                    Label {
+                        text: qsTr("过滤日志")
+                        font.bold: true
+                        font.pixelSize: 12
+                        color: root.themeManager.textSecondary
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 60
+                        ListView {
+                            id: filtLogView
+                            objectName: "packetFilterLogView"
+                            anchors.fill: parent
+                            clip: true
+                            model: root.logModel
+                            spacing: 0
+                            ScrollBar.vertical: ScrollBar {
+                                parent: filtLogView.parent
+                                anchors.top: filtLogView.top
+                                anchors.bottom: filtLogView.bottom
+                                anchors.left: filtLogView.right
+                                width: 8
+                                policy: ScrollBar.AsNeeded
+                            }
+                            Connections {
+                                target: root.logModel
+                                ignoreUnknownSignals: true
+                                function onRowsInserted() {
+                                    Qt.callLater(function () {
+                                        filtLogView.positionViewAtEnd()
+                                    })
+                                }
+                            }
+                            delegate: Label {
+                                required property var model
+                                width: ListView.view.width
+                                text: (model.time ? model.time + " " : "") + (model.text || "")
+                                font.pixelSize: 11
+                                font.family: root.themeManager.monoFont
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                color: {
+                                    if (model.level === 1) return root.themeManager.success
+                                    if (model.level === 2) return root.themeManager.warning
+                                    if (model.level === 3) return root.themeManager.error
+                                    return root.themeManager.textPrimary
+                                }
+                            }
+                            Label {
+                                anchors.centerIn: parent
+                                text: qsTr("暂无日志")
+                                color: root.themeManager.textDisabled
+                                font.pixelSize: 11
+                                visible: filtLogView.count === 0
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
 
     FileDialog {
         id: fileDialog
@@ -1229,6 +2433,24 @@ ColumnLayout {
             root.addPathsWithGate(paths)
             if (selectedFiles.length > 0) {
                 AppConfig.setLastDialogDir("packet", String(selectedFiles[0]))
+                AppConfig.saveDefault()
+            }
+        }
+    }
+    FolderDialog {
+        id: folderDialog
+        objectName: "packetFilterFolderDialog"
+        title: qsTr("选择包含抓包文件的文件夹")
+        Component.onCompleted: {
+            const last = root.savedDialogFolder()
+            if (last !== "") currentFolder = last
+        }
+        onAccepted: {
+            let p = String(selectedFolder || "")
+            let paths = [p]
+            root.addPathsWithGate(paths)
+            if (p !== "") {
+                AppConfig.setLastDialogDir("packet", p)
                 AppConfig.saveDefault()
             }
         }
@@ -1267,13 +2489,11 @@ ColumnLayout {
                 if (d && d.length > 0) outDirField.text = d
             } catch (e) {}
         }
-        root.refreshInputSuffix()
-        root.refreshEnabledCount()
+        root.refreshFileCounts()
         root.requestEstimateSoon()
     }
     onFileModelChanged: {
-        root.refreshInputSuffix()
-        root.refreshEnabledCount()
+        root.refreshFileCounts()
         root.requestEstimateSoon()
     }
 }

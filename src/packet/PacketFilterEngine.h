@@ -29,6 +29,8 @@ struct PacketFilterOptions {
     std::vector<std::string> bssids; ///< BSSID 白名单（空=不过滤；大小写/冒号不敏感）
     QString essidKey;                ///< ESSID 关键字（空=不过滤；大小写敏感子串）
     std::optional<int> minDbm;       ///< 最小信号 dBm（空=不过滤；只丢"有信号且弱于阈值"的包）
+    QString frameType;               ///< 帧类型过滤（空=不过滤；如 Beacon, EAPOL 等）
+    QString channelFilter;           ///< 信道过滤（空=不过滤；逗号/空格分隔，如 1, 6, 11）
     bool handshakeOnly = false;      ///< 只留握手相关帧（EAPOL + beacon/probe，默认关）
     bool timeWindow = false;         ///< 时间窗口开关（默认关）
     std::uint64_t timeBeginUs = 0;   ///< 窗口起点（含）
@@ -41,6 +43,7 @@ struct PacketRow {
     QString bssid;
     QString sta;
     QString frameType;
+    QString essid;              ///< 解析出的 SSID / 网络名称
     std::optional<int> rssiDbm; ///< 无信号 = nullopt（QML 显示 —）
     int channel = 0;
     int freqMhz = 0;

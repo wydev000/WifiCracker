@@ -117,10 +117,20 @@ PacketFilterRequest PacketFilterRequest::fromVariantMap(const QVariantMap& m)
         r.bssids = m.value(QStringLiteral("bssids")).toStringList();
     if (m.contains(QStringLiteral("essidKey")))
         r.essidKey = m.value(QStringLiteral("essidKey")).toString();
+    else if (m.contains(QStringLiteral("nameFilter")))
+        r.essidKey = m.value(QStringLiteral("nameFilter")).toString();
+    else if (m.contains(QStringLiteral("name")))
+        r.essidKey = m.value(QStringLiteral("name")).toString();
     if (m.contains(QStringLiteral("useMinDbm")))
         r.useMinDbm = m.value(QStringLiteral("useMinDbm")).toBool();
     if (m.contains(QStringLiteral("minDbm")))
         r.minDbm = m.value(QStringLiteral("minDbm")).toInt();
+    if (m.contains(QStringLiteral("frameType")))
+        r.frameType = m.value(QStringLiteral("frameType")).toString();
+    if (m.contains(QStringLiteral("channel")))
+        r.channelFilter = m.value(QStringLiteral("channel")).toString();
+    else if (m.contains(QStringLiteral("channelFilter")))
+        r.channelFilter = m.value(QStringLiteral("channelFilter")).toString();
     if (m.contains(QStringLiteral("handshakeOnly")))
         r.handshakeOnly = m.value(QStringLiteral("handshakeOnly")).toBool();
     if (m.contains(QStringLiteral("timeWindow")))
@@ -146,6 +156,8 @@ packet::PacketFilterOptions PacketFilterRequest::toOptions() const
     o.essidKey = essidKey;
     if (useMinDbm)
         o.minDbm = minDbm;
+    o.frameType = frameType;
+    o.channelFilter = channelFilter;
     o.handshakeOnly = handshakeOnly;
     o.timeWindow = timeWindow;
     o.timeBeginUs = timeBeginUs;
@@ -552,6 +564,7 @@ void PacketToolRunner::runInspectInternal(QString path, std::size_t previewLimit
         r[QStringLiteral("bssid")] = row.bssid;
         r[QStringLiteral("sta")] = row.sta;
         r[QStringLiteral("frameType")] = row.frameType;
+        r[QStringLiteral("essid")] = row.essid;
         if (row.rssiDbm.has_value())
             r[QStringLiteral("rssi")] = *row.rssiDbm;
         r[QStringLiteral("hasSignal")] = row.rssiDbm.has_value();

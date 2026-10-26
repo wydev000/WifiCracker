@@ -47,8 +47,10 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    /// 添加文件（不存在/已存在则跳过）
+    /// 添加文件（不存在/已存在则跳过，支持文件夹递归展开）
     Q_INVOKABLE void addFiles(const QStringList& paths);
+    /// 展开目录中的抓包文件（若不是目录则原样保留）
+    Q_INVOKABLE QStringList expandDirectories(const QStringList& paths) const;
     /// 删除指定行
     Q_INVOKABLE void removeAt(int row);
     /// 清空列表
