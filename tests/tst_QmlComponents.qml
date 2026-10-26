@@ -4294,10 +4294,12 @@ Item {
             verify(!!table, "CrackTargetTable loaded");
 
             // 验证默认列宽存在且合理
-            compare(table.colMacWidth, 160);
+            compare(table.colMacWidth, 135);
             compare(table.colPasswordWidth, 140);
-            compare(table.colStatusWidth, 95);
-            compare(table.colActionWidth, 60);
+            compare(table.colRssiWidth, 90);
+            compare(table.colChannelWidth, 80);
+            compare(table.colStatusWidth, 50);
+            compare(table.colActionWidth, 30);
 
             // 动态调节列宽
             table.colMacWidth = 220;
@@ -4308,6 +4310,14 @@ Item {
 
             table.colStatusWidth = 120;
             compare(table.colStatusWidth, 120);
+
+            // 名字掩码开关与脱敏函数测试
+            compare(table.maskNames, false);
+            table.maskNames = true;
+            compare(table.maskNames, true);
+            compare(table.maskedName("CMCC-1234"), "CMCC-•••");
+            compare(table.maskedName("TP-LINK"), "TP-L•••");
+            compare(table.maskedFileName("test_cap.pcap"), "test•••.pcap");
 
             // 密码掩码开关
             compare(table.maskPasswords, false);

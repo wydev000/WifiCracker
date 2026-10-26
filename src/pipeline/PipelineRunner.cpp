@@ -1,5 +1,9 @@
 #include "PipelineRunner.h"
 
+#include "../capture/CaptureTypes.h"
+#include "../capture/Dot11Parser.h"
+#include "../capture/PcapReader.h"
+#include "../capture/RadiotapParser.h"
 #include "../filter/RanApExcluder.h"
 #include "../loader/DictionaryLoader.h"
 #include "../merger/HashMerger.h"
@@ -891,21 +895,79 @@ void PipelineRunner::runPipeline(bool crack)
                     allRecords.insert(allRecords.end(),
                                       std::make_move_iterator(fileRecords.begin()),
                                       std::make_move_iterator(fileRecords.end()));
-                    // 把握手记录（mac/essid/sourceFile）发回主线程更新 WifiListModel
+                    // 若为抓包文件，轻量扫描提取各 AP 信道与信号强度
+                    struct PcapApMeta {
+                        int channel = 0;
+                        int freqMhz = 0;
+                        int rssiDbm = -1000;
+                        bool hasSignal = false;
+                    };
+                    std::unordered_map<std::string, PcapApMeta> apMetaMap;
+                    if (capture::isCapture(capture::formatFromPath(r.inputFile.string()))) {
+                        capture::PcapReader pcapReader(r.inputFile);
+                        if (pcapReader.isOpen()) {
+                            std::size_t sc = 0;
+                            while (auto rawOpt = pcapReader.next()) {
+                                if (++sc > 5000) break;
+                                const auto& raw = *rawOpt;
+                                int freq = raw.freqMhz.value_or(0);
+                                std::optional<int> rssi = raw.rssiDbm;
+                                std::size_t offset = 0;
+                                if (raw.linktype == capture::kDltIeee80211Radio) {
+                                    auto rt = capture::parseRadiotap(raw.data);
+                                    if (!rt) continue;
+                                    offset = rt->headerLen;
+                                } else if (raw.linktype != capture::kDltIeee80211) {
+                                    continue;
+                                }
+                                if (offset >= raw.data.size()) continue;
+                                auto d11 = capture::parseDot11(raw.data.data() + offset, raw.data.size() - offset, raw.linktype);
+                                if (d11.bssid.empty()) continue;
+                                std::string normMac = d11.bssid;
+                                normMac.erase(std::remove(normMac.begin(), normMac.end(), ':'), normMac.end());
+                                normMac.erase(std::remove(normMac.begin(), normMac.end(), '-'), normMac.end());
+                                for (auto& c : normMac) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                                auto& meta = apMetaMap[normMac];
+                                if (freq > 0) {
+                                    meta.freqMhz = freq;
+                                    meta.channel = capture::freqToChannel(freq);
+                                }
+                                if (rssi.has_value()) {
+                                    meta.hasSignal = true;
+                                    if (*rssi > meta.rssiDbm) meta.rssiDbm = *rssi;
+                                }
+                            }
+                        }
+                    }
+
+                    // 把握手记录（mac/essid/sourceFile/channel/rssi）发回主线程更新 WifiListModel / CrackTargetTreeModel
                     QVariantList recList;
                     recList.reserve(int(r.records.size()));
-for (const auto& rec : r.records) {
-                    QVariantMap m;
-                    m[QStringLiteral("mac")] =
-                        QString::fromStdString(rec.macAp);
-                    m[QStringLiteral("essid")] =
-                        QString::fromStdString(rec.essidText());
-                    m[QStringLiteral("sourceFile")] =
-                        PathUtils::toQString(r.inputFile);
-                    m[QStringLiteral("line")] =
-                        QString::fromStdString(rec.serialize());
-                    recList.append(m);
-                }
+                    for (const auto& rec : r.records) {
+                        QVariantMap m;
+                        m[QStringLiteral("mac")] =
+                            QString::fromStdString(rec.macAp);
+                        m[QStringLiteral("essid")] =
+                            QString::fromStdString(rec.essidText());
+                        m[QStringLiteral("sourceFile")] =
+                            PathUtils::toQString(r.inputFile);
+                        m[QStringLiteral("line")] =
+                            QString::fromStdString(rec.serialize());
+                        std::string recMac = rec.macAp;
+                        recMac.erase(std::remove(recMac.begin(), recMac.end(), ':'), recMac.end());
+                        recMac.erase(std::remove(recMac.begin(), recMac.end(), '-'), recMac.end());
+                        for (auto& c : recMac) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                        auto it = apMetaMap.find(recMac);
+                        if (it != apMetaMap.end()) {
+                            if (it->second.channel > 0)
+                                m[QStringLiteral("channel")] = it->second.channel;
+                            if (it->second.freqMhz > 0)
+                                m[QStringLiteral("freqMhz")] = it->second.freqMhz;
+                            if (it->second.hasSignal)
+                                m[QStringLiteral("rssi")] = it->second.rssiDbm;
+                        }
+                        recList.append(m);
+                    }
                     emit recordsReady(recList);
                 }
                 emitLog(r.message);

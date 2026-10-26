@@ -481,6 +481,35 @@ private slots:
             QCOMPARE(QString::fromStdString(rHccapx.records[0].macAp), QStringLiteral("9265784da83b"));
         }
     }
+
+    void testSignalAndChannelRoles() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/office.pcap")});
+
+        const QString line1 = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("4f6666696365")); // Office
+        // 添加带信号 -62 dBm、信道 6、频率 2437 MHz 的记录
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("Office"), QStringLiteral("C:/caps/office.pcap"), line1, -62, 6, 2437);
+
+        QCOMPARE(model.rowCount(), 2); // 1 父 + 1 子
+        QModelIndex childIdx = model.index(1, 0);
+
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::RssiRole).toInt(), -62);
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::HasSignalRole).toBool(), true);
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::ChannelRole).toInt(), 6);
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::FreqMhzRole).toInt(), 2437);
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::RssiTextRole).toString(), QStringLiteral("-62 dBm"));
+        QCOMPARE(model.data(childIdx, CrackTargetTreeModel::ChannelTextRole).toString(), QStringLiteral("2437 / 6"));
+
+        // 未知信号/信道测试
+        const QString line2 = makePmkidLine(QStringLiteral("223344556677"), QStringLiteral("4775657374"));
+        model.addRecord(QStringLiteral("223344556677"), QStringLiteral("Guest"), QStringLiteral("C:/caps/office.pcap"), line2);
+
+        QCOMPARE(model.rowCount(), 3); // 1 父 + 2 子
+        QModelIndex guestIdx = model.index(2, 0);
+        QCOMPARE(model.data(guestIdx, CrackTargetTreeModel::HasSignalRole).toBool(), false);
+        QCOMPARE(model.data(guestIdx, CrackTargetTreeModel::RssiTextRole).toString(), QStringLiteral("—"));
+        QCOMPARE(model.data(guestIdx, CrackTargetTreeModel::ChannelTextRole).toString(), QStringLiteral("—"));
+    }
 };
 
 QTEST_MAIN(TestCrackTargetTreeModel)

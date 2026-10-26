@@ -13,6 +13,9 @@ ColumnLayout {
     property var addHandshakeDialog: null
     property var addHandshakeFolderDialog: null
 
+    // 名字掩码全局开关（表头小眼睛 👁 切换，隐藏后半部分防泄露）
+    property bool maskNames: false
+
     // 密码掩码全局开关（表头小眼睛 👁 切换）
     property bool maskPasswords: false
 
@@ -22,10 +25,36 @@ ColumnLayout {
     // ── 多列列宽动态可调管理（像素值，带最小/最大限制，支持表头手柄平滑拖拽与双击复位） ──
     property real colNameWidth: 320
     property bool userAdjustedColName: false
-    property real colMacWidth: 160
+    property real colMacWidth: 135
     property real colPasswordWidth: 140
-    property real colStatusWidth: 95
-    property real colActionWidth: 60
+    property real colRssiWidth: 90
+    property real colChannelWidth: 80
+    property real colStatusWidth: 50
+    property real colActionWidth: 30
+
+    // 脱敏名称展示（隐藏后半部分，保留前半部分用于辨识，防敏感泄露）
+    function maskedName(name) {
+        if (!name)
+            return "";
+        let len = name.length;
+        if (len <= 2)
+            return name.charAt(0) + "•••";
+        let keepLen = Math.max(1, Math.ceil(len / 2));
+        return name.substring(0, keepLen) + "•••";
+    }
+
+    // 针对抓包文件名脱敏（保留扩展名）
+    function maskedFileName(name) {
+        if (!name)
+            return "";
+        let dotIdx = name.lastIndexOf('.');
+        if (dotIdx > 0) {
+            let base = name.substring(0, dotIdx);
+            let ext = name.substring(dotIdx);
+            return maskedName(base) + ext;
+        }
+        return maskedName(name);
+    }
 
     // 脱敏 MAC 地址展示（隐藏前面全部字母，保留末尾两位用于区分，防硬件泄露）
     function maskedMac(mac) {
@@ -36,7 +65,7 @@ ColumnLayout {
 
     // 自动根据容器宽度撑满 Col 1（仅当用户尚未手动拖拽固定 Col 1 时自适应）
     function autoFitColName() {
-        let remain = root.width - 24 - 16 - (colMacWidth + colPasswordWidth + colStatusWidth + colActionWidth);
+        let remain = root.width - 24 - 16 - (colMacWidth + colRssiWidth + colChannelWidth + colPasswordWidth + colStatusWidth + colActionWidth);
         colNameWidth = Math.max(140, Math.floor(remain));
     }
 
@@ -44,7 +73,7 @@ ColumnLayout {
         if (!userAdjustedColName) {
             autoFitColName();
         } else {
-            let remain = root.width - 24 - 16 - (colMacWidth + colPasswordWidth + colStatusWidth + colActionWidth);
+            let remain = root.width - 24 - 16 - (colMacWidth + colRssiWidth + colChannelWidth + colPasswordWidth + colStatusWidth + colActionWidth);
             if (colNameWidth > remain) {
                 colNameWidth = Math.max(140, Math.floor(remain));
             }
@@ -307,59 +336,133 @@ ColumnLayout {
                     Layout.preferredHeight: 18
                     color: root.themeManager.border
                 }
-                // 搜索框 (实时匹配 ESSID、MAC、来源文件名)
-                Rectangle {
-                    Layout.preferredWidth: 125
-                    Layout.minimumWidth: 80
-                    Layout.maximumWidth: 150
-                    Layout.fillWidth: false
+                // 搜索框（默认只显示 🔍 图标，靠右显示，点击后向左展开并悬浮在上层，点击外部自动收起）
+                Item {
+                    id: searchAnchor
+                    Layout.preferredWidth: 26
                     Layout.preferredHeight: 26
-                    radius: root.themeManager.radiusSmall
-                    color: root.themeManager.surface
-                    border.width: 1
-                    border.color: searchInput.activeFocus ? root.themeManager.accent : root.themeManager.border
+                    z: 50 // 保证悬浮在最上层
 
-                    RowLayout {
+                    // 默认状态：靠右的 26x26 搜索图标按钮
+                    Rectangle {
+                        id: searchIconBtn
                         anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        spacing: 4
+                        radius: root.themeManager.radiusSmall
+                        color: searchPopup.opened ? root.themeManager.surfaceHover : (searchBtnHover.hovered ? root.themeManager.surfaceHover : root.themeManager.surface)
+                        border.width: 1
+                        border.color: (searchInput.text.length > 0 || searchPopup.opened) ? root.themeManager.accent : (searchBtnHover.hovered ? root.themeManager.accent : root.themeManager.border)
 
-                        Text {
-                            text: "🔍"
-                            font.pixelSize: 11
-                            color: root.themeManager.textSecondary
+                        HoverHandler {
+                            id: searchBtnHover
                         }
 
-                        TextInput {
-                            id: searchInput
-                            Layout.fillWidth: true
+                        Text {
+                            anchors.centerIn: parent
+                            text: "🔍"
                             font.pixelSize: 11
-                            color: root.themeManager.textPrimary
-                            selectByMouse: true
-                            onTextChanged: root.targetModel.searchKeyword = text
+                            color: (searchInput.text.length > 0 || searchPopup.opened || searchBtnHover.hovered) ? root.themeManager.accent : root.themeManager.textSecondary
+                        }
 
-                            Text {
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            ToolTip.visible: containsMouse && !searchPopup.opened
+                            ToolTip.text: searchInput.text.length > 0 ? qsTr("搜索中：%1（点击查看）").arg(searchInput.text) : qsTr("搜索 WIFI / MAC…")
+                            ToolTip.delay: 300
+                            onClicked: {
+                                if (searchPopup.opened)
+                                    searchPopup.close();
+                                else
+                                    searchPopup.open();
+                            }
+                        }
+                    }
+
+                    // 悬浮在上层的搜索弹出层（点击外部任何地方自动平滑收起）
+                    Popup {
+                        id: searchPopup
+                        x: -184 // 向左延伸，184 + 26 = 210px 宽
+                        y: 0
+                        width: 210
+                        height: 26
+                        padding: 0
+                        margins: 0
+                        modal: false
+                        focus: true
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            radius: root.themeManager.radiusSmall
+                            color: root.themeManager.surface
+                            border.width: 1
+                            border.color: root.themeManager.accent
+
+                            // 立体投影
+                            Rectangle {
+                                z: -1
                                 anchors.fill: parent
-                                text: qsTr("搜索 WIFI / MAC…")
-                                font.pixelSize: 11
-                                color: root.themeManager.textDisabled
-                                visible: !searchInput.text && !searchInput.activeFocus
+                                anchors.margins: -1
+                                radius: parent.radius
+                                color: Qt.rgba(0, 0, 0, root.themeManager.isDark ? 0.45 : 0.12)
                             }
                         }
 
-                        Button {
-                            visible: searchInput.text.length > 0
-                            flat: true
-                            implicitWidth: 14
-                            implicitHeight: 14
-                            padding: 0
-                            text: "✕"
-                            font.pixelSize: 10
-                            palette.buttonText: root.themeManager.textSecondary
-                            onClicked: {
-                                searchInput.text = "";
-                                root.targetModel.searchKeyword = "";
+                        onOpened: {
+                            searchInput.forceActiveFocus();
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 4
+
+                            Text {
+                                text: "🔍"
+                                font.pixelSize: 11
+                                Layout.alignment: Qt.AlignVCenter
+                                color: root.themeManager.accent
+                            }
+
+                            TextInput {
+                                id: searchInput
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                font.pixelSize: 11
+                                color: root.themeManager.textPrimary
+                                selectByMouse: true
+                                onTextChanged: root.targetModel.searchKeyword = text
+
+                                Keys.onEscapePressed: {
+                                    searchPopup.close();
+                                }
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("输入 WIFI名称 / MAC 过滤显示…")
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    color: root.themeManager.textDisabled
+                                    visible: !searchInput.text
+                                }
+                            }
+
+                            Button {
+                                visible: searchInput.text.length > 0
+                                flat: true
+                                implicitWidth: 14
+                                implicitHeight: 14
+                                padding: 0
+                                text: "✕"
+                                font.pixelSize: 10
+                                palette.buttonText: root.themeManager.textSecondary
+                                onClicked: {
+                                    searchInput.text = "";
+                                    root.targetModel.searchKeyword = "";
+                                    searchInput.forceActiveFocus();
+                                }
                             }
                         }
                     }
@@ -404,16 +507,28 @@ ColumnLayout {
                                 enabled: !root.running
                                 onToggled: root.targetModel.selectAll(checked)
                                 ToolTip.visible: hovered
-                                ToolTip.text: qsTr("全选 / 全不选")
+                                ToolTip.text: qsTr("全选/全不选")
                             }
 
                             Label {
                                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
-                                text: qsTr("文件 / WIFI 名称")
+                                text: qsTr("文件/WIFI 名称")
                                 font.bold: false
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                            }
+
+                            Button {
+                                flat: true
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                padding: 0
+                                text: root.maskNames ? "🙈" : "👁"
+                                font.pixelSize: 11
+                                ToolTip.visible: hovered
+                                ToolTip.text: root.maskNames ? qsTr("点击显示完整名称") : qsTr("点击掩码隐藏后半部分防截屏泄露")
+                                onClicked: root.maskNames = !root.maskNames
                             }
 
                             Item {
@@ -439,57 +554,7 @@ ColumnLayout {
                         }
                     }
 
-                    // Col 2: 路由器 MAC (含小眼睛 👁 / 🙈 脱敏切换按钮，右边缘把手平滑调节)
-                    Item {
-                        Layout.preferredWidth: root.colMacWidth
-                        Layout.minimumWidth: root.colMacWidth
-                        Layout.maximumWidth: root.colMacWidth
-                        Layout.fillHeight: true
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
-                            spacing: 4
-
-                            Label {
-                                text: qsTr("路由器 MAC")
-                                font.bold: false
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
-                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
-                            }
-
-                            Button {
-                                flat: true
-                                implicitWidth: 20
-                                implicitHeight: 20
-                                padding: 0
-                                text: root.maskMacs ? "🙈" : "👁"
-                                font.pixelSize: 11
-                                ToolTip.visible: hovered
-                                ToolTip.text: root.maskMacs ? qsTr("点击显示完整 MAC 地址") : qsTr("点击掩码打码防截屏泄露")
-                                onClicked: root.maskMacs = !root.maskMacs
-                            }
-
-                            Item {
-                                Layout.fillWidth: true
-                            }
-                        }
-
-                        // Col 2 右边缘把手：向右拉增大 MAC 列宽，双击复位
-                        HeaderResizer {
-                            invert: false
-                            minVal: 100
-                            maxVal: 300
-                            defaultVal: 160
-                            currentVal: root.colMacWidth
-                            onValueChanged: val => root.colMacWidth = val
-                            onResetDefault: root.colMacWidth = 160
-                        }
-                    }
-
-                    // Col 3: 密码 (可调节宽度，含小眼睛 👁 切换掩码)
+                    // Col 2: 密码 (可调节宽度，含小眼睛 👁 切换掩码)
                     Item {
                         Layout.preferredWidth: root.colPasswordWidth
                         Layout.minimumWidth: root.colPasswordWidth
@@ -536,7 +601,127 @@ ColumnLayout {
                         }
                     }
 
-                    // Col 4: 状态 (可调节宽度)
+                    // Col 3: 路由器 MAC (含小眼睛 👁 / 🙈 脱敏切换按钮，右边缘把手平滑调节)
+                    Item {
+                        Layout.preferredWidth: root.colMacWidth
+                        Layout.minimumWidth: root.colMacWidth
+                        Layout.maximumWidth: root.colMacWidth
+                        Layout.fillHeight: true
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 4
+
+                            Label {
+                                text: qsTr("路由器 MAC")
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                            }
+
+                            Button {
+                                flat: true
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                padding: 0
+                                text: root.maskMacs ? "🙈" : "👁"
+                                font.pixelSize: 11
+                                ToolTip.visible: hovered
+                                ToolTip.text: root.maskMacs ? qsTr("点击显示完整 MAC 地址") : qsTr("点击掩码打码防截屏泄露")
+                                onClicked: root.maskMacs = !root.maskMacs
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        // Col 3 右边缘把手：向右拉增大 MAC 列宽，双击复位
+                        HeaderResizer {
+                            invert: false
+                            minVal: 100
+                            maxVal: 300
+                            defaultVal: 160
+                            currentVal: root.colMacWidth
+                            onValueChanged: val => root.colMacWidth = val
+                            onResetDefault: root.colMacWidth = 160
+                        }
+                    }
+
+                    // Col 4: 信号强度 (dBm) (可调节宽度，支持双击复位)
+                    Item {
+                        Layout.preferredWidth: root.colRssiWidth
+                        Layout.minimumWidth: root.colRssiWidth
+                        Layout.maximumWidth: root.colRssiWidth
+                        Layout.fillHeight: true
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("信号强度dBm")
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                            }
+                        }
+
+                        HeaderResizer {
+                            invert: false
+                            minVal: 55
+                            maxVal: 150
+                            defaultVal: 72
+                            currentVal: root.colRssiWidth
+                            onValueChanged: val => root.colRssiWidth = val
+                            onResetDefault: root.colRssiWidth = 72
+                        }
+                    }
+
+                    // Col 5: 信道 (可调节宽度，支持双击复位)
+                    Item {
+                        Layout.preferredWidth: root.colChannelWidth
+                        Layout.minimumWidth: root.colChannelWidth
+                        Layout.maximumWidth: root.colChannelWidth
+                        Layout.fillHeight: true
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignLeft
+                                text: qsTr("频率/信道")
+                                font.bold: false
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                            }
+                        }
+
+                        HeaderResizer {
+                            invert: false
+                            minVal: 55
+                            maxVal: 160
+                            defaultVal: 80
+                            currentVal: root.colChannelWidth
+                            onValueChanged: val => root.colChannelWidth = val
+                            onResetDefault: root.colChannelWidth = 80
+                        }
+                    }
+
+                    // Col 6: 状态 (可调节宽度)
                     Item {
                         Layout.preferredWidth: root.colStatusWidth
                         Layout.minimumWidth: root.colStatusWidth
@@ -545,8 +730,8 @@ ColumnLayout {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
                             Label {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
@@ -560,16 +745,16 @@ ColumnLayout {
 
                         HeaderResizer {
                             invert: false
-                            minVal: 70
-                            maxVal: 200
-                            defaultVal: 95
+                            minVal: 55
+                            maxVal: 180
+                            defaultVal: 78
                             currentVal: root.colStatusWidth
                             onValueChanged: val => root.colStatusWidth = val
-                            onResetDefault: root.colStatusWidth = 95
+                            onResetDefault: root.colStatusWidth = 78
                         }
                     }
 
-                    // Col 5: 操作 (固定宽度)
+                    // Col 7: 操作 (固定宽度)
                     Item {
                         Layout.preferredWidth: root.colActionWidth
                         Layout.minimumWidth: root.colActionWidth
@@ -850,7 +1035,7 @@ ColumnLayout {
                                     // 文件名（加粗突显）
                                     Label {
                                         Layout.fillWidth: true
-                                        text: model.fileName
+                                        text: root.maskNames ? root.maskedFileName(model.fileName) : model.fileName
                                         font.bold: true
                                         font.pixelSize: 12
                                         elide: Text.ElideRight
@@ -971,7 +1156,7 @@ ColumnLayout {
 
                                     // SSID 名称
                                     Label {
-                                        text: model.essid
+                                        text: root.maskNames ? root.maskedName(model.essid) : model.essid
                                         font.pixelSize: 12
                                         font.bold: model.statusCode === 1
                                         elide: Text.ElideRight
@@ -1027,38 +1212,7 @@ ColumnLayout {
                             }
 
                             // ═════════════════════════════════════════════════
-                            // Col 2: 路由器 MAC (等宽) / 文件目标数统计胶囊
-                            // ═════════════════════════════════════════════════
-                            Item {
-                                Layout.preferredWidth: root.colMacWidth
-                                Layout.minimumWidth: root.colMacWidth
-                                Layout.maximumWidth: root.colMacWidth
-                                Layout.fillHeight: true
-
-                                // 子行：MAC 地址（支持小眼睛全局脱敏打码防截屏，右侧省略）
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: 6
-                                    anchors.rightMargin: 6
-                                    visible: !isFile
-                                    text: root.maskMacs ? root.maskedMac(model.macFormatted) : model.macFormatted
-                                    font.family: root.themeManager.monoFont
-                                    font.pixelSize: 11
-                                    elide: Text.ElideRight
-                                    color: {
-                                        if (model.cracked)
-                                            return root.themeManager.success;
-                                        if (model.duplicate || dimmed)
-                                            return root.themeManager.textDisabled;
-                                        return root.themeManager.textPrimary;
-                                    }
-                                }
-                            }
-
-                            // ═════════════════════════════════════════════════
-                            // Col 3: 密码 (未破解显示 "-"，已破解绿色明文，支持掩码与复制)
+                            // Col 2: 密码 (未破解显示 "-"，已破解绿色明文，支持掩码与复制)
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colPasswordWidth
@@ -1104,6 +1258,92 @@ ColumnLayout {
                                             root.targetModel.copyToClipboard(model.password);
                                             root.showExportHint(qsTr("已复制密码：%1").arg(model.password), true);
                                         }
+                                    }
+                                }
+                            }
+
+                            // ═════════════════════════════════════════════════
+                            // Col 3: 路由器 MAC (等宽) / 文件目标数统计胶囊
+                            // ═════════════════════════════════════════════════
+                            Item {
+                                Layout.preferredWidth: root.colMacWidth
+                                Layout.minimumWidth: root.colMacWidth
+                                Layout.maximumWidth: root.colMacWidth
+                                Layout.fillHeight: true
+
+                                // 子行：MAC 地址（支持小眼睛全局脱敏打码防截屏，右侧省略）
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 6
+                                    visible: !isFile
+                                    text: root.maskMacs ? root.maskedMac(model.macFormatted) : model.macFormatted
+                                    font.family: root.themeManager.monoFont
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    color: {
+                                        if (model.cracked)
+                                            return root.themeManager.success;
+                                        if (model.duplicate || dimmed)
+                                            return root.themeManager.textDisabled;
+                                        return root.themeManager.textPrimary;
+                                    }
+                                }
+                            }
+
+                            // ═════════════════════════════════════════════════
+                            // Col 4: 信号强度 (dBm) (父行留空，子行显示并着色)
+                            // ═════════════════════════════════════════════════
+                            Item {
+                                Layout.preferredWidth: root.colRssiWidth
+                                Layout.minimumWidth: root.colRssiWidth
+                                Layout.maximumWidth: root.colRssiWidth
+                                Layout.fillHeight: true
+
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: !isFile
+                                    text: model.rssiText !== undefined ? model.rssiText : "—"
+                                    font.family: root.themeManager.monoFont
+                                    font.pixelSize: 11
+                                    font.bold: model.hasSignal && model.rssi >= -65
+                                    color: {
+                                        if (!model.hasSignal)
+                                            return root.themeManager.textDisabled;
+                                        if (model.rssi >= -55)
+                                            return root.themeManager.success; // 强信号 绿
+                                        if (model.rssi >= -70)
+                                            return root.themeManager.textPrimary; // 中等信号
+                                        return root.themeManager.warning; // 弱信号 警示色
+                                    }
+                                }
+                            }
+
+                            // ═════════════════════════════════════════════════
+                            // Col 5: 信道 (父行留空，子行显示信道与频段)
+                            // ═════════════════════════════════════════════════
+                            Item {
+                                Layout.preferredWidth: root.colChannelWidth
+                                Layout.minimumWidth: root.colChannelWidth
+                                Layout.maximumWidth: root.colChannelWidth
+                                Layout.fillHeight: true
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 6
+                                    visible: !isFile
+                                    text: model.channelText !== undefined ? model.channelText : "—"
+                                    font.family: root.themeManager.monoFont
+                                    font.pixelSize: 11
+                                    color: {
+                                        if (!model.channel || model.channel <= 0)
+                                            return root.themeManager.textDisabled;
+                                        if (model.duplicate || dimmed)
+                                            return root.themeManager.textDisabled;
+                                        return root.themeManager.textSecondary;
                                     }
                                 }
                             }

@@ -183,7 +183,7 @@ ApplicationWindow {
             // 转换出的握手记录进 WIFI 模型与层级树模型（主线程更新，含 hc22000 原始行与质量评估）
             for (const rec of records) {
                 wifiModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line);
-                crackTargetModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line);
+                crackTargetModel.addRecord(rec.mac, rec.essid, rec.sourceFile, rec.line, rec.rssi, rec.channel, rec.freqMhz);
             }
             // 同步启用状态
             wifiModel.updateEnabledState(handshakeModel.enabledFiles());

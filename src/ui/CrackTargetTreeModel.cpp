@@ -1,5 +1,9 @@
 #include "CrackTargetTreeModel.h"
 
+#include "../capture/CaptureTypes.h"
+#include "../capture/Dot11Parser.h"
+#include "../capture/PcapReader.h"
+#include "../capture/RadiotapParser.h"
 #include "../filter/RanApExcluder.h"
 #include "../model/Hc22000Record.h"
 #include "../parser/CrackedListParser.h"
@@ -42,6 +46,62 @@ QString normalizePath(QString path)
     path = PathUtils::urlToLocalPath(path);
     path.replace(QLatin1Char('\\'), QLatin1Char('/'));
     return path;
+}
+
+QHash<QString, ApSignalMeta> scanPcapApSignalMeta(const QString& filePath)
+{
+    QHash<QString, ApSignalMeta> result;
+    const std::string pathUtf8 = filePath.toStdString();
+    auto fmt = capture::formatFromPath(pathUtf8);
+    if (!capture::isCapture(fmt))
+        return result;
+
+    capture::PcapReader reader(PathUtils::toPath(filePath));
+    if (!reader.isOpen())
+        return result;
+
+    std::size_t count = 0;
+    while (auto rawOpt = reader.next()) {
+        if (++count > 5000)
+            break;
+
+        const auto& raw = *rawOpt;
+        int freq = raw.freqMhz.value_or(0);
+        std::optional<int> rssi = raw.rssiDbm;
+
+        std::size_t offset = 0;
+        if (raw.linktype == capture::kDltIeee80211Radio) {
+            auto rt = capture::parseRadiotap(raw.data);
+            if (!rt)
+                continue;
+            offset = rt->headerLen;
+        } else if (raw.linktype != capture::kDltIeee80211) {
+            continue;
+        }
+
+        if (offset >= raw.data.size())
+            continue;
+
+        auto d11 = capture::parseDot11(raw.data.data() + offset, raw.data.size() - offset, raw.linktype);
+        if (d11.bssid.empty())
+            continue;
+
+        QString macKey = QString::fromStdString(d11.bssid);
+        macKey.remove(QLatin1Char(':')).remove(QLatin1Char('-'));
+        macKey = macKey.toLower();
+
+        auto& meta = result[macKey];
+        if (freq > 0) {
+            meta.freqMhz = freq;
+            meta.channel = capture::freqToChannel(freq);
+        }
+        if (rssi.has_value()) {
+            meta.hasSignal = true;
+            if (*rssi > meta.rssiDbm)
+                meta.rssiDbm = *rssi;
+        }
+    }
+    return result;
 }
 
 } // namespace
@@ -117,6 +177,12 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
         case WifiIndexRole:        return -1;
         case IsDirRole:            return file.isDir;
         case PacketCountRole:      return file.packetFiles.size();
+        case RssiRole:             return {};
+        case HasSignalRole:        return false;
+        case ChannelRole:          return {};
+        case FreqMhzRole:          return {};
+        case ChannelTextRole:      return QString();
+        case RssiTextRole:         return QString();
         default:                   return {};
         }
     }
@@ -178,6 +244,22 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
     case WifiIndexRole:        return vrow.wifiIndex;
     case IsDirRole:            return false;
     case PacketCountRole:      return 0;
+    case RssiRole:             return wifi.hasSignal ? QVariant(wifi.rssiDbm) : QVariant();
+    case HasSignalRole:        return wifi.hasSignal;
+    case ChannelRole:          return wifi.channel > 0 ? QVariant(wifi.channel) : QVariant();
+    case FreqMhzRole:          return wifi.freqMhz > 0 ? QVariant(wifi.freqMhz) : QVariant();
+    case ChannelTextRole: {
+        if (wifi.channel > 0 && wifi.freqMhz > 0)
+            return QStringLiteral("%1 / %2").arg(wifi.freqMhz).arg(wifi.channel);
+        if (wifi.channel > 0)
+            return QString::number(wifi.channel);
+        return QStringLiteral("—");
+    }
+    case RssiTextRole: {
+        if (wifi.hasSignal)
+            return QStringLiteral("%1 dBm").arg(wifi.rssiDbm);
+        return QStringLiteral("—");
+    }
     default:                   return {};
     }
 }
@@ -209,6 +291,12 @@ QHash<int, QByteArray> CrackTargetTreeModel::roleNames() const
         {WifiIndexRole,        "wifiIndex"},
         {IsDirRole,            "isDir"},
         {PacketCountRole,      "packetCount"},
+        {RssiRole,             "rssi"},
+        {HasSignalRole,        "hasSignal"},
+        {ChannelRole,          "channel"},
+        {FreqMhzRole,          "freqMhz"},
+        {ChannelTextRole,      "channelText"},
+        {RssiTextRole,         "rssiText"},
     };
 }
 
@@ -371,6 +459,7 @@ void CrackTargetTreeModel::removeFile(int fileIndex)
     if (fileIndex < 0 || fileIndex >= m_files.size())
         return;
 
+    m_pcapMetaCache.remove(normalizePath(m_files[fileIndex].filePath));
     m_files.removeAt(fileIndex);
     recalculateDuplicates();
     rebuildVisibleRows();
@@ -401,6 +490,7 @@ void CrackTargetTreeModel::clear()
     if (m_files.isEmpty())
         return;
 
+    m_pcapMetaCache.clear();
     m_files.clear();
     rebuildVisibleRows();
 
@@ -677,7 +767,8 @@ void CrackTargetTreeModel::setFileMergeStats(const QString& filePath, int kept, 
 }
 
 void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
-                                     const QString& sourceFile, const QString& line)
+                                     const QString& sourceFile, const QString& line,
+                                     const QVariant& rssi, int channel, int freqMhz)
 {
     int fIdx = findFileIndex(sourceFile);
     if (fIdx < 0) {
@@ -731,6 +822,39 @@ void CrackTargetTreeModel::addRecord(const QString& mac, const QString& essid,
     } else {
         wifi.handshakeType = QStringLiteral("EAPOL");
         wifi.qualityScore = 10;
+    }
+
+    // 设置信号与信道
+    if (channel > 0) {
+        wifi.channel = channel;
+        wifi.freqMhz = freqMhz;
+    }
+    if (rssi.isValid() && !rssi.isNull()) {
+        wifi.hasSignal = true;
+        wifi.rssiDbm = rssi.toInt();
+    }
+
+    // 若未传入信道或信号，且源文件是抓包文件，尝试从缓存中查找/解析
+    if (!wifi.hasSignal || wifi.channel <= 0) {
+        const QString normSource = normalizePath(sourceFile);
+        if (!normSource.isEmpty()) {
+            if (!m_pcapMetaCache.contains(normSource) && QFileInfo::exists(normSource)) {
+                m_pcapMetaCache.insert(normSource, scanPcapApSignalMeta(normSource));
+            }
+            const auto& fileMap = m_pcapMetaCache.value(normSource);
+            const QString normMac = normalizeMacInternal(mac);
+            if (fileMap.contains(normMac)) {
+                const auto& meta = fileMap.value(normMac);
+                if (wifi.channel <= 0 && meta.channel > 0) {
+                    wifi.channel = meta.channel;
+                    wifi.freqMhz = meta.freqMhz;
+                }
+                if (!wifi.hasSignal && meta.hasSignal) {
+                    wifi.hasSignal = true;
+                    wifi.rssiDbm = meta.rssiDbm;
+                }
+            }
+        }
     }
 
     file.wifis.push_back(wifi);

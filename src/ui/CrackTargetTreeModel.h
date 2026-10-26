@@ -28,6 +28,17 @@ struct WifiNode {
     bool    cracked = false;   // 是否已破解
     bool    skipped = false;   // 是否历史已跑过
     bool    duplicate = false; // 是否为次优重复项（同 MAC+ESSID）
+    int     channel = 0;       // 信道（如 1, 6, 11, 36, 149 等，0 为未知）
+    int     freqMhz = 0;       // 频率（MHz，如 2412, 5180 等，0 为未知）
+    int     rssiDbm = 0;       // 信号强度（dBm，负数如 -45）
+    bool    hasSignal = false; // 是否捕获到有效信号强度
+};
+
+struct ApSignalMeta {
+    int channel = 0;
+    int freqMhz = 0;
+    int rssiDbm = -1000;
+    bool hasSignal = false;
 };
 
 struct PacketStat {
@@ -106,6 +117,12 @@ public:
         WifiIndexRole,
         IsDirRole,
         PacketCountRole,
+        RssiRole,
+        HasSignalRole,
+        ChannelRole,
+        FreqMhzRole,
+        ChannelTextRole,
+        RssiTextRole,
     };
 
     explicit CrackTargetTreeModel(QObject* parent = nullptr);
@@ -145,7 +162,8 @@ public:
 
     // ── WiFi 记录添加与状态同步 ──
     Q_INVOKABLE void addRecord(const QString& mac, const QString& essid,
-                               const QString& sourceFile, const QString& line);
+                               const QString& sourceFile, const QString& line,
+                               const QVariant& rssi = {}, int channel = 0, int freqMhz = 0);
     Q_INVOKABLE void pruneToSources(const QStringList& allSources);
     Q_INVOKABLE void applyCrackedInfos(const QVariantList& infos);
     Q_INVOKABLE void setCracked(const QString& mac, const QString& password);
@@ -248,6 +266,8 @@ private:
     bool m_running = false;
     QString m_filterChip = QStringLiteral("all"); // "all", "pending", "running", "cracked", "ran", "skipped"
     QString m_searchKeyword;
+
+    mutable QHash<QString, QHash<QString, ApSignalMeta>> m_pcapMetaCache;
 };
 
 } // namespace wifitools
