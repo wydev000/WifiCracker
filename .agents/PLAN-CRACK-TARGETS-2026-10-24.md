@@ -2,7 +2,7 @@
 
 > 日期：2026-10-24  
 > 状态：方案定稿（克制精炼，重点落实重复项质量优选、多列表格与跑包目标直观呈现）  
-> 关联文档：[doc/UI-DESIGN.md](file:///x:/Code/WifiTools/doc/UI-DESIGN.md) (§3.1.1, §3.1.2) · [doc/DESIGN.md](file:///x:/Code/WifiTools/doc/DESIGN.md)
+> 关联文档：[UI-DESIGN.md](UI-DESIGN.md) (§3.1.1, §3.1.2) · [DESIGN.md](DESIGN.md)
 
 ---
 

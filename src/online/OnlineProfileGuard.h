@@ -2,7 +2,7 @@
 
 // 在线猜密码临时 WLAN profile 的「所有权守卫」（header-only）。
 //
-// 为什么需要它（doc/COMPARE-ONLINE-GUESS-2026-10-19.md P0-4 / P0-4b）：
+// 为什么需要它（.agents/COMPARE-ONLINE-GUESS-2026-10-19.md P0-4 / P0-4b）：
 //   - 临时 profile 必须用**唯一名**（WiFiTools-<20 hex>），绝不拿 SSID 当 profile 名，
 //     否则 `netsh wlan delete profile name=<SSID>` 删掉的是用户机器上那份**既有配置**；
 //   - 每加一个临时 profile 就在旁边写一个 marker（<name>.owner.json，记 pid / iface /

@@ -1,4 +1,4 @@
-// 在线猜密码持久化层测试（doc/COMPARE-ONLINE-GUESS-2026-10-19.md §5 第三/六批）。
+// 在线猜密码持久化层测试（.agents/COMPARE-ONLINE-GUESS-2026-10-19.md §5 第三/六批）。
 //
 // 覆盖三个新组件：
 //   - OnlineAtomicFile  ：原子写、Missing/Ok/Corrupt 三态、损坏隔离、临时文件不残留；

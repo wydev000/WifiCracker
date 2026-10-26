@@ -137,20 +137,25 @@ if (-not $text.StartsWith([char]0xFEFF)) {
 Step "解析版本号"
 $cmakeTxtPath = Join-Path $root 'CMakeLists.txt'
 $cmakeTxt = [IO.File]::ReadAllText($cmakeTxtPath, [Text.Encoding]::UTF8)
-if ($cmakeTxt -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') {
+if ($cmakeTxt -notmatch '(?s)project\s*\([^)]*?\bVERSION\s+([0-9]+(?:\.[0-9]+)*)') {
     throw "无法从 $cmakeTxtPath 解析 project(VERSION)"
 }
 $version = $Matches[1]
-Write-Host "  版本: $version"
+
+# 规范化 4 段版本号供 NSIS VIProductVersion 使用（必须严格为 X.X.X.X 格式）
+$parts = [System.Collections.Generic.List[string]]$version.Split('.')
+while ($parts.Count -lt 4) { $parts.Add('0') }
+$viVersion = ($parts[0..3]) -join '.'
+Write-Host "  版本: $version (VIProductVersion: $viVersion)"
 
 # 产物路径先算出来：下面以绝对路径传给 makensis（/DOUTFILE= /DSTAGING= /DAPPICON=），
 # 免得依赖 makensis 的当前目录——installer.nsi 已从 dist/ 挪到 dev_tools/，
 # 相对路径会解析到不同地方去。
-$setup = Join-Path $dist "WifiTools-$version-clang-release-setup.exe"
+$setup = Join-Path $dist "WifiTools-v$version-clang-release-setup.exe"
 
 Step "makensis 打包"
 if (-not (Test-Path -LiteralPath $makensis)) { throw "未找到 $makensis（NSIS 未安装）" }
-& $makensis "/DVERSION=$version" "/DOUTFILE=$setup" "/DSTAGING=$staging" "/DAPPICON=$appIcon" $nsi
+& $makensis "/DVERSION=$version" "/DVIVERSION=$viVersion" "/DOUTFILE=$setup" "/DSTAGING=$staging" "/DAPPICON=$appIcon" $nsi
 if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit=$LASTEXITCODE）" }
 
 # --- 5. 完成 ---

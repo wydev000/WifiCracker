@@ -794,7 +794,6 @@ ColumnLayout {
                     id: targetListView
                     objectName: "crackTargetListView"
                     anchors.fill: parent
-                    anchors.rightMargin: 8
                     model: root.targetModel
                     clip: true
                     spacing: 2

@@ -2,7 +2,7 @@
 
 // 在线猜密码编排器（Qt 侧唯一入口，QML_ELEMENT）。
 //
-// 设计要点（对照 doc/COMPARE-ONLINE-GUESS-2026-10-19.md §5 的修补清单）：
+// 设计要点（对照 .agents/COMPARE-ONLINE-GUESS-2026-10-19.md §5 的修补清单）：
 //   - **每 BSSID 一个游标**：身份键 = BSSID（缺失时退回 SSID）。已猜中/已试/进度
 //     全部按身份分开，同名不同 AP 不再互相污染（P0-6）。
 //   - **三态结果**：Hit / Rejected / Unresolved（另有 Cancelled / SetupFailed）。

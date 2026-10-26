@@ -1047,7 +1047,7 @@ ApplicationWindow {
 
     // ═══════════════════════════════════════════════════════════════════
     // 更新日志（帮助 → 更新日志）
-    // 正文直接渲染随程序打包的 doc/CHANGELOG.md（资源 :/CHANGELOG.md，
+    // 正文直接渲染随程序打包的 CHANGELOG.md（资源 :/CHANGELOG.md，
     // 经 AppInfo.changelogMarkdown 读出并裁掉文档自身的一级标题），
     // 与仓库里的文档是同一份，不存在「程序里的说明与文档不同步」。
     // ═══════════════════════════════════════════════════════════════════
@@ -1070,7 +1070,7 @@ ApplicationWindow {
         }
         contentItem: ScrollView {
             id: changelogScroll
-            implicitWidth: 660
+            implicitWidth: 860
             // 高度 + 头尾（52 + 60）与内边距要小于主窗口 700，否则底部被挤出窗口
             implicitHeight: 480
             clip: true

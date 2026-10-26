@@ -113,7 +113,7 @@ qt_add_resources(test_resources "wifitools_icons_test"
 )
 qt_add_resources(test_resources "wifitools_changelog_res_test"
     ${WIFITOOLS_CHANGELOG_RES}
-    FILES ../doc/CHANGELOG.md
+    FILES ../CHANGELOG.md
 )
 
 # ---------------------------------------------------------------------------
@@ -122,11 +122,11 @@ qt_add_resources(test_resources "wifitools_changelog_res_test"
 # 同主程序：更新日志资源必须注册进测试进程，否则 QML 用例读不到 :/CHANGELOG.md
 # （静态库里的资源不会自动链接进 exe，见根 CMakeLists.txt 的说明）。
 # 策略变量 WIFITOOLS_CHANGELOG_RES（PREFIX + BASE）与主程序那份一致，故进程内资源
-# 路径相同；只有 FILES 要按本目录写成 ../doc/CHANGELOG.md。输出名要区分（撞同名生成文件）。
+# 路径相同；只有 FILES 要按本目录写成 ../CHANGELOG.md。输出名要区分（撞同名生成文件）。
 qt_add_executable(WifiToolsTest main.cpp)
 qt_add_resources(WifiToolsTest "wifitools_changelog_test"
     ${WIFITOOLS_CHANGELOG_RES}
-    FILES ../doc/CHANGELOG.md
+    FILES ../CHANGELOG.md
 )
 # 图标同理：标题栏左侧的 appIcon 用 :/app.ico 加载（路径与主程序那份一致），
 # 不注册进测试进程时 QML 里 Image.status 恒为 Null，冒烟测试就验不到"图标真的画出来了"。

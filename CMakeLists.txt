@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 # QML 侧经 Qt.application.version 读取（主窗口标题、关于对话框、更新日志对话框），
 # dev_tools/build-package.ps1 也从这里解析后传给 makensis（installer.nsi 的 VERSION）。
 project(WifiTools
-    VERSION 0.3.1
+    VERSION 0.5
     LANGUAGES CXX RC
 )
 
@@ -57,7 +57,7 @@ set(WIFITOOLS_LIB_SOURCES
     src/dict/DictMerge.cpp
     src/dict/DictSplit.cpp
     src/dict/DictToolRunner.cpp
-    # 在线猜密码（netsh 在线连接尝试，见 .plans/2026-10-08_185500-online-guess.md）
+    # 在线猜密码（netsh 在线连接尝试，见 .agents/2026-10-08_185500-online-guess.md）
     src/online/OnlineAtomicFile.cpp
     src/online/OnlineProgressStore.cpp
     src/online/OnlineResultStore.cpp
@@ -206,16 +206,15 @@ target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
 # 各自注册一次，BASE 相同 → 两边都是 :/CHANGELOG.md，QML 侧无需区分。
 # 三个容易踩的细节：
 #   1. FILES 里的路径必须**相对当前目录**（绝对路径 Qt 直接报错，除非另设
-#      QT_RESOURCE_ALIAS），所以 tests/ 下那份写的是 ../doc/CHANGELOG.md。
-#   2. 别用 ALIAS：ALIAS 只替换**文件名**，源目录层级仍会保留（FILES doc/x.md
-#      + ALIAS x.md → 实际是 :/doc/x.md）。想让路径与源目录无关要用 BASE。
+#      QT_RESOURCE_ALIAS），所以 tests/ 下那份写的是 ../CHANGELOG.md。
+#   2. 别用 ALIAS：ALIAS 只替换**文件名**，源目录层级仍会保留。想让路径与源目录无关要用 BASE。
 #   3. 输出名要区分：Qt 按输出名生成 qrc_<name>.cpp，同名会撞同一条生成路径。
-set(WIFITOOLS_CHANGELOG_RES PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/doc")
+set(WIFITOOLS_CHANGELOG_RES PREFIX "/" BASE "${CMAKE_SOURCE_DIR}")
 
 qt_add_executable(WifiTools main.cpp assets/app.rc)
 qt_add_resources(WifiTools "wifitools_changelog_app"
     ${WIFITOOLS_CHANGELOG_RES}
-    FILES doc/CHANGELOG.md
+    FILES CHANGELOG.md
 )
 target_link_libraries(WifiTools PRIVATE wifitools_lib wifitools_libplugin)
 target_compile_definitions(WifiTools PRIVATE WIFITOOLS_VERSION="${PROJECT_VERSION}")

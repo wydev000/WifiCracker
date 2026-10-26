@@ -1,6 +1,6 @@
 #pragma once
 
-// 在线猜密码模块的原子文件读写原语（doc/COMPARE-ONLINE-GUESS-2026-10-19.md §5 第三批）。
+// 在线猜密码模块的原子文件读写原语（.agents/COMPARE-ONLINE-GUESS-2026-10-19.md §5 第三批）。
 //
 // 本模块的状态文件（进度.json / 已猜中.txt）全部经这里落盘，理由：
 //   - 写：同目录 `<name>.tmp-<pid>` → flush/fsync → close → 原子替换。

@@ -1316,7 +1316,6 @@ ColumnLayout {
                                 id: packetListContainer
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                clip: true
 
                                 ListView {
                                     id: packetView
@@ -1335,48 +1334,22 @@ ColumnLayout {
 
                                     ScrollBar.vertical: ScrollBar {
                                         id: packetVScroll
-                                        parent: packetListContainer
-                                        anchors.top: parent.top
-                                        anchors.bottom: parent.bottom
-                                        anchors.bottomMargin: packetHScroll.visible ? packetHScroll.height : 0
-                                        anchors.right: parent.right
+                                        parent: packetView.parent
+                                        anchors.top: packetView.top
+                                        anchors.bottom: packetHScroll.visible ? packetHScroll.top : packetView.bottom
+                                        anchors.left: packetView.right
                                         width: 8
                                         policy: ScrollBar.AsNeeded
-                                        visible: size < 1.0
-
-                                        contentItem: Rectangle {
-                                            implicitWidth: 6
-                                            radius: 3
-                                            color: packetVScroll.pressed ? root.themeManager.accent : packetVScroll.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.55) : Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.3)
-                                        }
-                                        background: Rectangle {
-                                            color: root.themeManager.isDark ? "#1A1820" : "#F0EBF4"
-                                            opacity: packetVScroll.hovered ? 0.45 : 0.15
-                                            radius: 3
-                                        }
                                     }
 
                                     ScrollBar.horizontal: ScrollBar {
                                         id: packetHScroll
-                                        parent: packetListContainer
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: packetVScroll.visible ? packetVScroll.width : 0
-                                        anchors.bottom: parent.bottom
+                                        parent: packetView.parent
+                                        anchors.left: packetView.left
+                                        anchors.right: packetView.right
+                                        anchors.bottom: packetView.bottom
                                         height: 8
                                         policy: root.totalTableWidth > packetView.width ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
-                                        visible: root.totalTableWidth > packetView.width
-
-                                        contentItem: Rectangle {
-                                            implicitHeight: 6
-                                            radius: 3
-                                            color: packetHScroll.pressed ? root.themeManager.accent : packetHScroll.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.55) : Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.3)
-                                        }
-                                        background: Rectangle {
-                                            color: root.themeManager.isDark ? "#1A1820" : "#F0EBF4"
-                                            opacity: packetHScroll.hovered ? 0.45 : 0.15
-                                            radius: 3
-                                        }
                                     }
 
                                     delegate: Rectangle {
@@ -1951,7 +1924,7 @@ ColumnLayout {
 
         // ── 右栏：选项 / 结果 / 日志 Tab 到底 ──
         SectionCard {
-            SplitView.preferredWidth: 380
+            SplitView.preferredWidth: 330
             SplitView.minimumWidth: 280
             SplitView.maximumWidth: 650
             Layout.fillHeight: true

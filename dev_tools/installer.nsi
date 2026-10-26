@@ -11,6 +11,10 @@
 !ifndef VERSION
   !define VERSION "0.0.0-unset"
 !endif
+; VIProductVersion 严格要求 4 段数字格式 (X.X.X.X)，由 build-package.ps1 传入 /DVIVERSION=
+!ifndef VIVERSION
+  !define VIVERSION "0.0.0.0"
+!endif
 
 ; 安装包输出路径、暂存目录、图标同样由 build-package.ps1 以**绝对路径**传入。
 ; 原因：makensis 把相对路径按**脚本所在目录**解析，脚本一挪位置（这份 .nsi 现在
@@ -18,7 +22,7 @@
 ; 产物位置只由脚本决定，与本文件放在哪无关。
 ; 下面的兜底值是"从项目根手工跑 makensis dev_tools\installer.nsi"用的。
 !ifndef OUTFILE
-  !define OUTFILE "..\dist\WifiTools-${VERSION}-clang-release-setup.exe"
+  !define OUTFILE "..\dist\WifiTools-v${VERSION}-clang-release-setup.exe"
 !endif
 !ifndef STAGING
   !define STAGING "..\dist\staging\WifiTools"
@@ -37,7 +41,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VIVERSION}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${APPNAME} - WiFi 握手包批量破解工具安装程序"

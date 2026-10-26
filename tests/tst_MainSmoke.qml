@@ -167,8 +167,8 @@ Item {
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
             // 版本号来自 CMake 的 project(VERSION)（tests/main.cpp 同样注入），
-            // 正则只校验"以 vX.Y.Z 结尾"，不写死完整标题文案
-            verify(/\sv\d+\.\d+\.\d+$/.test(win.title),
+            // 正则只校验"以 vX.Y[.Z] 结尾"，不写死完整标题文案
+            verify(/\sv\d+\.\d+(?:\.\d+)?$/.test(win.title),
                    "窗口标题以版本号结尾（title=" + win.title + "）")
             verify(win.title.indexOf(Qt.application.version) >= 0,
                    "窗口标题包含 Qt.application.version（" + Qt.application.version + "）")

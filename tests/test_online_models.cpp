@@ -1,6 +1,6 @@
 // Task 7 RED: OnlineInterfaceModel + OnlineWifiModel（QML 勾选模型）。
 //
-// 口径（见 .plans/2026-10-08_185500-online-guess.md Task 7）：
+// 口径（见 .agents/2026-10-08_185500-online-guess.md Task 7）：
 // - label = description || name || "-"（对齐 on_interfaces 网卡行）
 // - setInterfaces/setNetworks 保留上次勾选（对齐 checked_names/checked_ssids）
 // - WiFi 按信号降序；缺失字段 data() 直接给 "-"；frequency 照抄 format_frequency

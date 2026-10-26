@@ -9,9 +9,9 @@
 
 | 文档 | 路径 | 内容 |
 |------|------|------|
-| **模块设计文档** | [doc/DESIGN.md](doc/DESIGN.md) | C++23 模块架构、15+ 个模块的接口设计、依赖关系、数据流、异步执行模型、开发顺序 |
-| **UI 设计文档** | [doc/UI-DESIGN.md](doc/UI-DESIGN.md) | QML 界面布局、握手包/字典管理、参数面板、日志面板、状态机 |
-| **更新日志** | [doc/CHANGELOG.md](doc/CHANGELOG.md) | 正式发行说明（用户可见文案）。**同时被打包进程序**（资源 `:/CHANGELOG.md`），由「帮助 → 更新日志」对话框渲染；改这份文档等于改应用内的更新日志 |
+| **模块设计文档** | [.agents/DESIGN.md](.agents/DESIGN.md) | C++23 模块架构、15+ 个模块的接口设计、依赖关系、数据流、异步执行模型、开发顺序 |
+| **UI 设计文档** | [.agents/UI-DESIGN.md](.agents/UI-DESIGN.md) | QML 界面布局、握手包/字典管理、参数面板、日志面板、状态机 |
+| **更新日志** | [CHANGELOG.md](CHANGELOG.md) | 正式发行说明（用户可见文案）。**同时被打包进程序**（资源 `:/CHANGELOG.md`），由「帮助 → 更新日志」对话框渲染；改这份文档等于改应用内的更新日志 |
 
 ---
 
@@ -24,11 +24,11 @@ WifiTools/
 ├── main.cpp                # 程序入口
 ├── Main.qml                # 主界面
 ├── AGENTS.md               # 本文档
+├── CHANGELOG.md            # 正式发行说明（= 应用内「帮助 → 更新日志」内容）
 ├── assets/                 # 应用图标 (app.ico, app.rc)
-├── doc/
+├── .agents/
 │   ├── DESIGN.md           # C++23 模块设计文档
-│   ├── UI-DESIGN.md        # UI 设计文档
-│   └── CHANGELOG.md        # 正式发行说明（= 应用内「帮助 → 更新日志」内容）
+│   └── UI-DESIGN.md        # UI 设计文档
 ├── （运行时配置 app_config.json 不在仓库里：默认工作目录 = 我的文档/WifiTools，
 │   运行时创建 转换/、输出/、跑过/、字典列表.txt；外部工具 hashcat/hcxpcapngtool
 │   由打包脚本从 app/clang/release/tools 暂存进安装包，根目录没有 tools/）
@@ -159,7 +159,7 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 # 编译部署 + 暂存清理 + NSIS 打包，一步完成（-SkipBuild 可跳过编译直接用现有 exe）
 powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-package.ps1
 ```
-产物：`dist\WifiTools-<version>-clang-release-setup.exe`（约 40 MB）。
+产物：`dist\WifiTools-v<version>-clang-release-setup.exe`（约 40 MB）。
 
 **打包注意事项：**
 - ⚠️ `dev_tools\installer.nsi` 与 `dev_tools\build-package.ps1` 都含中文，必须 **UTF-8 带 BOM**：
@@ -299,7 +299,7 @@ in-flight netsh（200ms 切片），不会干等 25s 超时。
   编译宏注入主程序与 `WifiToolsTest`（各自 `QCoreApplication::setApplicationVersion`），
   QML 侧一律读 `Qt.application.version`。`dev_tools/build-package.ps1` 从同一行解析后
   传给 `makensis /DVERSION=`（`dev_tools/installer.nsi` 不再硬编码版本）。
-- `doc/CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
+- `CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
   测试程序（两边路径相同）。
 - ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wifitools_lib` 上**：资源初始化靠目标内的
   全局构造函数，静态库里的资源不会自动被链接进 exe（两个可执行文件都读不到）。任何链接
@@ -494,8 +494,8 @@ hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 220
 ## 📋 开发进度
 
 - [x] 需求分析（脚本功能总结）
-- [x] 模块设计文档 (`doc/DESIGN.md`)
-- [x] UI 设计文档 (`doc/UI-DESIGN.md`)
+- [x] 模块设计文档 (`.agents/DESIGN.md`)
+- [x] UI 设计文档 (`.agents/UI-DESIGN.md`)
 - [x] Phase 1: 基础层（CryptoUtils, Hc22000Record, EssidDecoder, HandshakeQuality）
 - [x] Phase 2: 解析/合并层（Hc22000Parser, PotfileParser, HashMerger, DictionaryLoader）
 - [x] Phase 3: 过滤/导出层（RanApExcluder, PotfileExporter）
@@ -503,12 +503,13 @@ hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 220
 - [x] Phase 5: 编排 + 配置（AppConfig, PipelineRunner 后台线程 + 信号）
 - [x] Phase 6: UI 模型层 + QML 界面（src/ui/ 5 个模型 + Main.qml）
 - [x] Phase 7: 单元测试（37 个 C++ 测试文件 + 2 个 QML，ctest 全绿）
-- [x] Phase 8: 代码审查修复（`doc/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
-- [x] v0.3: 正式发行说明（`doc/CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
-- [x] 字典去重工具（2026-10-03，见 `doc/PLAN-DICT-DEDUP-2026-10-03.md`）
-- [x] 字典工具 Phase2（2026-10-05，去重保序重构 + 过滤/合并/拆分，见 `doc/PLAN-DICT-TOOLS-PHASE2-2026-10-05.md`）
-- [x] 在线猜密码修补（2026-10-19，见 `doc/COMPARE-ONLINE-GUESS-2026-10-19.md`：临时 profile 唯一名 / 三态判定 / 进度 v2 / 已猜中独立文件）
+- [x] Phase 8: 代码审查修复（`.agents/REVIEW-2026-09-26.md`：P0 全部、P1 全部、关键 P2/M 项）
+- [x] v0.3: 正式发行说明（`CHANGELOG.md`）+「帮助 → 更新日志」对话框 + 版本号统一（CMake 唯一真源）
+- [x] 字典去重工具（2026-10-03，见 `.agents/PLAN-DICT-DEDUP-2026-10-03.md`）
+- [x] 字典工具 Phase2（2026-10-05，去重保序重构 + 过滤/合并/拆分，见 `.agents/PLAN-DICT-TOOLS-PHASE2-2026-10-05.md`）
+- [x] 在线猜密码修补（2026-10-19，见 `.agents/COMPARE-ONLINE-GUESS-2026-10-19.md`：临时 profile 唯一名 / 三态判定 / 进度 v2 / 已猜中独立文件）
 - [x] 在线猜密码多网卡并行 + 诊断文件（2026-10-19：一码扫全网按密码轮并行 / 一网跑全码按目标并行、最近一次运行.txt、串行路径零改动）
+- [x] v0.5: 跑包大表格重构、定时休息与完成后电源管理、字典工具箱、握手包工具箱、在线猜密码重构与多网卡并行（2026-10-26）
 
 ---
 
