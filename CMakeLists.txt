@@ -107,6 +107,7 @@ qt_add_qml_module(wifitools_lib
         ui/ModernSpinBox.qml
         ui/ModernProgress.qml
         ui/ModernCheck.qml
+        ui/ModernSwitch.qml
         ui/TitleBar.qml
         ui/OptionRow.qml
         ui/DictFileList.qml

@@ -39,8 +39,8 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            ModernCheck {
-                id: enableCheck
+            ModernSwitch {
+                id: enableSwitch
                 objectName: "restTimerEnableCheck"
                 themeManager: root.themeManager
                 checked: AppConfig.restTimerEnabled
@@ -48,7 +48,7 @@ Rectangle {
                     AppConfig.restTimerEnabled = checked
                     AppConfig.saveDefault()
                 }
-                ToolTip.text: qsTr("勾选开启定时休息，硬件将在持续工作后自动暂停冷却")
+                ToolTip.text: qsTr("开启定时休息，硬件将在持续工作后自动暂停冷却")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
             }
@@ -117,11 +117,12 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            enabled: AppConfig.restTimerEnabled
 
             Label {
                 text: qsTr("持续时间")
                 font.pixelSize: 12
-                color: root.themeManager.textPrimary
+                color: AppConfig.restTimerEnabled ? root.themeManager.textPrimary : root.themeManager.textDisabled
                 Layout.preferredWidth: 60
             }
 
@@ -130,6 +131,7 @@ Rectangle {
                 objectName: "restWorkMinutesSpin"
                 themeManager: root.themeManager
                 Layout.fillWidth: true
+                enabled: AppConfig.restTimerEnabled
                 from: 1
                 to: 720
                 stepSize: 5
@@ -150,11 +152,12 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            enabled: AppConfig.restTimerEnabled
 
             Label {
                 text: qsTr("休息时间")
                 font.pixelSize: 12
-                color: root.themeManager.textPrimary
+                color: AppConfig.restTimerEnabled ? root.themeManager.textPrimary : root.themeManager.textDisabled
                 Layout.preferredWidth: 60
             }
 
@@ -163,6 +166,7 @@ Rectangle {
                 objectName: "restRestMinutesSpin"
                 themeManager: root.themeManager
                 Layout.fillWidth: true
+                enabled: AppConfig.restTimerEnabled
                 from: 1
                 to: 120
                 stepSize: 1
@@ -182,9 +186,9 @@ Rectangle {
         // 说明文字
         Label {
             text: qsTr("交替运行与暂停，让硬件冷却降温")
-            color: root.themeManager.textSecondary
+            color: AppConfig.restTimerEnabled ? root.themeManager.textSecondary : root.themeManager.textDisabled
             font.pixelSize: 10
-            opacity: 0.75
+            opacity: AppConfig.restTimerEnabled ? 0.75 : 0.4
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

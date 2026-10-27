@@ -4399,6 +4399,20 @@ Item {
             verify(!!restSpin, "restRestMinutesSpin exists");
             compare(restSpin.value, AppConfig.restRestMinutes);
 
+            // 验证未开启时微调框禁用
+            let oldEnabled = AppConfig.restTimerEnabled;
+            AppConfig.restTimerEnabled = false;
+            compare(workSpin.enabled, false);
+            compare(restSpin.enabled, false);
+
+            // 验证开启时微调框启用
+            AppConfig.restTimerEnabled = true;
+            compare(workSpin.enabled, true);
+            compare(restSpin.enabled, true);
+
+            // 还原状态
+            AppConfig.restTimerEnabled = oldEnabled;
+
             card.destroy();
             timer.destroy();
             theme.destroy();
