@@ -1494,6 +1494,24 @@ private slots:
         QVERIFY2(!error.contains(QStringLiteral("没有勾选")),
                  qPrintable(QStringLiteral("勾了但不存在，不该用『没有勾选』文案: ") + error));
     }
+
+    void testTranslateEta()
+    {
+        QCOMPARE(PipelineRunner::translateEta(""), QString());
+        QCOMPARE(PipelineRunner::translateEta("  "), QString());
+        QCOMPARE(PipelineRunner::translateEta("N/A"), QStringLiteral("未知"));
+        QCOMPARE(PipelineRunner::translateEta("?"), QStringLiteral("未知"));
+        QCOMPARE(PipelineRunner::translateEta("unknown"), QStringLiteral("未知"));
+        QCOMPARE(PipelineRunner::translateEta("(29 secs)"), QStringLiteral("29 秒"));
+        QCOMPARE(PipelineRunner::translateEta("1 sec"), QStringLiteral("1 秒"));
+        QCOMPARE(PipelineRunner::translateEta("0 secs"), QStringLiteral("0 秒"));
+        QCOMPARE(PipelineRunner::translateEta("1 min, 24 secs"), QStringLiteral("1 分 24 秒"));
+        QCOMPARE(PipelineRunner::translateEta("2 hours, 15 mins"), QStringLiteral("2 小时 15 分"));
+        QCOMPARE(PipelineRunner::translateEta("3 days, 4 hours"), QStringLiteral("3 天 4 小时"));
+        QCOMPARE(PipelineRunner::translateEta("1 year, 120 days"), QStringLiteral("1 年 120 天"));
+        QCOMPARE(PipelineRunner::translateEta("> 10 years"), QStringLiteral("> 10 年"));
+        QCOMPARE(PipelineRunner::translateEta("125"), QStringLiteral("2 分 5 秒"));
+    }
 };
 
 QTEST_MAIN(TestHashcatRun)

@@ -6,6 +6,7 @@ import WifiTools
 ColumnLayout {
     id: root
     objectName: "progressArea"
+    implicitHeight: cardRect.implicitHeight
 
     required property var themeManager
     property bool running: false
@@ -26,12 +27,14 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
-    // 单条状态词组（标签 + 值），固定格宽，Flow 自动换行
+    // 单条状态词组（标签 + 值），网格中均分列宽
     component StatusItem: RowLayout {
         spacing: 6
         property string label: ""
         property string val: ""
         property color valueColor: root.themeManager.textPrimary
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
 
         Label {
             text: parent.label + qsTr(": ")
@@ -49,65 +52,53 @@ ColumnLayout {
     }
 
     Rectangle {
+        id: cardRect
         Layout.fillWidth: true
-        Layout.preferredHeight: root.compact ? 48 : 62
+        implicitHeight: root.compact ? 66 : 78
+        Layout.preferredHeight: implicitHeight
         radius: root.themeManager.radiusMedium
         color: root.themeManager.surfaceAlt
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: root.compact ? 6 : 10
-            anchors.topMargin: root.compact ? 4 : 8
-            anchors.bottomMargin: root.compact ? 4 : 8
-            spacing: root.compact ? 4 : 8
+            anchors.leftMargin: root.compact ? 8 : 12
+            anchors.rightMargin: root.compact ? 8 : 12
+            anchors.topMargin: root.compact ? 6 : 8
+            anchors.bottomMargin: root.compact ? 6 : 8
+            spacing: root.compact ? 6 : 8
 
-            // 固定格宽的 Flow：各列对齐 + 放不下自动换行
-            Flow {
+            // 网格布局：两行三列均分
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: root.compact ? 12 : 20
+                columns: 3
+                rows: 2
+                columnSpacing: root.compact ? 12 : 16
+                rowSpacing: root.compact ? 3 : 5
 
                 StatusItem {
                     label: qsTr("状态")
                     val: root.statusText
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
                 }
                 StatusItem {
                     label: qsTr("进度")
                     val: root.progressText
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
                 }
                 StatusItem {
                     label: qsTr("速度")
                     val: root.speedText
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
                 }
                 StatusItem {
                     label: qsTr("已破解")
                     val: root.crackedCount + "/" + root.totalCount
                     valueColor: root.themeManager.success
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
                 }
                 StatusItem {
                     label: qsTr("剩余")
-                    val: root.etaText
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
+                    val: (root.etaText && root.etaText.length > 0) ? root.etaText : "—"
                 }
                 StatusItem {
                     label: qsTr("字典")
                     val: root.dictName
-                    Layout.preferredWidth: root.cellWidth
-                    Layout.maximumWidth: root.cellWidth
-                    Layout.minimumWidth: root.cellWidth
                 }
             }
 

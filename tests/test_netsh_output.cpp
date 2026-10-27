@@ -125,6 +125,22 @@ private slots:
         QCOMPARE(ifs[0].profile, std::string("WiFiTools-0123456789abcdef0123"));
     }
 
+    void parseInterfacesProfileCnModern()
+    {
+        // 验证 Windows 10/11 简体中文版机翻「个人资料」列（非旧版「配置文件」）的解析
+        const std::string text =
+            "    名称                    : WLAN\n"
+            "    状态                    : 已连接\n"
+            "    SSID                    : TP-LINK_C5BD\n"
+            "    BSSID                   : 8e:45:cc:64:9e:c7\n"
+            "    个人资料                : WiFiTools-0123456789abcdef0123\n";
+        const auto ifs = NetshOutput::parseInterfaces(text);
+        QCOMPARE(ifs.size(), size_t(1));
+        QCOMPARE(ifs[0].name, std::string("WLAN"));
+        QCOMPARE(ifs[0].state, std::string("已连接"));
+        QCOMPARE(ifs[0].profile, std::string("WiFiTools-0123456789abcdef0123"));
+    }
+
     void transitionStates()
     {
         QVERIFY(NetshOutput::isTransitionState("正在验证"));

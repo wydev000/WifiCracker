@@ -98,14 +98,18 @@ private slots:
     void interfacesCheckAll()
     {
         OnlineInterfaceModel m;
+        QVERIFY(!m.allChecked());
         std::vector<OnlineInterface> ifs(2);
         ifs[0].name = "A";
         ifs[1].name = "B";
         m.setInterfaces(ifs);
+        QVERIFY(!m.allChecked());
         m.checkAll(false);
         QVERIFY(m.checkedNames().isEmpty());
+        QVERIFY(!m.allChecked());
         m.checkAll(true);
         QCOMPARE(m.checkedNames().size(), 2);
+        QVERIFY(m.allChecked());
     }
 
     void interfacesCheckedInterfaces()

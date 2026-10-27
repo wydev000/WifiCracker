@@ -329,7 +329,8 @@ Item {
             "intervalMs": intervalSpin.value * 1000,
             "retryCount": retrySpin.value,
             "loopOrder": loopCombo.currentIndex === 1 ? "wifiOuter" : "passwordOuter",
-            "stopOnFirstSuccess": stopCheck.checked
+            "stopOnFirstSuccess": stopCheck.checked,
+            "rememberAndConnect": rememberCheck.checked
         });
         // 有可续跑进度 → 弹窗询问（保持对话框内，确认后 Runner 侧从进度位置继续）
         if (root.guessRunner.hasResumableProgress()) {
@@ -1172,7 +1173,9 @@ Item {
                                                     }
                                                     ToolTip.visible: signalHover.hovered && ToolTip.text !== ""
                                                     ToolTip.delay: 500
-                                                    HoverHandler { id: signalHover }
+                                                    HoverHandler {
+                                                        id: signalHover
+                                                    }
                                                 }
                                             }
 
@@ -1438,53 +1441,98 @@ Item {
                                     Layout.fillWidth: true
                                 }
                                 Button {
-                                    text: qsTr("全选")
-                                    flat: true
-                                    implicitHeight: 22
-                                    implicitWidth: 40
-                                    leftPadding: 2
-                                    rightPadding: 2
-                                    topPadding: 2
-                                    bottomPadding: 2
-                                    font.pixelSize: 11
+                                    id: selectAllIfaceBtn
+                                    implicitHeight: 26
+                                    padding: 0
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    hoverEnabled: true
+                                    implicitWidth: selectAllIfaceContent.implicitWidth + 16
                                     enabled: !root.running
+
+                                    contentItem: Text {
+                                        id: selectAllIfaceContent
+                                        text: qsTr("全选")
+                                        font.pixelSize: 11
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !selectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (selectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
+                                    }
+
+                                    background: Rectangle {
+                                        radius: root.themeManager.radiusSmall
+                                        color: selectAllIfaceBtn.down ? root.themeManager.surfaceHover : (selectAllIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
+                                        border.width: 1
+                                        border.color: !selectAllIfaceBtn.enabled ? root.themeManager.border : (selectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
+                                    }
+
                                     onClicked: ifaceModel.checkAll(true)
                                     ToolTip.text: qsTr("勾选全部网卡")
                                     ToolTip.visible: hovered
-                                    ToolTip.delay: 600
+                                    ToolTip.delay: 500
                                 }
                                 Button {
-                                    text: qsTr("全不选")
-                                    flat: true
-                                    implicitHeight: 22
-                                    implicitWidth: 52
-                                    leftPadding: 2
-                                    rightPadding: 2
-                                    topPadding: 2
-                                    bottomPadding: 2
-                                    font.pixelSize: 11
+                                    id: deselectAllIfaceBtn
+                                    implicitHeight: 26
+                                    padding: 0
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    hoverEnabled: true
+                                    implicitWidth: deselectAllIfaceContent.implicitWidth + 16
                                     enabled: !root.running
+
+                                    contentItem: Text {
+                                        id: deselectAllIfaceContent
+                                        text: qsTr("全不选")
+                                        font.pixelSize: 11
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !deselectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (deselectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
+                                    }
+
+                                    background: Rectangle {
+                                        radius: root.themeManager.radiusSmall
+                                        color: deselectAllIfaceBtn.down ? root.themeManager.surfaceHover : (deselectAllIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
+                                        border.width: 1
+                                        border.color: !deselectAllIfaceBtn.enabled ? root.themeManager.border : (deselectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
+                                    }
+
                                     onClicked: ifaceModel.checkAll(false)
                                     ToolTip.text: qsTr("取消勾选全部网卡")
                                     ToolTip.visible: hovered
-                                    ToolTip.delay: 600
+                                    ToolTip.delay: 500
                                 }
                                 Button {
+                                    id: refreshIfaceBtn
                                     objectName: "onlineRefreshIfaceButton"
-                                    text: qsTr("刷新")
-                                    flat: true
-                                    implicitHeight: 22
-                                    implicitWidth: 40
-                                    leftPadding: 2
-                                    rightPadding: 2
-                                    topPadding: 2
-                                    bottomPadding: 2
-                                    font.pixelSize: 11
+                                    implicitHeight: 26
+                                    padding: 0
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    hoverEnabled: true
+                                    implicitWidth: refreshIfaceContent.implicitWidth + 16
                                     enabled: !root.running && !scanBridge.scanning
+
+                                    contentItem: Text {
+                                        id: refreshIfaceContent
+                                        text: qsTr("刷新")
+                                        font.pixelSize: 11
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !refreshIfaceBtn.enabled ? root.themeManager.textDisabled : (refreshIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
+                                    }
+
+                                    background: Rectangle {
+                                        radius: root.themeManager.radiusSmall
+                                        color: refreshIfaceBtn.down ? root.themeManager.surfaceHover : (refreshIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
+                                        border.width: 1
+                                        border.color: !refreshIfaceBtn.enabled ? root.themeManager.border : (refreshIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
+                                    }
+
                                     onClicked: scanBridge.refreshInterfaces()
                                     ToolTip.text: qsTr("重新枚举本机无线网卡")
                                     ToolTip.visible: hovered
-                                    ToolTip.delay: 600
+                                    ToolTip.delay: 500
                                 }
                             }
 
@@ -1545,6 +1593,50 @@ Item {
                                 font.bold: true
                                 font.pixelSize: 14
                                 color: root.themeManager.textPrimary
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                ModernCheck {
+                                    id: rememberCheck
+                                    themeManager: root.themeManager
+                                    text: qsTr("记住密码并连接")
+                                    checked: true
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("勾选后：猜中正确密码时，自动将密码保存至 Windows 系统并保持已连接状态（默认开启）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Item { Layout.fillWidth: true }
+                                ModernCheck {
+                                    id: stopCheck
+                                    themeManager: root.themeManager
+                                    text: qsTr("首个成功即停")
+                                    checked: false
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("【全盘停止】\n勾选后：任意一个 WiFi 猜中密码后，所有任务立即全部停止（适合临时上网场合）；\n不勾选：猜中的 WiFi 自动跳过，程序继续猜其它未破解的 WiFi，直到全部成功或字典试完（默认）。")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                            }
+                            RowLayout {
+                                spacing: 8
+                                Label {
+                                    text: qsTr("工作方式")
+                                    font.pixelSize: 12
+                                    color: root.themeManager.textSecondary
+                                    Layout.preferredWidth: 56
+                                }
+                                ModernCombo {
+                                    id: loopCombo
+                                    themeManager: root.themeManager
+                                    Layout.fillWidth: true
+                                    model: [qsTr("一码试全网"), qsTr("一网试全码")]
+                                    enabled: !root.running
+                                    ToolTip.text: qsTr("一码试全网：每个密码尝试所有 WiFi 后再换下一个密码；\n一网试全码：每个 WiFi 尝试所有密码后再换下一个 WIFI。\n勾选多张网卡时两种都会并行：一码试全网 = 同一个密码分给多张卡同时试不同 WiFi；一网试全码 = 每张卡各自跑一个 WiFi")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
                             }
                             RowLayout {
                                 spacing: 8
@@ -1629,26 +1721,6 @@ Item {
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
                                 }
-                            }
-                            ModernCombo {
-                                id: loopCombo
-                                themeManager: root.themeManager
-                                Layout.fillWidth: true
-                                model: [qsTr("一码扫全网"), qsTr("一网跑全码")]
-                                enabled: !root.running
-                                ToolTip.text: qsTr("一码扫全网：一个密码横扫全部 WiFi 再换下一个；一网跑全码：一个 WiFi 跑完字典再换下一个。勾选多张网卡时两种都会并行：一码扫全网 = 同一个密码分给多张卡同时试不同 WiFi；一网跑全码 = 每张卡各自跑完一个 WiFi")
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 600
-                            }
-                            ModernCheck {
-                                id: stopCheck
-                                themeManager: root.themeManager
-                                text: qsTr("首个成功即停")
-                                checked: false
-                                enabled: !root.running
-                                ToolTip.text: qsTr("连上任意一个 WiFi 就结束；不勾则扫完所有组合（默认不勾）")
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 600
                             }
                         }
                     }

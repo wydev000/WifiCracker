@@ -152,6 +152,17 @@ void OnlineInterfaceModel::checkAll(bool checked)
     }
 }
 
+bool OnlineInterfaceModel::allChecked() const
+{
+    if (m_rows.empty())
+        return false;
+    for (const auto& r : m_rows) {
+        if (!r.checked)
+            return false;
+    }
+    return true;
+}
+
 QString OnlineInterfaceModel::labelOf(const QString& name, const QString& description)
 {
     if (!description.isEmpty())

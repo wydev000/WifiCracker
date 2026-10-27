@@ -181,9 +181,10 @@ void OnlineWifiModel::setCracked(const QString& ssid, const QString& password)
 void OnlineWifiModel::setCracked(const QString& bssid, const QString& ssid, const QString& password)
 {
     const QString id = identityOf(bssid, ssid);
+    bool matched = false;
     for (int i = 0; i < m_rows.size(); ++i) {
         if (!bssid.isEmpty()) {
-            if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
+            if (identityOf(m_rows[i].bssid, m_rows[i].ssid).compare(id, Qt::CaseInsensitive) != 0)
                 continue;
         } else {
             // P1-1: 旧记录无 BSSID 时回退为按 SSID 匹配
@@ -193,9 +194,24 @@ void OnlineWifiModel::setCracked(const QString& bssid, const QString& ssid, cons
         m_rows[i].cracked = true;
         m_rows[i].password = password;
         m_rows[i].status = QStringLiteral("已猜中");
+        matched = true;
         const int vRow = viewIndex(i);
         if (vRow >= 0)
             emit dataChanged(index(vRow, 0), index(vRow, 0), {CrackedRole, PasswordRole, StatusRole});
+    }
+    // 容错：如果按 BSSID 严格匹配未命中任何行，但当前列表中存在同名 SSID 的网络（多频合一 2.4G/5G 或 Mesh），
+    // 允许按 SSID 回退命中，避免因频段切换导致绿标丢失。
+    if (!matched && !ssid.isEmpty()) {
+        for (int i = 0; i < m_rows.size(); ++i) {
+            if (m_rows[i].ssid == ssid) {
+                m_rows[i].cracked = true;
+                m_rows[i].password = password;
+                m_rows[i].status = QStringLiteral("已猜中");
+                const int vRow = viewIndex(i);
+                if (vRow >= 0)
+                    emit dataChanged(index(vRow, 0), index(vRow, 0), {CrackedRole, PasswordRole, StatusRole});
+            }
+        }
     }
 }
 
@@ -205,7 +221,8 @@ void OnlineWifiModel::setTargetStatus(const QString& identity, const QString& ss
 {
     const QString id = identity.isEmpty() ? ssid : identity;
     for (int i = 0; i < m_rows.size(); ++i) {
-        if (identityOf(m_rows[i].bssid, m_rows[i].ssid) != id)
+        const QString rowId = identityOf(m_rows[i].bssid, m_rows[i].ssid);
+        if (rowId.compare(id, Qt::CaseInsensitive) != 0 && (identity.isEmpty() || m_rows[i].ssid != ssid))
             continue;
         if (!status.isEmpty())
             m_rows[i].status = status;
@@ -324,15 +341,20 @@ OnlineWifiRow OnlineWifiModel::rowFromMap(const QVariantMap& m)
 void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
 {
     QSet<QString> keepChecked;
-    QHash<QString, QString> keepCracked; // identity -> password
+    QHash<QString, QString> keepCracked; // identity (lower) -> password
+    QHash<QString, QString> keepCrackedBySsid; // ssid -> password
     QHash<QString, QString> keepStatus;
     QHash<QString, QPair<qint64, qint64>> keepCounts;
     for (const OnlineWifiRow& r : m_rows) {
-        const QString id = identityOf(r.bssid, r.ssid);
+        const QString id = identityOf(r.bssid, r.ssid).toLower();
         if (r.checked)
             keepChecked.insert(id);
-        if (r.cracked && !keepCracked.contains(id))
-            keepCracked.insert(id, r.password);
+        if (r.cracked) {
+            if (!keepCracked.contains(id))
+                keepCracked.insert(id, r.password);
+            if (!r.ssid.isEmpty() && !keepCrackedBySsid.contains(r.ssid))
+                keepCrackedBySsid.insert(r.ssid, r.password);
+        }
         if (!r.status.isEmpty()) {
             keepStatus.insert(id, r.status);
             keepCounts.insert(id, {r.tried, r.total});
@@ -345,11 +367,14 @@ void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
     m_rows.clear();
     m_rows.reserve(static_cast<int>(rows.size()));
     for (auto& r : rows) {
-        const QString id = identityOf(r.bssid, r.ssid);
+        const QString id = identityOf(r.bssid, r.ssid).toLower();
         r.checked = keepChecked.contains(id);
         if (keepCracked.contains(id)) {
             r.cracked = true;
             r.password = keepCracked.value(id);
+        } else if (keepCrackedBySsid.contains(r.ssid)) {
+            r.cracked = true;
+            r.password = keepCrackedBySsid.value(r.ssid);
         }
         if (keepStatus.contains(id)) {
             r.status = keepStatus.value(id);

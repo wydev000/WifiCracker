@@ -98,6 +98,7 @@ struct OnlineGuessConfig {
     QString loopOrder = QStringLiteral("passwordOuter"); // passwordOuter | wifiOuter
     bool stopOnFirstSuccess = false;
     bool resumeEnabled = false;
+    bool rememberAndConnect = true;
 };
 
 /// profile 写入请求（注入点用；字段不可随意增删，Fake 依赖它）。

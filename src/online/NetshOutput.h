@@ -129,10 +129,14 @@ public:
                 current.ssid = value;
             } else if (lower == "bssid") {
                 current.bssid = value;
-            } else if (lower == "profile" || hasUtf8(line, "\xe9\x85\x8d\xe7\xbd\xae\xe6\x96\x87\xe4\xbb\xb6")) { // 配置文件
+            } else if (lower == "profile"
+                       || hasUtf8(line, "\xe9\x85\x8d\xe7\xbd\xae\xe6\x96\x87\xe4\xbb\xb6")   // 配置文件
+                       || hasUtf8(line, "\xe4\xb8\xaa\xe4\xba\xba\xe8\xb5\x84\xe6\x96\x99")   // 个人资料 (Win10/Win11 简体中文机翻)
+                       || hasUtf8(line, "\xe8\xa8\xad\xe5\xae\x9a\xe6\xaa\x94")               // 設定檔 (繁体中文)
+                       || hasUtf8(line, "\xe5\x80\x8b\xe4\xba\xba\xe6\xaa\x94\xe6\xa1\x88")) { // 個人檔案 (繁体中文机翻)
                 // 必须排在 name/description/state/ssid/bssid 之后：
                 // 「名称」行已被上面的 keyContains(lower,"name") 提前 continue 掉，
-                // 这里精确比 "profile" + 中文「配置文件」，不会误吃别的列（P0-3）。
+                // 这里精确比 "profile" + 中文「配置文件/个人资料」，不会误吃别的列（P0-3）。
                 current.profile = value;
             } else if (keyContains(lower, "signal") || hasUtf8(line, "\xe4\xbf\xa1\xe5\x8f\xb7")) { // 信号
                 current.signal = value;

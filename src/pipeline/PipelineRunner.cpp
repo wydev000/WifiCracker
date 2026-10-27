@@ -275,6 +275,83 @@ QString PipelineRunner::formatSpeed(double hs)
     return QString::number(hs, 'f', 1) + QStringLiteral(" H/s");
 }
 
+QString PipelineRunner::translateEta(const QString& raw)
+{
+    QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+
+    // 去掉可能包裹的外层括号，如 "(29 secs)"
+    if (trimmed.startsWith(QLatin1Char('(')) && trimmed.endsWith(QLatin1Char(')'))) {
+        trimmed = trimmed.mid(1, trimmed.size() - 2).trimmed();
+    }
+
+    if (trimmed.compare(QLatin1String("N/A"), Qt::CaseInsensitive) == 0
+        || trimmed.compare(QLatin1String("unknown"), Qt::CaseInsensitive) == 0
+        || trimmed == QLatin1String("?")) {
+        return QStringLiteral("未知");
+    }
+    if (trimmed.compare(QLatin1String("infinite"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("无限");
+    }
+
+    static const QRegularExpression reUnit(
+        QStringLiteral("(\\d+)\\s*(years?|months?|days?|hours?|hrs?|mins?|minutes?|secs?|seconds?)"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    auto it = reUnit.globalMatch(trimmed);
+    if (!it.hasNext()) {
+        bool ok = false;
+        qint64 sec = trimmed.toLongLong(&ok);
+        if (ok && sec >= 0) {
+            if (sec < 60)
+                return QStringLiteral("%1 秒").arg(sec);
+            if (sec < 3600)
+                return QStringLiteral("%1 分 %2 秒").arg(sec / 60).arg(sec % 60);
+            if (sec < 86400)
+                return QStringLiteral("%1 小时 %2 分").arg(sec / 3600).arg((sec % 3600) / 60);
+            return QStringLiteral("%1 天 %2 小时").arg(sec / 86400).arg((sec % 86400) / 3600);
+        }
+        return trimmed;
+    }
+
+    QString result;
+    if (trimmed.startsWith(QLatin1Char('>')))
+        result += QStringLiteral("> ");
+    else if (trimmed.startsWith(QLatin1Char('<')))
+        result += QStringLiteral("< ");
+    else if (trimmed.startsWith(QLatin1Char('~')))
+        result += QStringLiteral("~ ");
+
+    QStringList parts;
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const QString num = m.captured(1);
+        const QString unit = m.captured(2).toLower();
+
+        QString unitCn;
+        if (unit.startsWith(QLatin1String("year")))
+            unitCn = QStringLiteral("年");
+        else if (unit.startsWith(QLatin1String("month")))
+            unitCn = QStringLiteral("月");
+        else if (unit.startsWith(QLatin1String("day")))
+            unitCn = QStringLiteral("天");
+        else if (unit.startsWith(QLatin1String("hour")) || unit.startsWith(QLatin1String("hr")))
+            unitCn = QStringLiteral("小时");
+        else if (unit.startsWith(QLatin1String("min")))
+            unitCn = QStringLiteral("分");
+        else if (unit.startsWith(QLatin1String("sec")))
+            unitCn = QStringLiteral("秒");
+        else
+            unitCn = unit;
+
+        parts << (num + QLatin1Char(' ') + unitCn);
+    }
+
+    result += parts.join(QLatin1Char(' '));
+    return result;
+}
+
 void PipelineRunner::parseCrackLine(const std::string& line,
                                     const std::filesystem::path& dict,
                                     const PipelineConfig& cfg)
@@ -367,10 +444,17 @@ void PipelineRunner::parseCrackLine(const QString& line,
         static const QRegularExpression reParen(
             QStringLiteral("\\((.*)\\)\\s*$"));
         const auto m = reParen.match(value);
-        if (m.hasMatch())
-            m_statusEta = m.captured(1).trimmed();
-        else
-            m_statusEta.clear();
+        if (m.hasMatch()) {
+            m_statusEta = translateEta(m.captured(1).trimmed());
+        } else {
+            const QString trimmed = value.trimmed();
+            if (trimmed.compare(QLatin1String("N/A"), Qt::CaseInsensitive) == 0)
+                m_statusEta = QStringLiteral("未知");
+            else if (!trimmed.isEmpty())
+                m_statusEta = translateEta(trimmed);
+            else
+                m_statusEta.clear();
+        }
         return;
     }
 
@@ -701,7 +785,7 @@ QVariantMap PipelineRunner::statusSnapshotLocked() const
     info[QStringLiteral("cracked")] = m_statusCracked;
     info[QStringLiteral("total")] = m_statusTotal;
     info[QStringLiteral("status")] = m_statusStatus;
-    info[QStringLiteral("eta")] = m_statusEta;
+    info[QStringLiteral("eta")] = !m_statusEta.isEmpty() ? m_statusEta : QStringLiteral("—");
     return info;
 }
 

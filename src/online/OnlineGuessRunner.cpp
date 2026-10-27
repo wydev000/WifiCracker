@@ -170,6 +170,8 @@ void OnlineGuessRunner::setConfigMap(const QVariantMap& map)
         m_config.loopOrder = map.value(QStringLiteral("loopOrder")).toString();
     if (map.contains(QStringLiteral("stopOnFirstSuccess")))
         m_config.stopOnFirstSuccess = map.value(QStringLiteral("stopOnFirstSuccess")).toBool();
+    if (map.contains(QStringLiteral("rememberAndConnect")))
+        m_config.rememberAndConnect = map.value(QStringLiteral("rememberAndConnect")).toBool();
     // resumeEnabled 是一次性消费：不带该键时默认关，避免上次续跑残留到下次从头开始
     if (map.contains(QStringLiteral("resumeEnabled")))
         m_config.resumeEnabled = map.value(QStringLiteral("resumeEnabled")).toBool();
@@ -260,9 +262,14 @@ QString OnlineGuessRunner::formatEta(qint64 totalSeconds)
         return QStringLiteral("约 %1 秒").arg(totalSeconds);
     if (totalSeconds < 3600)
         return QStringLiteral("约 %1 分 %2 秒").arg(totalSeconds / 60).arg(totalSeconds % 60);
-    return QStringLiteral("约 %1 小时 %2 分")
-        .arg(totalSeconds / 3600)
-        .arg((totalSeconds % 3600) / 60);
+    if (totalSeconds < 86400) {
+        return QStringLiteral("约 %1 小时 %2 分")
+            .arg(totalSeconds / 3600)
+            .arg((totalSeconds % 3600) / 60);
+    }
+    return QStringLiteral("约 %1 天 %2 小时")
+        .arg(totalSeconds / 86400)
+        .arg((totalSeconds % 86400) / 3600);
 }
 
 bool OnlineGuessRunner::isConnectedState(const std::string& state)
@@ -535,18 +542,9 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::waitConnected(
             } else {
                 const std::string prof = me->profile;
                 if (isConnectedState(me->state) && me->ssid == ssid) {
-                    if (!prof.empty() && prof != profileName.toStdString()) {
+                    if (!prof.empty() && prof != profileName.toStdString() && prof != ssid) {
                         return {AttemptOutcome::Unresolved,
                                 QStringLiteral("本机已有同名 WiFi 的其它配置正在连接，不能判定")};
-                    }
-                    if (prof.empty()) {
-                        if (!m_warnedProfileFallback) {
-                            m_warnedProfileFallback = true;
-                            emit logMessage(QStringLiteral(
-                                "[警告] netsh 未返回「配置文件」列，无法确认是否本次临时配置，保守判定为待重试"));
-                        }
-                        return {AttemptOutcome::Unresolved,
-                                QStringLiteral("netsh 未返回配置文件列，无法确认是否本次配置")};
                     }
                     return {AttemptOutcome::Hit, QString()};
                 }
@@ -637,6 +635,33 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::tryOnIface(
     }
 
     const AttemptInfo result = waitConnected(ops, cfg, iface, ssid, profileName);
+    if (result.outcome == AttemptOutcome::Hit && cfg.rememberAndConnect) {
+        // 猜中正确密码：生成正式无线配置（以真实 SSID 为 Profile 名）写入系统，保持连接并永久记住密码
+        const std::string officialXmlName = "official-" + profile + ".xml";
+        OnlineProfileWriteRequest officialReq{
+            cfg.tempDir,
+            officialXmlName,
+            ssid,
+            ssid,
+            password,
+            t.target.authentication,
+            t.target.encryption
+        };
+        if (ops.writeProfile && ops.writeProfile(officialReq) && ops.addProfile) {
+            const std::filesystem::path officialPath = cfg.tempDir / officialXmlName;
+            ops.addProfile(QString::fromStdWString(officialPath.wstring()), iface);
+            // 释放临时 profile，不留垃圾临时配置
+            guard.release();
+            // 命令网卡平滑连接到刚写入系统的正式 Profile 上
+            if (ops.connect) {
+                ops.connect(ssidQ(ssid), ssidQ(ssid), iface);
+            }
+            std::error_code ignored;
+            std::filesystem::remove(officialPath, ignored);
+            emit logMessage(QStringLiteral("[成功] 已将「%1」配置保存至 Windows 系统并保持连接").arg(ssidQ(ssid)));
+            return result;
+        }
+    }
     // 无论成功/失败/取消：删掉我们自己的临时 profile（deleteProfile 走忽略 cancel 的实现）。
     guard.release();
     return result;
@@ -766,7 +791,6 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
         if (cfg.stopOnFirstSuccess) {
             // 与 cancel 区分：这是「已成功、其余不用再试」，不算用户取消。
             m_stopAll.store(true);
-            return false;
         }
     } else if (info.outcome == AttemptOutcome::Rejected) {
         {
@@ -795,6 +819,8 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
     emitStatus(cfg, dictName, progressText, t.progress->status);
     saveProgress(cfg);
     if (m_fatal.load() || m_progressWriteFailed.load())
+        return false;
+    if (info.outcome == AttemptOutcome::Hit && cfg.stopOnFirstSuccess)
         return false;
     return true;
 }
@@ -833,6 +859,19 @@ void OnlineGuessRunner::runParallelPasswordOuter(
 
     for (qint64 k = startK; k < static_cast<qint64>(unionPw.size()); ++k) {
         if (takeGapCancel() || m_fatal.load() || m_progressWriteFailed.load() || m_stopAll.load())
+            break;
+
+        // 检查是否所有目标均已解决（已猜中或候选已试完）：全部跳过则自然结束
+        bool anyRemaining = false;
+        for (const auto& t : m_targets) {
+            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+                continue;
+            if (t.progress->cursor < static_cast<qint64>(t.unionIdx.size())) {
+                anyRemaining = true;
+                break;
+            }
+        }
+        if (!anyRemaining)
             break;
 
         // 收集本轮任务（等价于串行的「游标落后就补齐到当前并集位置」逻辑）
@@ -1594,6 +1633,20 @@ void OnlineGuessRunner::run()
         for (qint64 k = startK; k < static_cast<qint64>(unionPw.size()); ++k) {
             if (takeGapCancel() || m_fatal.load() || m_progressWriteFailed.load() || m_stopAll.load())
                 break;
+
+            // 检查是否所有目标均已解决（已猜中或候选已试完）：全部跳过则自然结束
+            bool anyRemaining = false;
+            for (const auto& t : m_targets) {
+                if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+                    continue;
+                if (t.progress->cursor < static_cast<qint64>(t.unionIdx.size())) {
+                    anyRemaining = true;
+                    break;
+                }
+            }
+            if (!anyRemaining)
+                break;
+
             for (auto& t : m_targets) {
                 if (m_fatal || m_progressWriteFailed || m_cancel.load() || m_stopAll.load())
                     break;

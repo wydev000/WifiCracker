@@ -108,6 +108,9 @@ public:
     /// 获取已破解结果（跑包过程中实时更新 WIFI 列表状态）
     const std::vector<CrackResult>& crackedResults() const;
 
+    /// 将 hashcat 输出的英文剩余时间（例如 "1 min, 24 secs"）转换为中文显示（"1 分 24 秒"）
+    static QString translateEta(const QString& raw);
+
 signals:
     /// 阶段/进度变化（主线程接收）
     void progressChanged(PipelineStage stage, const QString& msg);

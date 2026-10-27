@@ -22,6 +22,7 @@ namespace wifitools {
 class OnlineInterfaceModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
+    Q_PROPERTY(bool allChecked READ allChecked NOTIFY checkedChanged)
 public:
     enum Roles {
         NameRole = Qt::UserRole + 1,
@@ -52,6 +53,7 @@ public:
     Q_INVOKABLE void setChecked(int row, bool checked);
     /// 全选 / 全不选
     Q_INVOKABLE void checkAll(bool checked);
+    bool allChecked() const;
 
     /// label 口径集中一处：description || name || "-"
     static QString labelOf(const QString& name, const QString& description);

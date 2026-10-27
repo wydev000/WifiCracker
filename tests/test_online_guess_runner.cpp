@@ -205,6 +205,7 @@ OnlineGuessConfig baseConfig(const QTemporaryDir& dir, const QStringList& dict)
     cfg.retryCount = 0;
     cfg.retryIntervalMs = 0;
     cfg.resumeEnabled = false;
+    cfg.rememberAndConnect = false;
     return cfg;
 }
 
@@ -259,6 +260,8 @@ private slots:
         QCOMPARE(OnlineGuessRunner::formatEta(45), QStringLiteral("约 45 秒"));
         QCOMPARE(OnlineGuessRunner::formatEta(125), QStringLiteral("约 2 分 5 秒"));
         QCOMPARE(OnlineGuessRunner::formatEta(3725), QStringLiteral("约 1 小时 2 分"));
+        QCOMPARE(OnlineGuessRunner::formatEta(90000), QStringLiteral("约 1 天 1 小时"));
+        QCOMPARE(OnlineGuessRunner::formatEta(-1), QStringLiteral("—"));
         QVERIFY(OnlineGuessRunner::isConnectedState("connected"));
         QVERIFY(OnlineGuessRunner::isConnectedState("已连接"));
         QVERIFY(OnlineGuessRunner::isConnectedState("已連線"));
@@ -456,6 +459,24 @@ private slots:
         QCOMPARE(h.fake.lastConnectProfile, profile);
         QCOMPARE(h.fake.lastDeleteProfile, profile);
         QCOMPARE(h.fake.lastConnectSsid, QStringLiteral("TestNet"));
+    }
+
+    /// 用户诉求：开启 rememberAndConnect 时，猜中后将正式 profile 写入系统并保持连接，临时 profile 安全删除。
+    void crackedRemembersProfileAndConnects()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-11111"});
+        cfg.rememberAndConnect = true;
+        QCOMPARE(h.run(cfg), 0);
+        // 产生 2 次写入：第 1 次是临时 WiFiTools-xxx，第 2 次是正式 TestNet
+        QCOMPARE(h.fake.writeCalls.load(), 2);
+        QCOMPARE(h.fake.lastWriteProfile, QStringLiteral("TestNet"));
+        QCOMPARE(h.fake.lastConnectProfile, QStringLiteral("TestNet"));
+        // 临时 profile 必须被删除
+        QVERIFY(h.fake.lastDeleteProfile.startsWith(QStringLiteral("WiFiTools-")));
+        // 正式 profile 绝不能被误删
+        QVERIFY(h.fake.lastDeleteProfile != QStringLiteral("TestNet"));
     }
 
     /// P1-6 + P2-1：猜中即进度到 100%，结果按 BSSID 落盘，二次运行不重复追加。
