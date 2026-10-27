@@ -18,8 +18,66 @@ ColumnLayout {
     property string namePrefix: "dict"
     property bool showCheck: true
     property bool showSize: true
+    property real colWidthSize: 90
     property string emptyHint: qsTr("尚未添加文件或目录")
     property bool running: false
+
+    // ── 表头列宽调节把手组件 (HeaderResizer) ──
+    component HeaderResizer: Item {
+        id: resizer
+        width: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: -4
+        z: 50
+
+        property real minVal: 50
+        property real maxVal: 260
+        property real defaultVal: 90
+        property bool invert: true
+        property real currentVal: 90
+        signal valueChanged(real newVal)
+        signal resetDefault
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: resizerMouse.pressed || resizerMouse.containsMouse ? 2 : 1
+            height: parent.height - 8
+            radius: 1
+            color: resizerMouse.pressed || resizerMouse.containsMouse ? root.themeManager.accent : root.themeManager.border
+            opacity: resizerMouse.pressed || resizerMouse.containsMouse ? 1.0 : 0.35
+        }
+
+        MouseArea {
+            id: resizerMouse
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            hoverEnabled: true
+            preventStealing: true
+
+            property real startRootX: 0
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                let p = mapToItem(tableHeaderRect, mouse.x, mouse.y)
+                startRootX = p.x
+                startWidth = resizer.currentVal
+            }
+
+            onPositionChanged: mouse => {
+                if (pressed) {
+                    let p = mapToItem(tableHeaderRect, mouse.x, mouse.y)
+                    let delta = p.x - startRootX
+                    let target = resizer.invert ? (startWidth - delta) : (startWidth + delta)
+                    let clamped = Math.max(resizer.minVal, Math.min(resizer.maxVal, target))
+                    resizer.valueChanged(clamped)
+                }
+            }
+
+            onDoubleClicked: resizer.resetDefault()
+        }
+    }
 
     signal addFile()
     signal addDir()
@@ -116,38 +174,108 @@ ColumnLayout {
         }
     }
 
-    // ── 表头：固定在列表上方，不随内容滚动（对照 DictionaryPanel.headerRow；
-    // ListView.header 会随内容滚走，不能当固定表头用）
+    // ── 表头：固定在列表上方，不随内容滚动（包过滤风格，支持列宽调节） ──
     Rectangle {
+        id: tableHeaderRect
         Layout.fillWidth: true
-        Layout.preferredHeight: 24
-        Layout.maximumHeight: 24
-        Layout.minimumHeight: 24
-        color: "transparent"
+        implicitHeight: 32
+        radius: root.themeManager.radiusSmall
+        color: root.themeManager.isDark ? "#201E26" : "#EDE7F1"
+        border.width: 1
+        border.color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+        clip: true
+
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             spacing: 8
-            Item { Layout.preferredWidth: 24; visible: root.showCheck }
-            Label {
-                text: qsTr("文件")
-                font.bold: true
-                font.pixelSize: 11
-                color: root.themeManager.textSecondary
+
+            // 勾选列
+            Item {
+                Layout.preferredWidth: 24
+                Layout.fillHeight: true
+                visible: root.showCheck
+
+                ModernCheck {
+                    anchors.centerIn: parent
+                    themeManager: root.themeManager
+                    checked: root.model && root.model.allEnabled !== undefined ? root.model.allEnabled : false
+                    enabled: !root.running && listView.count > 0
+                    visible: root.model && typeof root.model.selectAll === "function"
+                    onToggled: {
+                        if (root.model && typeof root.model.selectAll === "function")
+                            root.model.selectAll(checked)
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("全选 / 全不选字典")
+                }
+            }
+
+            // 文件名列
+            Item {
                 Layout.fillWidth: true
-                elide: Text.ElideRight
+                Layout.fillHeight: true
+                clip: true
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 0
+                    anchors.rightMargin: 6
+
+                    Label {
+                        Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                        text: qsTr("文件")
+                        font.bold: false
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                    }
+                }
+
+                HeaderResizer {
+                    visible: root.showSize
+                    invert: true
+                    minVal: 50
+                    maxVal: 260
+                    defaultVal: 90
+                    currentVal: root.colWidthSize
+                    onValueChanged: val => root.colWidthSize = val
+                    onResetDefault: root.colWidthSize = 90
+                }
             }
-            Label {
-                text: qsTr("大小")
-                font.bold: true
-                font.pixelSize: 11
-                color: root.themeManager.textSecondary
+
+            // 大小列
+            Item {
+                Layout.preferredWidth: root.colWidthSize
+                Layout.minimumWidth: root.colWidthSize
+                Layout.maximumWidth: root.colWidthSize
+                Layout.fillHeight: true
                 visible: root.showSize
-                Layout.preferredWidth: 80
-                horizontalAlignment: Text.AlignRight
+                clip: true
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 0
+
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: qsTr("大小")
+                        font.bold: false
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                    }
+                }
             }
-            Item { Layout.preferredWidth: 24 }
+
+            // 删除按钮占位
+            Item {
+                Layout.preferredWidth: 24
+                Layout.fillHeight: true
+            }
         }
     }
 
@@ -242,7 +370,9 @@ ColumnLayout {
                             return root.formatSize(model.size)
                         }
                         visible: root.showSize
-                        Layout.preferredWidth: 80
+                        Layout.preferredWidth: root.colWidthSize
+                        Layout.minimumWidth: root.colWidthSize
+                        Layout.maximumWidth: root.colWidthSize
                         horizontalAlignment: Text.AlignRight
                         font.pixelSize: 11
                         color: model.state === "ok" ? root.themeManager.textSecondary

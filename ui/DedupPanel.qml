@@ -48,6 +48,65 @@ ColumnLayout {
     property int fileOpenRequests: 0
     property int folderOpenRequests: 0
     property int outFolderOpenRequests: 0
+    property real colWidthCounts: 110
+    property real colWidthStatus: 80
+
+    // ── 表头列宽调节把手组件 (HeaderResizer) ──
+    component HeaderResizer: Item {
+        id: resizer
+        width: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: -4
+        z: 50
+
+        property real minVal: 40
+        property real maxVal: 400
+        property real defaultVal: 100
+        property bool invert: false
+        property real currentVal: 100
+        signal valueChanged(real newVal)
+        signal resetDefault
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: resizerMouse.pressed || resizerMouse.containsMouse ? 2 : 1
+            height: parent.height - 8
+            radius: 1
+            color: resizerMouse.pressed || resizerMouse.containsMouse ? root.themeManager.accent : root.themeManager.border
+            opacity: resizerMouse.pressed || resizerMouse.containsMouse ? 1.0 : 0.35
+        }
+
+        MouseArea {
+            id: resizerMouse
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            hoverEnabled: true
+            preventStealing: true
+
+            property real startRootX: 0
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                let p = mapToItem(tableHeaderRect, mouse.x, mouse.y)
+                startRootX = p.x
+                startWidth = resizer.currentVal
+            }
+
+            onPositionChanged: mouse => {
+                if (pressed) {
+                    let p = mapToItem(tableHeaderRect, mouse.x, mouse.y)
+                    let delta = p.x - startRootX
+                    let target = resizer.invert ? (startWidth - delta) : (startWidth + delta)
+                    let clamped = Math.max(resizer.minVal, Math.min(resizer.maxVal, target))
+                    resizer.valueChanged(clamped)
+                }
+            }
+
+            onDoubleClicked: resizer.resetDefault()
+        }
+    }
 
     // Q-D1：三组 RadioButton 互斥由 ButtonGroup 保证；选中态 checked 为单向绑定
     // （model→view），回写只走 onClicked（view→model），避免 checked↔属性
@@ -765,37 +824,117 @@ ColumnLayout {
                         // 结果摘要表：表头 + 列表（高度由 Layout 保证，不再套框）
                         SectionSubTitle { text: qsTr("结果摘要") }
                         // 表头固定在列表上方（ListView.header 会随内容滚走，不能当表头用）
-                        RowLayout {
+                        Rectangle {
+                            id: tableHeaderRect
                             Layout.fillWidth: true
-                            spacing: 8
-                            Label {
-                                text: qsTr("文件")
-                                font.bold: true
-                                font.pixelSize: 11
-                                color: root.themeManager.textSecondary
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                text: qsTr("总行/保留/剔除")
-                                font.bold: true
-                                font.pixelSize: 11
-                                color: root.themeManager.textSecondary
-                                Layout.preferredWidth: 110
-                                horizontalAlignment: Text.AlignRight
-                                elide: Text.ElideRight
-                                ToolTip.text: qsTr("总行数 / 去重后保留 / 被剔除的重复行")
-                                ToolTip.visible: resHeaderHover.hovered
-                                ToolTip.delay: 500
-                                HoverHandler { id: resHeaderHover }
-                            }
-                            Label {
-                                text: qsTr("状态")
-                                font.bold: true
-                                font.pixelSize: 11
-                                color: root.themeManager.textSecondary
-                                Layout.preferredWidth: 80
-                                horizontalAlignment: Text.AlignRight
+                            implicitHeight: 32
+                            radius: root.themeManager.radiusSmall
+                            color: root.themeManager.isDark ? "#201E26" : "#EDE7F1"
+                            border.width: 1
+                            border.color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+                            clip: true
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 8
+
+                                // Col 1: 文件
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    clip: true
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 0
+                                        anchors.rightMargin: 6
+
+                                        Label {
+                                            Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                            text: qsTr("文件")
+                                            font.bold: false
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                        }
+                                    }
+
+                                    HeaderResizer {
+                                        invert: true
+                                        minVal: 70
+                                        maxVal: 240
+                                        defaultVal: 110
+                                        currentVal: root.colWidthCounts
+                                        onValueChanged: val => root.colWidthCounts = val
+                                        onResetDefault: root.colWidthCounts = 110
+                                    }
+                                }
+
+                                // Col 2: 总行/保留/剔除
+                                Item {
+                                    Layout.preferredWidth: root.colWidthCounts
+                                    Layout.minimumWidth: root.colWidthCounts
+                                    Layout.maximumWidth: root.colWidthCounts
+                                    Layout.fillHeight: true
+                                    clip: true
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 4
+                                        anchors.rightMargin: 4
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignRight
+                                            text: qsTr("总行/保留/剔除")
+                                            font.bold: false
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                            ToolTip.text: qsTr("总行数 / 去重后保留 / 被剔除的重复行")
+                                            ToolTip.visible: resHeaderHover.hovered
+                                            ToolTip.delay: 500
+                                            HoverHandler { id: resHeaderHover }
+                                        }
+                                    }
+
+                                    HeaderResizer {
+                                        invert: true
+                                        minVal: 50
+                                        maxVal: 180
+                                        defaultVal: 80
+                                        currentVal: root.colWidthStatus
+                                        onValueChanged: val => root.colWidthStatus = val
+                                        onResetDefault: root.colWidthStatus = 80
+                                    }
+                                }
+
+                                // Col 3: 状态
+                                Item {
+                                    Layout.preferredWidth: root.colWidthStatus
+                                    Layout.minimumWidth: root.colWidthStatus
+                                    Layout.maximumWidth: root.colWidthStatus
+                                    Layout.fillHeight: true
+                                    clip: true
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 4
+                                        anchors.rightMargin: 0
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignRight
+                                            text: qsTr("状态")
+                                            font.bold: false
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                        }
+                                    }
+                                }
                             }
                         }
                         Item {
@@ -848,7 +987,9 @@ ColumnLayout {
                                             text: qsTr("%1/%2/%3").arg(modelData.total || 0).arg(modelData.kept || 0).arg(modelData.removed || 0)
                                             font.pixelSize: 11
                                             color: root.themeManager.textSecondary
-                                            Layout.preferredWidth: 110
+                                            Layout.preferredWidth: root.colWidthCounts
+                                            Layout.minimumWidth: root.colWidthCounts
+                                            Layout.maximumWidth: root.colWidthCounts
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
                                             ToolTip.text: qsTr("总行数 / 去重后保留 / 被剔除的重复行")
@@ -860,7 +1001,9 @@ ColumnLayout {
                                             text: modelData.status || ""
                                             font.pixelSize: 11
                                             color: root.statusColor(modelData.status)
-                                            Layout.preferredWidth: 80
+                                            Layout.preferredWidth: root.colWidthStatus
+                                            Layout.minimumWidth: root.colWidthStatus
+                                            Layout.maximumWidth: root.colWidthStatus
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
                                             ToolTip.text: modelData.status || ""

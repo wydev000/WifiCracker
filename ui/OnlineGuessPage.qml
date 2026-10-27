@@ -1,10 +1,9 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import WifiTools
-
-pragma ComponentBehavior: Bound
 
 // 在线猜密码页：TabBar + StackLayout 多页签（对标 CrackWorkspace）。
 // 页 0「WiFi」：左（WIFI 列表 + 操作栏 + 进度上下叠）+ 右（网卡/猜测选项上下叠卡）；页 1「字典」；页 2「日志」。
@@ -23,9 +22,134 @@ Item {
     property bool running: false
     property bool paused: false
     property bool isAdmin: true
-    property bool showPasswords: false
     property string progressInfo: qsTr("进度 0/0")
     property string resultInfo: qsTr("已猜中 0 个")
+
+    // 名字掩码全局开关（表头小眼睛 👁 切换，隐藏后半部分防泄露，与跑包列表一致）
+    property bool maskNames: false
+
+    // 密码掩码全局开关（表头小眼睛 👁 切换，与跑包列表一致）
+    property bool maskPasswords: false
+
+    // MAC 掩码全局开关（表头小眼睛 👁 切换，与跑包列表一致）
+    property bool maskMacs: false
+
+    // 脱敏名称展示（隐藏后半部分，保留前半部分用于辨识，防敏感泄露）
+    function maskedName(name) {
+        if (!name)
+            return "";
+        let len = name.length;
+        if (len <= 2)
+            return name.charAt(0) + "•••";
+        let keepLen = Math.max(1, Math.ceil(len / 2));
+        return name.substring(0, keepLen) + "•••";
+    }
+
+    // 脱敏 MAC 地址展示（隐藏前面全部字母，保留末尾两位用于区分，防硬件泄露）
+    function maskedMac(mac) {
+        if (!mac || mac.length < 17)
+            return "••:••:••:••:••:••";
+        return "••:••:••:••:••:" + mac.substring(15);
+    }
+
+    // 精简认证与加密方式（如 WPA2、WPA3、WPA2/WPA3、开放 等）
+    function formatAuth(auth, enc) {
+        if (!auth || auth === "-")
+            return enc && enc !== "-" ? enc : "-";
+        let a = auth.toUpperCase();
+        let e = (enc || "").toUpperCase();
+        let res = "";
+        if (a.includes("WPA3")) {
+            if (a.includes("WPA2"))
+                res = "WPA2/WPA3";
+            else
+                res = "WPA3";
+        } else if (a.includes("WPA2")) {
+            res = "WPA2";
+        } else if (a.includes("WPA")) {
+            res = "WPA";
+        } else if (a.includes("OPEN") || a.includes("开放")) {
+            return qsTr("开放");
+        } else {
+            res = auth;
+        }
+
+        if (a.includes("ENTERPRISE") || a.includes("企业"))
+            res += " (企业)";
+
+        if (e.includes("TKIP"))
+            res += " / TKIP";
+
+        return res;
+    }
+
+    // ── 在线猜密码 WiFi 表格各列宽度（紧凑精炼，支持拖拽调节与双击复位） ──
+    property real colWidthWifiCheck: 38
+    property real colWidthWifiSsid: 140
+    property real colWidthWifiPassword: 160
+    property real colWidthWifiBssid: 125
+    property real colWidthWifiSignal: 55
+    property real colWidthWifiChannel: 65
+    property real colWidthWifiAuth: 75
+    property real colWidthWifiStatus: 95
+    readonly property real totalWifiTableWidth: colWidthWifiCheck + colWidthWifiSsid + colWidthWifiPassword + colWidthWifiBssid + colWidthWifiSignal + colWidthWifiChannel + colWidthWifiAuth + colWidthWifiStatus + 16
+
+    // ── 表头列宽调节把手组件 (HeaderResizer) ──
+    component HeaderResizer: Item {
+        id: resizer
+        width: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: -4
+        z: 50
+
+        property real minVal: 40
+        property real maxVal: 400
+        property real defaultVal: 100
+        property bool invert: false
+        property real currentVal: 100
+        signal valueChanged(real newVal)
+        signal resetDefault
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: resizerMouse.pressed || resizerMouse.containsMouse ? 2 : 1
+            height: parent.height - 8
+            radius: 1
+            color: resizerMouse.pressed || resizerMouse.containsMouse ? root.themeManager.accent : root.themeManager.border
+            opacity: resizerMouse.pressed || resizerMouse.containsMouse ? 1.0 : 0.35
+        }
+
+        MouseArea {
+            id: resizerMouse
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            hoverEnabled: true
+            preventStealing: true
+
+            property real startRootX: 0
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                let p = mapToItem(wifiTableHeaderRect, mouse.x, mouse.y);
+                startRootX = p.x;
+                startWidth = resizer.currentVal;
+            }
+
+            onPositionChanged: mouse => {
+                if (pressed) {
+                    let p = mapToItem(wifiTableHeaderRect, mouse.x, mouse.y);
+                    let delta = p.x - startRootX;
+                    let target = resizer.invert ? (startWidth - delta) : (startWidth + delta);
+                    let clamped = Math.max(resizer.minVal, Math.min(resizer.maxVal, target));
+                    resizer.valueChanged(clamped);
+                }
+            }
+
+            onDoubleClicked: resizer.resetDefault()
+        }
+    }
 
     readonly property alias onlineProgress: onlineProgressArea
     readonly property alias onlineResumeDialog: resumeDialog
@@ -35,56 +159,74 @@ Item {
     readonly property alias onlineDictModel: dictModel
     property alias currentIndex: guessTabBar.currentIndex
 
-    OnlineInterfaceModel { id: ifaceModel }
-    OnlineWifiModel { id: wifiModel }
-    DictionaryListModel { id: dictModel }
-    LogListModel { id: onlineLog }
+    OnlineInterfaceModel {
+        id: ifaceModel
+    }
+    OnlineWifiModel {
+        id: wifiModel
+    }
+    DictionaryListModel {
+        id: dictModel
+    }
+    LogListModel {
+        id: onlineLog
+    }
 
     // 在线字典恢复中标志：恢复时跳过自动保存（与跑包页 loadingDicts 同式）
     property bool loadingOnlineDicts: false
 
     function saveOnlineDictList() {
         if (loadingOnlineDicts)
-            return
-        AppConfig.onlineDictionaryEntries = dictModel.allEntries()
-        AppConfig.saveDefault()
+            return;
+        AppConfig.onlineDictionaryEntries = dictModel.allEntries();
+        AppConfig.saveDefault();
     }
 
     // ── 在线字典变化 → 自动保存到配置（启动恢复时跳过，与跑包页字典互不干扰）──
     Connections {
         target: dictModel
-        function onRowsInserted() { root.saveOnlineDictList() }
-        function onRowsRemoved() { root.saveOnlineDictList() }
-        function onRowsMoved() { root.saveOnlineDictList() }
-        function onModelReset() { root.saveOnlineDictList() }
-        function onDataChanged() { root.saveOnlineDictList() }
+        function onRowsInserted() {
+            root.saveOnlineDictList();
+        }
+        function onRowsRemoved() {
+            root.saveOnlineDictList();
+        }
+        function onRowsMoved() {
+            root.saveOnlineDictList();
+        }
+        function onModelReset() {
+            root.saveOnlineDictList();
+        }
+        function onDataChanged() {
+            root.saveOnlineDictList();
+        }
     }
 
     OnlineScanBridge {
         id: scanBridge
         onInterfacesReady: (maps, errorText, locationPermission) => {
             if (locationPermission)
-                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2)
+                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2);
             if (errorText !== "") {
-                root.appendLog(qsTr("[错误] 网卡刷新失败：") + errorText, 3)
-                return
+                root.appendLog(qsTr("[错误] 网卡刷新失败：") + errorText, 3);
+                return;
             }
-            ifaceModel.setInterfaceMaps(maps)
+            ifaceModel.setInterfaceMaps(maps);
             if (maps.length === 0)
-                root.appendLog(qsTr("[警告] 未发现可用无线网卡"), 2)
+                root.appendLog(qsTr("[警告] 未发现可用无线网卡"), 2);
             else
-                root.appendLog(qsTr("发现 ") + maps.length + qsTr(" 个网卡"), 0)
+                root.appendLog(qsTr("发现 ") + maps.length + qsTr(" 个网卡"), 0);
         }
         onNetworksReady: (maps, errorText, locationPermission) => {
             if (locationPermission)
-                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2)
+                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2);
             if (errorText !== "") {
-                root.appendLog(qsTr("[错误] WiFi 扫描失败：") + errorText, 3)
-                return
+                root.appendLog(qsTr("[错误] WiFi 扫描失败：") + errorText, 3);
+                return;
             }
-            wifiModel.setNetworkMaps(maps)
-            root.loadCrackedRecords()
-            root.appendLog(qsTr("扫描到 ") + maps.length + qsTr(" 个 WiFi"), 0)
+            wifiModel.setNetworkMaps(maps);
+            root.loadCrackedRecords();
+            root.appendLog(qsTr("扫描到 ") + maps.length + qsTr(" 个 WiFi"), 0);
         }
     }
 
@@ -95,15 +237,15 @@ Item {
         fileMode: FileDialog.OpenFiles
         nameFilters: ["字典文件 (*.txt *.dic *.lst)", "所有文件 (*.*)"]
         function openAtSaved() {
-            currentFolder = "file:///" + AppConfig.workDir
-            open()
+            currentFolder = "file:///" + AppConfig.workDir;
+            open();
         }
         onAccepted: {
-            let paths = []
+            let paths = [];
             for (const url of selectedFiles)
-                paths.push(url.toString())
+                paths.push(url.toString());
             if (paths.length > 0)
-                dictModel.addPaths(paths)
+                dictModel.addPaths(paths);
         }
     }
 
@@ -111,65 +253,65 @@ Item {
         id: onlineDictFolderDialog
         title: qsTr("选择字典文件夹")
         function openAtSaved() {
-            currentFolder = "file:///" + AppConfig.workDir
-            open()
+            currentFolder = "file:///" + AppConfig.workDir;
+            open();
         }
         onAccepted: {
-            const dir = selectedFolder.toString()
+            const dir = selectedFolder.toString();
             if (dir.length > 0)
-                dictModel.addPaths([dir])
+                dictModel.addPaths([dir]);
         }
     }
 
     function appendLog(line, level) {
-        onlineLog.append(line, level)
+        onlineLog.append(line, level);
     }
 
     function markCracked(bssid, ssid, password) {
-        wifiModel.setCracked(bssid, ssid, password)
+        wifiModel.setCracked(bssid, ssid, password);
     }
 
     // 进度/结果概览：进度文件是「每 WiFi 游标」，不是历史累计组合数。
     function refreshProgress() {
-        const s = scanBridge.progressSummary(AppConfig.onlineProgressFile)
-        root.progressInfo = qsTr("进度 ") + s.traversed + "/" + s.total
-        root.resultInfo = qsTr("已猜中 ") + scanBridge.resultCount(AppConfig.onlineResultFile) + qsTr(" 个")
+        const s = scanBridge.progressSummary(AppConfig.onlineProgressFile);
+        root.progressInfo = qsTr("进度 ") + s.traversed + "/" + s.total;
+        root.resultInfo = qsTr("已猜中 ") + scanBridge.resultCount(AppConfig.onlineResultFile) + qsTr(" 个");
     }
 
     // 启动时把 已猜中.txt 回灌绿标（按 BSSID，不按 SSID）
     function loadCrackedRecords() {
-        wifiModel.applyCrackedRecords(scanBridge.resultRecords(AppConfig.onlineResultFile))
+        wifiModel.applyCrackedRecords(scanBridge.resultRecords(AppConfig.onlineResultFile));
     }
 
     function setPanelStatus(s) {
-        root.onlineProgress.statusText = s
+        root.onlineProgress.statusText = s;
     }
 
     function startGuess() {
         if (root.running)
-            return
-        const ifaces = ifaceModel.checkedInterfaces()
+            return;
+        const ifaces = ifaceModel.checkedInterfaces();
         if (ifaces.length === 0) {
-            root.setPanelStatus(qsTr("请先勾选网卡"))
-            root.appendLog(qsTr("[警告] 未勾选网卡，无法开始"), 2)
-            return
+            root.setPanelStatus(qsTr("请先勾选网卡"));
+            root.appendLog(qsTr("[警告] 未勾选网卡，无法开始"), 2);
+            return;
         }
-        const targets = wifiModel.checkedTargets()
+        const targets = wifiModel.checkedTargets();
         if (targets.length === 0) {
-            root.setPanelStatus(qsTr("请先勾选 WiFi"))
-            root.appendLog(qsTr("[警告] 未勾选 WiFi，无法开始"), 2)
-            return
+            root.setPanelStatus(qsTr("请先勾选 WiFi"));
+            root.appendLog(qsTr("[警告] 未勾选 WiFi，无法开始"), 2);
+            return;
         }
-        const dicts = dictModel.enabledPaths()
+        const dicts = dictModel.enabledPaths();
         if (dicts.length === 0) {
-            root.setPanelStatus(qsTr("请先添加并勾选字典"))
-            root.appendLog(qsTr("[警告] 未勾选字典，无法开始"), 2)
-            return
+            root.setPanelStatus(qsTr("请先添加并勾选字典"));
+            root.appendLog(qsTr("[警告] 未勾选字典，无法开始"), 2);
+            return;
         }
         // 校验通过后才要求 Runner 就绪（Main.qml 常驻注入；缺失只记日志）
         if (!root.guessRunner) {
-            root.appendLog(qsTr("[错误] 猜密码任务未就绪"), 3)
-            return
+            root.appendLog(qsTr("[错误] 猜密码任务未就绪"), 3);
+            return;
         }
         root.guessRunner.setConfigMap({
             "interfaces": ifaces,
@@ -188,50 +330,50 @@ Item {
             "retryCount": retrySpin.value,
             "loopOrder": loopCombo.currentIndex === 1 ? "wifiOuter" : "passwordOuter",
             "stopOnFirstSuccess": stopCheck.checked
-        })
+        });
         // 有可续跑进度 → 弹窗询问（保持对话框内，确认后 Runner 侧从进度位置继续）
         if (root.guessRunner.hasResumableProgress()) {
-            resumeDialog.infoText = root.guessRunner.resumeInfoText()
-            resumeDialog.open()
-            return
+            resumeDialog.infoText = root.guessRunner.resumeInfoText();
+            resumeDialog.open();
+            return;
         }
-        root.beginRun(false)
+        root.beginRun(false);
     }
 
     function beginRun(resume) {
         // 对话框回调与 startGuess 之间 Runner 可能被 Main.qml 卸载：空 guard 保底
         if (!root.guessRunner)
-            return
+            return;
         // 续跑选“否”= 丢弃旧进度从头计；选“是”= Runner 侧从进度位置继续
         if (resume)
-            root.guessRunner.setResumeEnabled(true)
+            root.guessRunner.setResumeEnabled(true);
         else
-            root.guessRunner.discardProgress()
-        root.guessRunner.start()
-        root.paused = false
-        root.running = true
-        root.setPanelStatus(qsTr("运行中"))
+            root.guessRunner.discardProgress();
+        root.guessRunner.start();
+        root.paused = false;
+        root.running = true;
+        root.setPanelStatus(qsTr("运行中"));
     }
 
     function togglePause() {
         if (!root.running || !root.guessRunner)
-            return
+            return;
         // 按方案1：暂停只拦下一次尝试，当前 netsh 走完超时/出结果；
         // 立即给反馈（状态格 + 日志），不干等。
-        const toPause = !root.paused
-        root.guessRunner.setPaused(toPause)
-        root.paused = toPause
+        const toPause = !root.paused;
+        root.guessRunner.setPaused(toPause);
+        root.paused = toPause;
         if (toPause) {
-            root.setPanelStatus(qsTr("正在暂停（等当前尝试结束）…"))
-            root.appendLog(qsTr("已请求暂停：当前尝试结束后停住，可按恢复继续"), 0)
+            root.setPanelStatus(qsTr("正在暂停（等当前尝试结束）…"));
+            root.appendLog(qsTr("已请求暂停：当前尝试结束后停住，可按恢复继续"), 0);
         } else {
-            root.appendLog(qsTr("已恢复"), 0)
+            root.appendLog(qsTr("已恢复"), 0);
         }
     }
 
     function cancelGuess() {
         if (root.guessRunner)
-            root.guessRunner.cancel()
+            root.guessRunner.cancel();
     }
 
     // 续跑确认框：三态——继续上次 / 从头开始 / 取消（不是「是/否」二选一）
@@ -260,16 +402,16 @@ Item {
                 objectName: "onlineResumeContinueButton"
                 text: qsTr("继续上次")
                 onClicked: {
-                    resumeDialog.close()
-                    root.beginRun(true)
+                    resumeDialog.close();
+                    root.beginRun(true);
                 }
             }
             Button {
                 objectName: "onlineResumeRestartButton"
                 text: qsTr("从头开始")
                 onClicked: {
-                    resumeDialog.close()
-                    root.beginRun(false)
+                    resumeDialog.close();
+                    root.beginRun(false);
                 }
             }
             Button {
@@ -284,22 +426,22 @@ Item {
     Connections {
         target: root.guessRunner
         function onTargetStatusChanged(identity, ssid, status, tried, total, note) {
-            wifiModel.setTargetStatus(identity, ssid, status, tried, total, note)
+            wifiModel.setTargetStatus(identity, ssid, status, tried, total, note);
         }
         function onAttemptFinished(identity, ssid, outcome, tried, total) {
-            wifiModel.setTargetStatus(identity, ssid, "", tried, total, "")
+            wifiModel.setTargetStatus(identity, ssid, "", tried, total, "");
         }
     }
 
     Component.onCompleted: {
-        root.isAdmin = scanBridge.isElevated()
-        root.loadCrackedRecords()
-        root.refreshProgress()
-        scanBridge.refreshInterfaces()
+        root.isAdmin = scanBridge.isElevated();
+        root.loadCrackedRecords();
+        root.refreshProgress();
+        scanBridge.refreshInterfaces();
         // 启动恢复：在线字典（路径 + 勾选，与跑包页字典互不干扰）
-        root.loadingOnlineDicts = true
-        dictModel.restoreFromEntries(AppConfig.onlineDictionaryEntries)
-        root.loadingOnlineDicts = false
+        root.loadingOnlineDicts = true;
+        dictModel.restoreFromEntries(AppConfig.onlineDictionaryEntries);
+        root.loadingOnlineDicts = false;
     }
 
     ColumnLayout {
@@ -322,38 +464,6 @@ Item {
             background: Rectangle {
                 radius: root.themeManager.radiusLarge
                 color: root.themeManager.surfaceAlt
-            }
-
-            component TabBtn: TabButton {
-                id: tabBtn
-                implicitHeight: 30
-                implicitWidth: 96
-                padding: 0
-                hoverEnabled: true
-                font.pixelSize: 13
-
-                contentItem: Text {
-                    text: tabBtn.text
-                    font: tabBtn.font
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    color: {
-                        if (tabBtn.checked) return root.themeManager.accent
-                        if (tabBtn.hovered) return root.themeManager.textPrimary
-                        return root.themeManager.textSecondary
-                    }
-                }
-                background: Rectangle {
-                    radius: root.themeManager.radiusMedium
-                    color: {
-                        if (tabBtn.down || tabBtn.checked) return root.themeManager.surfaceHover
-                        if (tabBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
-                                                           root.themeManager.textPrimary.g,
-                                                           root.themeManager.textPrimary.b, 0.06)
-                        return "transparent"
-                    }
-                }
             }
 
             TabBtn {
@@ -395,8 +505,7 @@ Item {
                 Layout.preferredWidth: adminBadgeLabel.implicitWidth + 20
                 Layout.alignment: Qt.AlignVCenter
                 radius: root.themeManager.radiusSmall
-                color: Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g,
-                               root.themeManager.warning.b, 0.14)
+                color: Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.14)
                 Label {
                     id: adminBadgeLabel
                     anchors.centerIn: parent
@@ -406,7 +515,9 @@ Item {
                     ToolTip.text: qsTr("扫描可用，但连接可能失败；需管理员权限才稳")
                     ToolTip.visible: adminBadgeHover.hovered
                     ToolTip.delay: 600
-                    HoverHandler { id: adminBadgeHover }
+                    HoverHandler {
+                        id: adminBadgeHover
+                    }
                 }
             }
         }
@@ -455,25 +566,52 @@ Item {
                             spacing: 8
 
                             RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
                                 Label {
                                     text: qsTr("WIFI 列表")
                                     font.bold: true
                                     font.pixelSize: 14
                                     color: root.themeManager.textPrimary
                                 }
-                                Item { Layout.fillWidth: true }
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+                                TextField {
+                                    id: wifiFilter
+                                    objectName: "onlineWifiFilter"
+                                    Layout.preferredWidth: 140
+                                    implicitWidth: 140
+                                    implicitHeight: 24
+                                    font.pixelSize: 11
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    placeholderText: qsTr("过滤 SSID…")
+                                    enabled: !root.running
+                                    onTextChanged: wifiModel.filterText = text
+                                    ToolTip.text: qsTr("按名字过滤 WiFi 列表（只隐藏不取消勾选）")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: 1
+                                    Layout.preferredHeight: 16
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+                                }
                                 Button {
                                     objectName: "onlineScanButton"
                                     text: scanBridge.scanning ? qsTr("扫描中…") : qsTr("扫描")
                                     implicitHeight: 24
                                     enabled: !root.running && !scanBridge.scanning
                                     onClicked: {
-                                        const ifs = ifaceModel.checkedNames()
+                                        const ifs = ifaceModel.checkedNames();
                                         if (ifs.length === 0) {
-                                            root.appendLog(qsTr("[警告] 请先勾选网卡再扫描"), 2)
-                                            return
+                                            root.appendLog(qsTr("[警告] 请先勾选网卡再扫描"), 2);
+                                            return;
                                         }
-                                        scanBridge.scanNetworks(ifs)
+                                        scanBridge.scanNetworks(ifs);
                                     }
                                     ToolTip.text: qsTr("用已勾选网卡扫描周围 WiFi（需先勾网卡）")
                                     ToolTip.visible: hovered
@@ -481,93 +619,690 @@ Item {
                                 }
                             }
 
-                            TextField {
-                                id: wifiFilter
-                                objectName: "onlineWifiFilter"
+                            // ── WiFi 表格表头（包过滤风格，支持列宽拖拽、双击复位与横向同步滚动） ──
+                            Rectangle {
+                                id: wifiTableHeaderRect
                                 Layout.fillWidth: true
-                                implicitHeight: 26
-                                placeholderText: qsTr("过滤 SSID…")
-                                enabled: !root.running
-                                onTextChanged: wifiModel.filterText = text
-                                ToolTip.text: qsTr("按名字过滤 WiFi 列表（只隐藏不取消勾选）")
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 600
+                                implicitHeight: 32
+                                radius: root.themeManager.radiusSmall
+                                color: root.themeManager.isDark ? "#201E26" : "#EDE7F1"
+                                border.width: 1
+                                border.color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+                                clip: true
+
+                                Item {
+                                    id: wifiTableHeaderContent
+                                    x: -wifiView.contentX
+                                    width: Math.max(wifiTableHeaderRect.width, root.totalWifiTableWidth)
+                                    height: parent.height
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 0
+
+                                        // Col 1: 全选复选框
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiCheck
+                                            Layout.minimumWidth: root.colWidthWifiCheck
+                                            Layout.maximumWidth: root.colWidthWifiCheck
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            ModernCheck {
+                                                anchors.centerIn: parent
+                                                themeManager: root.themeManager
+                                                enabled: !root.running && wifiView.count > 0
+                                                onToggled: {
+                                                    for (let i = 0; i < wifiModel.rowCount(); ++i)
+                                                        wifiModel.setChecked(i, checked);
+                                                }
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: qsTr("全选 / 全不选 WiFi 目标")
+                                            }
+                                        }
+
+                                        // Col 2: WIFI 名称 (SSID)
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiSsid
+                                            Layout.minimumWidth: root.colWidthWifiSsid
+                                            Layout.maximumWidth: root.colWidthWifiSsid
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+
+                                                Label {
+                                                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                    text: qsTr("WIFI 名称 (SSID)")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+
+                                                Button {
+                                                    flat: true
+                                                    implicitWidth: 20
+                                                    implicitHeight: 20
+                                                    padding: 0
+                                                    text: root.maskNames ? "🙈" : "👁"
+                                                    font.pixelSize: 11
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.text: root.maskNames ? qsTr("点击显示完整名称") : qsTr("点击掩码隐藏后半部分防截屏泄露")
+                                                    onClicked: root.maskNames = !root.maskNames
+                                                }
+
+                                                Item {
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 90
+                                                maxVal: 350
+                                                defaultVal: 140
+                                                currentVal: root.colWidthWifiSsid
+                                                onValueChanged: val => root.colWidthWifiSsid = val
+                                                onResetDefault: root.colWidthWifiSsid = 140
+                                            }
+                                        }
+
+                                        // Col 3: 密码
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiPassword
+                                            Layout.minimumWidth: root.colWidthWifiPassword
+                                            Layout.maximumWidth: root.colWidthWifiPassword
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+
+                                                Label {
+                                                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                    text: qsTr("密码")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+
+                                                Button {
+                                                    flat: true
+                                                    implicitWidth: 20
+                                                    implicitHeight: 20
+                                                    padding: 0
+                                                    text: root.maskPasswords ? "🙈" : "👁"
+                                                    font.pixelSize: 11
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.text: root.maskPasswords ? qsTr("点击显示明文密码") : qsTr("点击掩码打码防泄露")
+                                                    onClicked: root.maskPasswords = !root.maskPasswords
+                                                }
+
+                                                Item {
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 60
+                                                maxVal: 220
+                                                defaultVal: 90
+                                                currentVal: root.colWidthWifiPassword
+                                                onValueChanged: val => root.colWidthWifiPassword = val
+                                                onResetDefault: root.colWidthWifiPassword = 90
+                                            }
+                                        }
+
+                                        // Col 4: 路由器 MAC (BSSID)
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiBssid
+                                            Layout.minimumWidth: root.colWidthWifiBssid
+                                            Layout.maximumWidth: root.colWidthWifiBssid
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+
+                                                Label {
+                                                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                    text: qsTr("路由器 MAC")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+
+                                                Button {
+                                                    flat: true
+                                                    implicitWidth: 20
+                                                    implicitHeight: 20
+                                                    padding: 0
+                                                    text: root.maskMacs ? "🙈" : "👁"
+                                                    font.pixelSize: 11
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.text: root.maskMacs ? qsTr("点击显示完整 MAC 地址") : qsTr("点击掩码打码防截屏泄露")
+                                                    onClicked: root.maskMacs = !root.maskMacs
+                                                }
+
+                                                Item {
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 90
+                                                maxVal: 200
+                                                defaultVal: 125
+                                                currentVal: root.colWidthWifiBssid
+                                                onValueChanged: val => root.colWidthWifiBssid = val
+                                                onResetDefault: root.colWidthWifiBssid = 125
+                                            }
+                                        }
+
+                                        // Col 5: 信号强度
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiSignal
+                                            Layout.minimumWidth: root.colWidthWifiSignal
+                                            Layout.maximumWidth: root.colWidthWifiSignal
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: qsTr("信号强度")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 40
+                                                maxVal: 100
+                                                defaultVal: 55
+                                                currentVal: root.colWidthWifiSignal
+                                                onValueChanged: val => root.colWidthWifiSignal = val
+                                                onResetDefault: root.colWidthWifiSignal = 55
+                                            }
+                                        }
+
+                                        // Col 6: 信道/频率
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiChannel
+                                            Layout.minimumWidth: root.colWidthWifiChannel
+                                            Layout.maximumWidth: root.colWidthWifiChannel
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: qsTr("信道/频率")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 45
+                                                maxVal: 120
+                                                defaultVal: 65
+                                                currentVal: root.colWidthWifiChannel
+                                                onValueChanged: val => root.colWidthWifiChannel = val
+                                                onResetDefault: root.colWidthWifiChannel = 65
+                                            }
+                                        }
+
+                                        // Col 7: 加密方式
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiAuth
+                                            Layout.minimumWidth: root.colWidthWifiAuth
+                                            Layout.maximumWidth: root.colWidthWifiAuth
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+
+                                                Label {
+                                                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                                                    text: qsTr("加密方式")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 50
+                                                maxVal: 140
+                                                defaultVal: 75
+                                                currentVal: root.colWidthWifiAuth
+                                                onValueChanged: val => root.colWidthWifiAuth = val
+                                                onResetDefault: root.colWidthWifiAuth = 75
+                                            }
+                                        }
+
+                                        // Col 8: 状态 (居中对齐)
+                                        Item {
+                                            Layout.preferredWidth: root.colWidthWifiStatus
+                                            Layout.minimumWidth: root.colWidthWifiStatus
+                                            Layout.maximumWidth: root.colWidthWifiStatus
+                                            Layout.fillHeight: true
+                                            clip: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: qsTr("状态")
+                                                    font.bold: false
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                                                }
+                                            }
+
+                                            HeaderResizer {
+                                                minVal: 60
+                                                maxVal: 180
+                                                defaultVal: 95
+                                                currentVal: root.colWidthWifiStatus
+                                                onValueChanged: val => root.colWidthWifiStatus = val
+                                                onResetDefault: root.colWidthWifiStatus = 95
+                                            }
+                                        }
+
+                                        // 末尾弹性空白，填充剩余宽度
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                        }
+                                    }
+                                }
                             }
 
-                            ListView {
-                                id: wifiView
-                                objectName: "onlineWifiListView"
+                            // ── 主体表格区域（带双向滚动条支持） ──
+                            Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                clip: true
-                                model: wifiModel
-                                delegate: RowLayout {
-                                    required property var model
-                                    required property int index
-                                    width: wifiView.width
-                                    height: 34
-                                    spacing: 6
-                                    ModernCheck {
-                                        themeManager: root.themeManager
-                                        checked: model.checked
-                                        enabled: !root.running
-                                        onToggled: wifiModel.setChecked(index, checked)
-                                        ToolTip.text: qsTr("勾选此 WiFi 作为猜密码目标（绿点=已连上过）")
-                                        ToolTip.visible: hovered
-                                        ToolTip.delay: 600
+
+                                ListView {
+                                    id: wifiView
+                                    objectName: "onlineWifiListView"
+                                    anchors.fill: parent
+                                    clip: true
+                                    spacing: 2
+                                    model: wifiModel
+                                    flickableDirection: root.totalWifiTableWidth > width ? Flickable.AutoFlickIfNeeded : Flickable.VerticalFlick
+                                    contentWidth: Math.max(width, root.totalWifiTableWidth)
+
+                                    ScrollBar.vertical: ScrollBar {
+                                        id: wifiVScroll
+                                        parent: wifiView.parent
+                                        anchors.top: wifiView.top
+                                        anchors.bottom: wifiHScroll.visible ? wifiHScroll.top : wifiView.bottom
+                                        anchors.left: wifiView.right
+                                        width: 8
+                                        policy: ScrollBar.AsNeeded
                                     }
-                                    Rectangle {
-                                        Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5
-                                        color: model.cracked ? root.themeManager.success
-                                                             : root.themeManager.textDisabled
+
+                                    ScrollBar.horizontal: ScrollBar {
+                                        id: wifiHScroll
+                                        parent: wifiView.parent
+                                        anchors.bottom: wifiView.bottom
+                                        anchors.left: wifiView.left
+                                        anchors.right: wifiView.right
+                                        height: 8
+                                        policy: root.totalWifiTableWidth > wifiView.width ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
                                     }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 0
-                                        Label {
-                                            text: model.ssid
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                            font.pixelSize: 12
-                                            color: model.cracked ? root.themeManager.success
-                                                                 : root.themeManager.textPrimary
+
+                                    delegate: Rectangle {
+                                        id: wifiRow
+                                        required property var model
+                                        required property int index
+                                        width: Math.max(wifiView.width, root.totalWifiTableWidth)
+                                        height: 32
+                                        radius: root.themeManager.radiusSmall
+                                        color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+
+                                        HoverHandler {
+                                            id: rowHover
                                         }
-                                        Label {
-                                            // BSSID 是身份键：同名 AP 靠它区分（缺 BSSID 时才退回 SSID）
-                                            text: {
-                                                let s = (model.bssid === "-" ? qsTr("无 BSSID") : model.bssid)
-                                                if (model.tried > 0)
-                                                    s += qsTr(" · 已试 ") + model.tried + "/" + model.total
-                                                if (model.cracked && model.password !== "")
-                                                    s += qsTr(" · ") + (root.showPasswords ? model.password : "••••••")
-                                                return s
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            spacing: 0
+
+                                            // Col 1: 勾选与指示灯
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiCheck
+                                                Layout.minimumWidth: root.colWidthWifiCheck
+                                                Layout.maximumWidth: root.colWidthWifiCheck
+                                                Layout.fillHeight: true
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 4
+                                                    anchors.rightMargin: 4
+                                                    spacing: 4
+
+                                                    ModernCheck {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        themeManager: root.themeManager
+                                                        checked: model.checked
+                                                        enabled: !root.running
+                                                        onToggled: wifiModel.setChecked(index, checked)
+                                                        ToolTip.text: qsTr("勾选此 WiFi 作为猜密码目标")
+                                                        ToolTip.visible: hovered
+                                                        ToolTip.delay: 600
+                                                    }
+
+                                                    Rectangle {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        width: 8
+                                                        height: 8
+                                                        radius: 4
+                                                        color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
+                                                        ToolTip.text: model.cracked ? qsTr("已猜中/已破解") : qsTr("未破解")
+                                                        ToolTip.visible: dotHover.hovered
+                                                        ToolTip.delay: 500
+                                                        HoverHandler {
+                                                            id: dotHover
+                                                        }
+                                                    }
+                                                }
                                             }
-                                            font.pixelSize: 10
-                                            color: model.cracked ? root.themeManager.success
-                                                                 : root.themeManager.textSecondary
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
+
+                                            // Col 2: WIFI 名称 (SSID)
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiSsid
+                                                Layout.minimumWidth: root.colWidthWifiSsid
+                                                Layout.maximumWidth: root.colWidthWifiSsid
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: 12
+                                                    font.weight: model.cracked ? Font.DemiBold : Font.Normal
+                                                    color: model.cracked ? root.themeManager.success : root.themeManager.textPrimary
+                                                    ToolTip.text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
+                                                    ToolTip.visible: ssidHover.hovered && text.length > 0
+                                                    ToolTip.delay: 500
+                                                    HoverHandler {
+                                                        id: ssidHover
+                                                    }
+                                                }
+                                            }
+
+                                            // Col 3: 密码
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiPassword
+                                                Layout.minimumWidth: root.colWidthWifiPassword
+                                                Layout.maximumWidth: root.colWidthWifiPassword
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    text: {
+                                                        if (model.cracked && model.password) {
+                                                            return root.maskPasswords ? "••••••••" : model.password;
+                                                        }
+                                                        return "-";
+                                                    }
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: 11
+                                                    font.family: root.themeManager.monoFont
+                                                    color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
+                                                    ToolTip.text: (model.cracked && !root.maskPasswords) ? model.password : ""
+                                                    ToolTip.visible: pwdHover.hovered && model.cracked && !root.maskPasswords && model.password.length > 0
+                                                    ToolTip.delay: 500
+                                                    HoverHandler {
+                                                        id: pwdHover
+                                                    }
+                                                }
+                                            }
+
+                                            // Col 4: 路由器 MAC (BSSID)
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiBssid
+                                                Layout.minimumWidth: root.colWidthWifiBssid
+                                                Layout.maximumWidth: root.colWidthWifiBssid
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    text: root.maskMacs ? root.maskedMac(model.bssid) : (model.bssid === "-" ? qsTr("无 BSSID") : model.bssid)
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: 11
+                                                    font.family: root.themeManager.monoFont
+                                                    color: root.themeManager.textSecondary
+                                                    ToolTip.text: root.maskMacs ? root.maskedMac(model.bssid) : text
+                                                    ToolTip.visible: bssidHover.hovered
+                                                    ToolTip.delay: 500
+                                                    HoverHandler {
+                                                        id: bssidHover
+                                                    }
+                                                }
+                                            }
+
+                                            // Col 5: 信号强度 (显示信号百分比 %)
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiSignal
+                                                Layout.minimumWidth: root.colWidthWifiSignal
+                                                Layout.maximumWidth: root.colWidthWifiSignal
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 4
+                                                    anchors.rightMargin: 4
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: {
+                                                        let val = (model.signal !== undefined && model.signal !== null && model.signal > 0) ? model.signal : ((model.rssi && model.rssi !== "-") ? model.rssi : 0);
+                                                        if (val > 0)
+                                                            return val + "%";
+                                                        return "-";
+                                                    }
+                                                    font.pixelSize: 11
+                                                    font.family: root.themeManager.monoFont
+                                                    color: root.themeManager.textSecondary
+                                                    elide: Text.ElideRight
+                                                    ToolTip.text: {
+                                                        let val = (model.signal !== undefined && model.signal !== null && model.signal > 0) ? model.signal : ((model.rssi && model.rssi !== "-") ? parseInt(model.rssi) : 0);
+                                                        if (val > 0)
+                                                            return qsTr("信号质量: %1% (约 %2 dBm)").arg(val).arg(Math.round(val / 2 - 100));
+                                                        return "";
+                                                    }
+                                                    ToolTip.visible: signalHover.hovered && ToolTip.text !== ""
+                                                    ToolTip.delay: 500
+                                                    HoverHandler { id: signalHover }
+                                                }
+                                            }
+
+                                            // Col 6: 信道/频率
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiChannel
+                                                Layout.minimumWidth: root.colWidthWifiChannel
+                                                Layout.maximumWidth: root.colWidthWifiChannel
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 4
+                                                    anchors.rightMargin: 4
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: {
+                                                        let ch = model.channel === "-" ? "" : model.channel;
+                                                        let f = model.frequency === "-" ? "" : model.frequency;
+                                                        if (ch && f)
+                                                            return ch + " (" + f + ")";
+                                                        if (ch)
+                                                            return ch;
+                                                        if (f)
+                                                            return f;
+                                                        return "-";
+                                                    }
+                                                    font.pixelSize: 11
+                                                    color: root.themeManager.textSecondary
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            // Col 7: 加密方式 (精简显示)
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiAuth
+                                                Layout.minimumWidth: root.colWidthWifiAuth
+                                                Layout.maximumWidth: root.colWidthWifiAuth
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    text: root.formatAuth(model.authentication, model.encryption)
+                                                    font.pixelSize: 11
+                                                    color: root.themeManager.textSecondary
+                                                    elide: Text.ElideRight
+                                                    ToolTip.text: {
+                                                        let a = model.authentication === "-" ? "" : model.authentication;
+                                                        let e = model.encryption === "-" ? "" : model.encryption;
+                                                        if (a && e)
+                                                            return a + " / " + e;
+                                                        if (a)
+                                                            return a;
+                                                        if (e)
+                                                            return e;
+                                                        return "-";
+                                                    }
+                                                    ToolTip.visible: authHover.hovered && ToolTip.text !== "-"
+                                                    ToolTip.delay: 500
+                                                    HoverHandler {
+                                                        id: authHover
+                                                    }
+                                                }
+                                            }
+
+                                            // Col 8: 状态与进度
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiStatus
+                                                Layout.minimumWidth: root.colWidthWifiStatus
+                                                Layout.maximumWidth: root.colWidthWifiStatus
+                                                Layout.fillHeight: true
+                                                clip: true
+
+                                                Label {
+                                                    id: statusLabel
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 4
+                                                    anchors.rightMargin: 4
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                    text: {
+                                                        if (model.cracked)
+                                                            return qsTr("已猜中");
+                                                        if (model.tried > 0 && model.total > 0)
+                                                            return model.status + " (" + model.tried + "/" + model.total + ")";
+                                                        return model.status;
+                                                    }
+                                                    font.pixelSize: 11
+                                                    font.weight: model.cracked ? Font.DemiBold : Font.Normal
+                                                    color: {
+                                                        if (model.cracked)
+                                                            return root.themeManager.success;
+                                                        if (model.status === "尝试中")
+                                                            return root.themeManager.accent;
+                                                        if (model.status === "待重试" || model.status === "跳过")
+                                                            return root.themeManager.warning;
+                                                        if (model.status === "不可猜" || model.status === "失败")
+                                                            return root.themeManager.error;
+                                                        return root.themeManager.textSecondary;
+                                                    }
+                                                    ToolTip.text: model.note ? model.note : (model.tried > 0 ? qsTr("已尝试 %1 / 共 %2 条").arg(model.tried).arg(model.total) : "")
+                                                    ToolTip.visible: statusHover.hovered && (ToolTip.text !== "")
+                                                    ToolTip.delay: 400
+                                                    HoverHandler {
+                                                        id: statusHover
+                                                    }
+                                                }
+                                            }
+
+                                            // 末尾弹性空白，填充剩余宽度
+                                            Item {
+                                                Layout.fillWidth: true
+                                                Layout.fillHeight: true
+                                            }
                                         }
                                     }
+
                                     Label {
-                                        text: model.signal + "%"
+                                        anchors.centerIn: parent
+                                        text: scanBridge.scanning ? qsTr("正在扫描周围 WiFi…") : qsTr("暂无 WiFi（请先勾选网卡后点击“扫描”）")
+                                        color: root.themeManager.textDisabled
                                         font.pixelSize: 11
-                                        color: root.themeManager.textSecondary
-                                    }
-                                    Label {
-                                        id: statusLabel
-                                        text: model.cracked ? qsTr("已猜中") : model.status
-                                        font.pixelSize: 11
-                                        color: model.cracked ? root.themeManager.success
-                                                             : (model.status === "待重试" ? root.themeManager.warning
-                                                                                          : root.themeManager.textSecondary)
-                                        Layout.preferredWidth: 52
-                                        horizontalAlignment: Text.AlignRight
-                                        elide: Text.ElideRight
-                                        ToolTip.text: model.note ? model.note : ""
-                                        ToolTip.visible: statusHover.hovered && (ToolTip.text !== "")
-                                        ToolTip.delay: 400
-                                        HoverHandler { id: statusHover }
+                                        visible: wifiView.count === 0
                                     }
                                 }
                             }
@@ -585,7 +1320,9 @@ Item {
                             ToolTip.text: qsTr("进度=已遍历的候选数（按每个 WiFi 各自的游标累计）；已猜中=已猜中.txt 里的条数")
                             ToolTip.visible: attemptedHover.hovered
                             ToolTip.delay: 600
-                            HoverHandler { id: attemptedHover }
+                            HoverHandler {
+                                id: attemptedHover
+                            }
                         }
                         Button {
                             objectName: "onlineClearAttemptedButton"
@@ -594,9 +1331,9 @@ Item {
                             implicitHeight: 24
                             enabled: !root.running
                             onClicked: {
-                                scanBridge.clearProgress(AppConfig.onlineProgressFile)
-                                root.refreshProgress()
-                                root.appendLog(qsTr("已清空进度；下次从头开始试（已猜中记录不受影响）"), 0)
+                                scanBridge.clearProgress(AppConfig.onlineProgressFile);
+                                root.refreshProgress();
+                                root.appendLog(qsTr("已清空进度；下次从头开始试（已猜中记录不受影响）"), 0);
                             }
                             ToolTip.text: qsTr("清空每个 WiFi 的断点进度；之后重跑会从第一个密码开始")
                             ToolTip.visible: hovered
@@ -622,7 +1359,9 @@ Item {
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
-                        Item { Layout.fillWidth: true }
+                        Item {
+                            Layout.fillWidth: true
+                        }
                         Button {
                             objectName: "onlineStartButton"
                             text: qsTr("开始")
@@ -639,8 +1378,7 @@ Item {
                             implicitHeight: 26
                             enabled: root.running
                             onClicked: root.togglePause()
-                            ToolTip.text: root.paused ? qsTr("从暂停处继续（当前尝试结束后停住，可随时恢复）")
-                                                       : qsTr("暂停：当前这次尝试走完就停住，进度不断，可恢复继续")
+                            ToolTip.text: root.paused ? qsTr("从暂停处继续（当前尝试结束后停住，可随时恢复）") : qsTr("暂停：当前这次尝试走完就停住，进度不断，可恢复继续")
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
@@ -696,7 +1434,9 @@ Item {
                                     font.pixelSize: 14
                                     color: root.themeManager.textPrimary
                                 }
-                                Item { Layout.fillWidth: true }
+                                Item {
+                                    Layout.fillWidth: true
+                                }
                                 Button {
                                     text: qsTr("全选")
                                     flat: true
@@ -930,6 +1670,40 @@ Item {
                 objectName: "onlineLogTab"
                 logModel: onlineLog
                 themeManager: root.themeManager
+            }
+        }
+    }
+
+    component TabBtn: TabButton {
+        id: tabBtn
+        implicitHeight: 30
+        implicitWidth: 96
+        padding: 0
+        hoverEnabled: true
+        font.pixelSize: 13
+
+        contentItem: Text {
+            text: tabBtn.text
+            font: tabBtn.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: {
+                if (tabBtn.checked)
+                    return root.themeManager.accent;
+                if (tabBtn.hovered)
+                    return root.themeManager.textPrimary;
+                return root.themeManager.textSecondary;
+            }
+        }
+        background: Rectangle {
+            radius: root.themeManager.radiusMedium
+            color: {
+                if (tabBtn.down || tabBtn.checked)
+                    return root.themeManager.surfaceHover;
+                if (tabBtn.hovered)
+                    return Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06);
+                return "transparent";
             }
         }
     }

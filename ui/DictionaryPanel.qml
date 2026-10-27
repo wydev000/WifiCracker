@@ -15,7 +15,80 @@ Rectangle {
     property bool running: false
 
     /// 第一列（文件名）宽度，可拖拽分隔条调整
-    property int nameColWidth: 240
+    property real nameColWidth: 400
+    /// 第二列（大小）宽度，可拖拽分隔条调整
+    property real sizeColWidth: 80
+
+    function formatSize(bytes) {
+        if (bytes === undefined || bytes === null || bytes < 0)
+            return "";
+        if (bytes < 1024)
+            return qsTr("%1 B").arg(bytes);
+        const kb = bytes / 1024;
+        if (kb < 1024)
+            return kb.toFixed(1) + " KB";
+        const mb = kb / 1024;
+        if (mb < 1024)
+            return mb.toFixed(1) + " MB";
+        return (mb / 1024).toFixed(1) + " GB";
+    }
+
+    // ── 表头列宽调节把手组件 (HeaderResizer) ──
+    component HeaderResizer: Item {
+        id: resizer
+        width: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: -4
+        z: 50
+
+        property real minVal: 80
+        property real maxVal: 600
+        property real defaultVal: 240
+        property bool invert: false
+        property real currentVal: 240
+        signal valueChanged(real newVal)
+        signal resetDefault
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: resizerMouse.pressed || resizerMouse.containsMouse ? 2 : 1
+            height: parent.height - 8
+            radius: 1
+            color: resizerMouse.pressed || resizerMouse.containsMouse ? root.themeManager.accent : root.themeManager.border
+            opacity: resizerMouse.pressed || resizerMouse.containsMouse ? 1.0 : 0.35
+        }
+
+        MouseArea {
+            id: resizerMouse
+            anchors.fill: parent
+            cursorShape: Qt.SplitHCursor
+            hoverEnabled: true
+            preventStealing: true
+
+            property real startRootX: 0
+            property real startWidth: 0
+
+            onPressed: mouse => {
+                let p = mapToItem(tableHeaderRect, mouse.x, mouse.y);
+                startRootX = p.x;
+                startWidth = resizer.currentVal;
+            }
+
+            onPositionChanged: mouse => {
+                if (pressed) {
+                    let p = mapToItem(tableHeaderRect, mouse.x, mouse.y);
+                    let delta = p.x - startRootX;
+                    let target = resizer.invert ? (startWidth - delta) : (startWidth + delta);
+                    let clamped = Math.max(resizer.minVal, Math.min(resizer.maxVal, target));
+                    resizer.valueChanged(clamped);
+                }
+            }
+
+            onDoubleClicked: resizer.resetDefault()
+        }
+    }
 
     radius: root.themeManager.radiusLarge
     color: root.themeManager.surfaceAlt
@@ -25,7 +98,7 @@ Rectangle {
     // 跑包中不探：hashcat 正持着字典句柄，可能被误判成「不可读」（此时按钮也禁用）
     onVisibleChanged: {
         if (visible && !root.running)
-            root.dictionaryModel.refreshExists()
+            root.dictionaryModel.refreshExists();
     }
 
     ColumnLayout {
@@ -51,7 +124,9 @@ Rectangle {
                     font.pixelSize: 14
                     color: root.themeManager.textPrimary
                 }
-                Item { Layout.fillWidth: true }
+                Item {
+                    Layout.fillWidth: true
+                }
 
                 // ── 选择 ──
                 Button {
@@ -107,9 +182,9 @@ Rectangle {
                     ToolTip.delay: 600
                     onClicked: {
                         if (root.addDictFolderDialog.openAtSaved)
-                            root.addDictFolderDialog.openAtSaved()
+                            root.addDictFolderDialog.openAtSaved();
                         else
-                            root.addDictFolderDialog.open()
+                            root.addDictFolderDialog.open();
                     }
                 }
                 Button {
@@ -180,77 +255,134 @@ Rectangle {
             }
         }
 
-        // ── 表头：固定在列表上方，不随列表滚动 ──
+        // ── 表头：固定在列表上方，不随列表滚动（包过滤风格，支持列宽调节） ──
         Rectangle {
-            id: headerRow
+            id: tableHeaderRect
             Layout.fillWidth: true
-            Layout.preferredHeight: 22
-            Layout.maximumHeight: 22
-            Layout.minimumHeight: 22
-            color: root.themeManager.isDark
-                   ? Qt.lighter(root.themeManager.surfaceAlt, 1.04)
-                   : Qt.darker(root.themeManager.surfaceAlt, 1.04)
+            implicitHeight: 32
             radius: root.themeManager.radiusSmall
+            color: root.themeManager.isDark ? "#201E26" : "#EDE7F1"
+            border.width: 1
+            border.color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
+            clip: true
 
             RowLayout {
                 anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
                 spacing: 8
 
-                Item { Layout.preferredWidth: 24 } // 与数据行 CheckBox 对齐
+                // 勾选列（含全选复选框）
+                Item {
+                    Layout.preferredWidth: 24
+                    Layout.fillHeight: true
 
-                Label {
-                    text: qsTr("文件名")
-                    font.bold: true
-                    font.pixelSize: 11
-                    color: root.themeManager.textSecondary
+                    ModernCheck {
+                        anchors.centerIn: parent
+                        themeManager: root.themeManager
+                        checked: root.dictionaryModel.allEnabled
+                        enabled: !root.running && dictView.count > 0
+                        onToggled: root.dictionaryModel.selectAll(checked)
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("全选 / 全不选字典")
+                    }
+                }
+
+                // 文件名列
+                Item {
                     Layout.preferredWidth: root.nameColWidth
                     Layout.minimumWidth: root.nameColWidth
                     Layout.maximumWidth: root.nameColWidth
-                    elide: Text.ElideRight
-                }
-
-                Rectangle {
-                    id: colSplitter
-                    width: 7
-                    Layout.preferredWidth: 7
                     Layout.fillHeight: true
-                    color: splitterArea.containsMouse ? root.themeManager.textDisabled : "transparent"
+                    clip: true
 
-                    Rectangle {
-                        width: 1
-                        anchors.centerIn: parent
-                        height: parent.height
-                        color: root.themeManager.border
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 0
+                        anchors.rightMargin: 6
+
+                        Label {
+                            Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                            text: qsTr("文件名")
+                            font.bold: false
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
+                        }
                     }
 
-                    MouseArea {
-                        id: splitterArea
+                    HeaderResizer {
+                        invert: false
+                        minVal: 80
+                        maxVal: 600
+                        defaultVal: 200
+                        currentVal: root.nameColWidth
+                        onValueChanged: val => root.nameColWidth = val
+                        onResetDefault: root.nameColWidth = 200
+                    }
+                }
+
+                // 大小列
+                Item {
+                    Layout.preferredWidth: root.sizeColWidth
+                    Layout.minimumWidth: root.sizeColWidth
+                    Layout.maximumWidth: root.sizeColWidth
+                    Layout.fillHeight: true
+                    clip: true
+
+                    RowLayout {
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.SplitHCursor
-                        property real startAbsX: 0
-                        property int startWidth: 0
-                        onPressed: (mouse) => {
-                            splitterArea.startAbsX = colSplitter.x + mouse.x
-                            splitterArea.startWidth = root.nameColWidth
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 6
+
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            text: qsTr("大小")
+                            font.bold: false
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                         }
-                        onPositionChanged: (mouse) => {
-                            if (splitterArea.pressed) {
-                                const absX = colSplitter.x + mouse.x
-                                root.nameColWidth = Math.max(90, Math.min(600,
-                                    splitterArea.startWidth + (absX - splitterArea.startAbsX)))
-                            }
+                    }
+
+                    HeaderResizer {
+                        invert: false
+                        minVal: 50
+                        maxVal: 200
+                        defaultVal: 80
+                        currentVal: root.sizeColWidth
+                        onValueChanged: val => root.sizeColWidth = val
+                        onResetDefault: root.sizeColWidth = 80
+                    }
+                }
+
+                // 完整路径列
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 0
+
+                        Label {
+                            Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                            text: qsTr("完整路径")
+                            font.bold: false
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                         }
                     }
                 }
 
-                Label {
-                    text: qsTr("完整路径")
-                    font.bold: true
-                    font.pixelSize: 11
-                    color: root.themeManager.textSecondary
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
+                // 操作列占位（对齐行内删除按钮 24）
+                Item {
+                    Layout.preferredWidth: 24
+                    Layout.fillHeight: true
                 }
             }
         }
@@ -281,102 +413,117 @@ Rectangle {
                         width: 8
                         policy: ScrollBar.AsNeeded
                     }
-            highlight: Rectangle {
-                radius: root.themeManager.radiusSmall
-                color: root.themeManager.rowSelected
-            }
+                    highlight: Rectangle {
+                        radius: root.themeManager.radiusSmall
+                        color: root.themeManager.rowSelected
+                    }
 
-            DropArea {
-                anchors.fill: parent
-                enabled: !root.running
-                onEntered: (drag) => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
-                onDropped: (drop) => {
-                    let paths = []
-                    for (const url of drop.urls)
-                        paths.push(url.toString())
-                    if (paths.length > 0)
-                        root.dictionaryModel.addPaths(paths)
-                }
-            }
-
-            delegate: Rectangle {
-                id: dictRow
-                width: ListView.view.width
-                height: 30
-                radius: root.themeManager.radiusSmall
-                color: index === dictView.currentIndex
-                       ? root.themeManager.rowSelected
-                       : index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
-                // 不可用行的语义色：「存在但打不开」橙色提醒，缺失 / 路径异常（过长、
-                // 盘符不可用）红色；正常行沿用各自原有的深浅层次
-                readonly property color badColor: model.state === "unreadable"
-                        ? root.themeManager.warning
-                        : root.themeManager.error
-
-                HoverHandler { id: rowHover }
-
-                // 点击行空白区域 → 选中（CheckBox 区域仍由 CheckBox 处理）
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: dictView.currentIndex = index
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    spacing: 8
-                    ModernCheck {
-                        themeManager: root.themeManager
-                        checked: model.enabled
+                    DropArea {
+                        anchors.fill: parent
                         enabled: !root.running
-                        onCheckedChanged: root.dictionaryModel.setEnabled(index, checked)
+                        onEntered: drag => {
+                            if (drag.hasUrls)
+                                drag.accept(Qt.CopyAction);
+                        }
+                        onDropped: drop => {
+                            let paths = [];
+                            for (const url of drop.urls)
+                                paths.push(url.toString());
+                            if (paths.length > 0)
+                                root.dictionaryModel.addPaths(paths);
+                        }
                     }
-                    Label {
-                        text: model.fileName
-                        elide: Text.ElideMiddle
-                        Layout.preferredWidth: root.nameColWidth
-                        Layout.minimumWidth: root.nameColWidth
-                        Layout.maximumWidth: root.nameColWidth
-                        color: model.state === "ok" ? root.themeManager.textPrimary
-                                                     : dictRow.badColor
-                    }
-                    Label {
-                        text: model.filePath
-                        elide: Text.ElideMiddle
-                        Layout.fillWidth: true
-                        color: model.state === "ok" ? root.themeManager.textSecondary
-                                                     : dictRow.badColor
-                        font.pixelSize: 11
-                        // 不可用时把原因（缺失 / 不可读 / 路径异常）挂在提示气泡上
-                        ToolTip.text: model.reason
-                        ToolTip.visible: rowHover.hovered && model.state !== "ok"
-                        ToolTip.delay: 500
-                    }
-                    // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示
-                    Item {
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
-                        Layout.alignment: Qt.AlignVCenter
-                        Button {
+
+                    delegate: Rectangle {
+                        id: dictRow
+                        width: ListView.view.width
+                        height: 30
+                        radius: root.themeManager.radiusSmall
+                        color: index === dictView.currentIndex ? root.themeManager.rowSelected : index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                        // 不可用行的语义色：「存在但打不开」橙色提醒，缺失 / 路径异常（过长、
+                        // 盘符不可用）红色；正常行沿用各自原有的深浅层次
+                        readonly property color badColor: model.state === "unreadable" ? root.themeManager.warning : root.themeManager.error
+
+                        HoverHandler {
+                            id: rowHover
+                        }
+
+                        // 点击行空白区域 → 选中（CheckBox 区域仍由 CheckBox 处理）
+                        MouseArea {
                             anchors.fill: parent
-                            visible: rowHover.hovered
-                            enabled: !root.running
-                            flat: true
-                            padding: 0
-                            text: "✕"
-                            font.pixelSize: 11
-                            palette.buttonText: root.themeManager.error
-                            objectName: "rowDeleteButton"
-                            ToolTip.text: qsTr("删除此项")
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 400
-                            onClicked: root.dictionaryModel.removeAt(index)
+                            onClicked: dictView.currentIndex = index
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
+                            ModernCheck {
+                                themeManager: root.themeManager
+                                checked: model.enabled
+                                enabled: !root.running
+                                onCheckedChanged: root.dictionaryModel.setEnabled(index, checked)
+                            }
+                            Label {
+                                text: model.fileName
+                                elide: Text.ElideMiddle
+                                Layout.preferredWidth: root.nameColWidth
+                                Layout.minimumWidth: root.nameColWidth
+                                Layout.maximumWidth: root.nameColWidth
+                                color: model.state === "ok" ? root.themeManager.textPrimary : dictRow.badColor
+                            }
+                            Label {
+                                text: {
+                                    if (model.isDir)
+                                        return qsTr("文件夹");
+                                    if (model.size === undefined || model.size === null || model.size <= 0)
+                                        return "";
+                                    return root.formatSize(model.size);
+                                }
+                                elide: Text.ElideRight
+                                Layout.preferredWidth: root.sizeColWidth
+                                Layout.minimumWidth: root.sizeColWidth
+                                Layout.maximumWidth: root.sizeColWidth
+                                horizontalAlignment: Text.AlignRight
+                                font.pixelSize: 11
+                                color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
+                            }
+                            Label {
+                                text: model.filePath
+                                elide: Text.ElideMiddle
+                                Layout.fillWidth: true
+                                color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
+                                font.pixelSize: 11
+                                // 不可用时把原因（缺失 / 不可读 / 路径异常）挂在提示气泡上
+                                ToolTip.text: model.reason
+                                ToolTip.visible: rowHover.hovered && model.state !== "ok"
+                                ToolTip.delay: 500
+                            }
+                            // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示
+                            Item {
+                                Layout.preferredWidth: 24
+                                Layout.preferredHeight: 24
+                                Layout.alignment: Qt.AlignVCenter
+                                Button {
+                                    anchors.fill: parent
+                                    visible: rowHover.hovered
+                                    enabled: !root.running
+                                    flat: true
+                                    padding: 0
+                                    text: "✕"
+                                    font.pixelSize: 11
+                                    palette.buttonText: root.themeManager.error
+                                    objectName: "rowDeleteButton"
+                                    ToolTip.text: qsTr("删除此项")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 400
+                                    onClicked: root.dictionaryModel.removeAt(index)
+                                }
+                            }
                         }
                     }
                 }
-            }
-            }
             }
         }
 
