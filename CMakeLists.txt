@@ -81,6 +81,7 @@ set(WIFITOOLS_LIB_SOURCES
 # 核心库（供主程序与测试共用）
 qt_add_library(wifitools_lib STATIC)
 target_link_libraries(wifitools_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+target_compile_definitions(wifitools_lib PUBLIC WIFITOOLS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # QML 模块（静态库共享，测试二进制也能链接）
 # SOURCES 必须列出所有含 QML_ELEMENT 宏的 C++ 源文件（含头文件），
@@ -268,6 +269,16 @@ set_target_properties(WifiTools PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${APP_BIN_DIR}"
 )
 
+# 构建完成时，自动将 tools/ 外部工具与 defaults/ 默认资源同步到二进制目录
+add_custom_command(TARGET WifiTools POST_BUILD
+    COMMAND ${CMAKE_COMMAND}
+        -DSRC_ROOT="${CMAKE_SOURCE_DIR}"
+        -DAPP_BIN_DIR="${APP_BIN_DIR}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/DeployAssets.cmake"
+    COMMENT "Deploying tools and default assets to ${APP_BIN_DIR}"
+    VERBATIM
+)
+
 # ---------------------------------------------------------------------------
 # 部署/打包（独立 target，不随构建执行）：
 #   ninja deploy   → 复制 Qt DLL + 编译器运行时 DLL 到输出目录
@@ -307,7 +318,11 @@ if(WIN32)
     add_custom_target(deploy
         COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --qmldir "${CMAKE_SOURCE_DIR}" "$<TARGET_FILE:WifiTools>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:WifiTools>"
-        COMMENT "Deploying Qt runtime DLLs to ${APP_BIN_DIR}"
+        COMMAND ${CMAKE_COMMAND}
+            -DSRC_ROOT="${CMAKE_SOURCE_DIR}"
+            -DAPP_BIN_DIR="${APP_BIN_DIR}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/DeployAssets.cmake"
+        COMMENT "Deploying Qt runtime DLLs, tools, and default assets to ${APP_BIN_DIR}"
         DEPENDS WifiTools
         VERBATIM
     )

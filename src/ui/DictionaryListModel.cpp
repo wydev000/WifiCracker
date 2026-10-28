@@ -1,5 +1,6 @@
 #include "DictionaryListModel.h"
 
+#include "../config/AppConfig.h"
 #include "../utils/PathUtils.h"
 
 #include <QClipboard>
@@ -165,6 +166,16 @@ void DictionaryListModel::addPaths(const QStringList& paths)
         endInsertRows();
         emit selectionChanged();
     }
+}
+
+int DictionaryListModel::addDefaultDictionaries()
+{
+    const QStringList paths = AppConfig::resolveDefaultDictionaryPaths();
+    if (paths.isEmpty())
+        return 0;
+    const int before = m_items.size();
+    addPaths(paths);
+    return m_items.size() - before;
 }
 
 void DictionaryListModel::removeAt(int row)

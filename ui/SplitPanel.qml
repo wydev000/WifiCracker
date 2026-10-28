@@ -376,7 +376,14 @@ ColumnLayout {
                                 editable: true
                                 enabled: !root.running
                                 Layout.fillWidth: true
-                                onValueChanged: root.requestEstimateSoon()
+                                onValueChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
+                                onValueModified: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                         }
                         OptionRow {
@@ -400,7 +407,14 @@ ColumnLayout {
                                 editable: true
                                 enabled: !root.running
                                 Layout.fillWidth: true
-                                onValueChanged: root.requestEstimateSoon()
+                                onValueChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
+                                onValueModified: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                             Label {
                                 text: qsTr("MB")

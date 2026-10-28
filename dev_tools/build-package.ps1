@@ -61,6 +61,7 @@ $xfExclude = @(
     'test_*.exe', 'WifiToolsTest.exe', 'temp_verify.exe'   # 测试产物（temp_verify 不匹配 test_*）
     'Qt6Test.dll', 'Qt6QuickTest.dll'                     # 仅测试 exe 使用
     '*.so'                                               # Linux 共享库，Windows 永不加载
+    '*.7z', '*.zip', '*.tar*', '*.tmp*'                  # 外部下载/备份压缩包及临时文件，严禁入包
     'hashcat.bin'                                        # ELF，magic 7f 45 4c 46
     'example*'                                           # 官方示例字典/哈希/脚本
     'hashcat.dictstat2', 'hashcat.restore', 'hashcat.potfile'  # 运行时状态
@@ -77,15 +78,13 @@ $xdExclude = @(
 if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
-# --- 2b. VC++ 运行库 app-local 部署到 PoCL 旁（必须在 robocopy 之前）---
-# pocl.dll 由 MSVC 编译，导入 MSVCP140 / VCRUNTIME140 / VCRUNTIME140_1。
-# 这三个**不是 Windows 组件**（只有 UCRT 才是 Win10+ 自带），干净系统上缺失时
-# pocl.dll 加载失败，且失败**完全静默**：hashcat -I 里 PoCL 平台直接消失、无任何
-# 报错（实测：pocl\bin\msvcp140.dll 换成垃圾文件即复现）。
-# 加载器先搜 pocl.dll 自身目录（同一实验证明同目录同名文件会顶掉 System32 的），
-# 所以放 tools\pocl\bin\ 即可：免安装、免管理员、不动用户 PATH。
-# DLL 来源见 third_party\vcredist\README.md（许可 + 版本 + 升级方法）。
-# 先拷进 app 目录，让开发树与安装版一致，robocopy 自然带进 staging。
+# --- 2b. 外部工具与默认资源同步（确保 tools 与 defaults 同步到 app 目录）---
+Step "同步外部工具与默认资源到 $appDir"
+$cmakeExe = 'C:\Program Files\CMake\bin\cmake.exe'
+& $cmakeExe -DSRC_ROOT="$root" -DAPP_BIN_DIR="$appDir" -P "$root\cmake\DeployAssets.cmake"
+if ($LASTEXITCODE -ne 0) { throw "DeployAssets 同步失败（exit=$LASTEXITCODE）" }
+
+# VC++ 运行库 app-local 部署到 PoCL 旁（必须在 robocopy 之前）
 $vcRedist = Join-Path $root 'third_party\vcredist'
 $vcDlls   = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 if (-not (Test-Path -LiteralPath $vcRedist)) {
@@ -93,7 +92,7 @@ if (-not (Test-Path -LiteralPath $vcRedist)) {
 }
 $poclBin = Join-Path $appDir 'tools\pocl\bin'
 if (-not (Test-Path -LiteralPath $poclBin)) {
-    throw "未找到 $poclBin（先把 PoCL 部署到 app 目录再打包）"
+    throw "未找到 $poclBin"
 }
 foreach ($dll in $vcDlls) {
     $src = Join-Path $vcRedist $dll
@@ -120,6 +119,9 @@ foreach ($dll in $vcDlls) {
     if (-not (Test-Path -LiteralPath "$staging\tools\pocl\bin\$dll")) {
         throw "暂存目录缺少 tools\pocl\bin\$dll —— 干净系统上 PoCL 会静默加载失败"
     }
+}
+if (-not (Test-Path -LiteralPath "$staging\defaults\内置常用密码.txt")) {
+    throw "暂存目录缺少 defaults\内置常用密码.txt —— 默认字典目录未打包"
 }
 
 # --- 3. 确保 installer.nsi 为 UTF-8 带 BOM（否则 makensis 按 GBK 解析中文报错） ---

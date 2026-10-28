@@ -19,6 +19,10 @@ ApplicationWindow {
     color: "transparent"
     title: qsTr("WifiTools — WiFi 破解工具 v%1").arg(root.appVersion)
 
+    onClosing: {
+        AppConfig.saveDefault();
+    }
+
     // 应用版本号（来自 CMake 的 project(VERSION)，经 QCoreApplication::applicationVersion
     // 传进来）。回退值刻意用 "dev" 而非某个数字版本：写死数字必然与真源漂移。
     readonly property string appVersion: Qt.application.version || "dev"

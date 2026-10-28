@@ -1,5 +1,8 @@
 #include "OnlineWifiModel.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
+
 #include <algorithm>
 #include <climits>
 
@@ -15,6 +18,11 @@ int OnlineWifiModel::rowCount(const QModelIndex& parent) const
     if (parent.isValid())
         return 0;
     return m_filterText.isEmpty() ? m_rows.size() : m_filteredIndices.size();
+}
+
+int OnlineWifiModel::count() const
+{
+    return rowCount();
 }
 
 int OnlineWifiModel::actualIndex(int viewRow) const
@@ -164,6 +172,36 @@ void OnlineWifiModel::setChecked(int row, bool checked)
     setData(index(row, 0), checked, CheckedRole);
 }
 
+void OnlineWifiModel::selectAll(bool checked)
+{
+    if (m_rows.empty())
+        return;
+    bool anyChanged = false;
+    for (auto& r : m_rows) {
+        if (r.checked != checked) {
+            r.checked = checked;
+            anyChanged = true;
+        }
+    }
+    if (anyChanged) {
+        const int total = rowCount();
+        if (total > 0)
+            emit dataChanged(index(0, 0), index(total - 1, 0), {CheckedRole});
+        emit checkedChanged();
+    }
+}
+
+bool OnlineWifiModel::allChecked() const
+{
+    if (m_rows.empty())
+        return false;
+    for (const auto& r : m_rows) {
+        if (!r.checked)
+            return false;
+    }
+    return true;
+}
+
 void OnlineWifiModel::setCracked(const QString& ssid, const QString& password)
 {
     for (int i = 0; i < m_rows.size(); ++i) {
@@ -268,6 +306,7 @@ void OnlineWifiModel::setFilterText(const QString& text)
     updateFiltered();
     endResetModel();
     emit filterTextChanged();
+    emit countChanged();
 }
 
 QString OnlineWifiModel::formatFrequency(const QString& value)
@@ -386,7 +425,14 @@ void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
     }
     updateFiltered();
     endResetModel();
+    emit countChanged();
     emit checkedChanged();
+}
+
+void OnlineWifiModel::copyToClipboard(const QString& text) const
+{
+    if (auto* cb = QGuiApplication::clipboard())
+        cb->setText(text);
 }
 
 } // namespace wifitools

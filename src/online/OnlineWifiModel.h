@@ -51,6 +51,8 @@ class OnlineWifiModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(bool allChecked READ allChecked NOTIFY checkedChanged)
 public:
     enum Roles {
         SsidRole = Qt::UserRole + 1,
@@ -72,7 +74,10 @@ public:
 
     explicit OnlineWifiModel(QObject* parent = nullptr);
 
-    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    Q_INVOKABLE int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    Q_INVOKABLE int count() const;
+    Q_INVOKABLE void selectAll(bool checked);
+    Q_INVOKABLE bool allChecked() const;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     bool setData(const QModelIndex& index, const QVariant& value, int role) override;
@@ -95,6 +100,7 @@ public:
     /// 启动回灌：[{ssid,bssid,encryption,password}]（已猜中.txt 解析结果）。
     Q_INVOKABLE void applyCrackedRecords(const QVariantList& records);
     Q_INVOKABLE bool cracked(const QString& ssid) const;
+    Q_INVOKABLE void copyToClipboard(const QString& text) const;
 
     QString filterText() const { return m_filterText; }
     void setFilterText(const QString& text);
@@ -104,6 +110,7 @@ public:
 signals:
     void checkedChanged();
     void filterTextChanged();
+    void countChanged();
 
 private:
     static OnlineWifiRow rowFromNet(const OnlineNetwork& n);

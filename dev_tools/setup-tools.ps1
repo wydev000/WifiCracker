@@ -27,7 +27,7 @@
 param(
     [switch]$Pack,
     [string]$FromFile = '',
-    [string]$Url = 'https://github.com/wydev999/WifiTools/releases/download/assets/WifiTools-tools-win64.7z',
+    [string]$Url = 'https://github.com/wydev999/WifiTools/releases/download/tools/WifiTools-tools-win64.7z',
     [switch]$Mirror,
     [string]$Destination = ''
 )
@@ -36,13 +36,15 @@ $ErrorActionPreference = 'Stop'
 
 # ---- 路径推导（不依赖工作目录） ----
 $root       = Split-Path -Parent $PSScriptRoot
+$rootTools  = Join-Path $root 'tools'
 $appDir     = Join-Path $root 'app\clang\release'
-$toolsDir   = Join-Path $appDir 'tools'
+$appTools   = Join-Path $appDir 'tools'
 $distDir    = Join-Path $root 'dist'
 $defaultArchive = Join-Path $distDir 'WifiTools-tools-win64.7z'
 
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = $toolsDir
+    # 遵循项目规范：以根目录 tools 作为唯一权威资产源头
+    $Destination = $rootTools
 }
 
 function Step([string]$msg) {
@@ -61,10 +63,17 @@ function Find-7z {
 # 模式一：打包 tools 目录 (-Pack)
 # =====================================================================
 if ($Pack) {
-    Step "检查源目录: $toolsDir"
-    if (-not (Test-Path -LiteralPath $toolsDir)) {
-        throw "未找到源目录 $toolsDir，无法打包！"
+    $packSource = $Destination
+    $packParent = Split-Path -Parent $packSource
+    if (-not (Test-Path -LiteralPath $packSource)) {
+        if (Test-Path -LiteralPath $appTools) {
+            $packSource = $appTools
+            $packParent = $appDir
+        } else {
+            throw "未找到源目录 $packSource，无法打包！"
+        }
     }
+    Step "检查源目录: $packSource"
 
     if (-not (Test-Path -LiteralPath $distDir)) {
         New-Item -ItemType Directory -Path $distDir -Force | Out-Null
@@ -92,7 +101,7 @@ if ($Pack) {
     $sevenZip = Find-7z
     if ($sevenZip) {
         Write-Host "使用 7-Zip 进行 LZMA2 极限固实压缩 (-mx=9 -ms=on)..."
-        Push-Location $appDir
+        Push-Location $packParent
         try {
             & $sevenZip a -t7z -m0=lzma2 -mx=9 -ms=on $defaultArchive 'tools' $excludes | Out-Null
         } finally {
@@ -102,7 +111,7 @@ if ($Pack) {
         Write-Host "未找到 7z，使用系统内置 tar.exe 打包..."
         $tarCmd = Get-Command 'tar.exe' -ErrorAction SilentlyContinue
         if ($tarCmd) {
-            Push-Location $appDir
+            Push-Location $packParent
             try {
                 & tar.exe -cf $defaultArchive --exclude='*.so' --exclude='*.log' --exclude='hashcat.dictstat2' --exclude='hashcat.restore' --exclude='hashcat.potfile' tools
             } finally {
@@ -242,6 +251,16 @@ foreach ($item in @(
 }
 
 if ($allOk) {
+    # 若 tools 部署在项目根目录，且存在 app\clang\release，自动同步一次
+    $deployCmake = Join-Path $root 'cmake\DeployAssets.cmake'
+    $cmakeExe    = 'C:\Program Files\CMake\bin\cmake.exe'
+    if (($Destination -eq $rootTools) -and (Test-Path -LiteralPath $deployCmake) -and (Test-Path -LiteralPath $appDir)) {
+        if (Test-Path -LiteralPath $cmakeExe) {
+            Step "自动同步 tools 到应用输出目录: $appDir ..."
+            & $cmakeExe -DSRC_ROOT="$root" -DAPP_BIN_DIR="$appDir" -P "$deployCmake" | Out-Null
+            Write-Host "已同步最新 tools 到 $appDir" -ForegroundColor Gray
+        }
+    }
     Write-Host "`n外部工具链已就绪！您可以正常运行或打包 WifiTools 了。" -ForegroundColor Green
 } else {
     throw "工具链校验未通过，部分关键文件缺失，请检查压缩包内容！"

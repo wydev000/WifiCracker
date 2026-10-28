@@ -51,7 +51,9 @@ ColumnLayout {
             "timeBegin": beginField.text,
             "timeEnd": endField.text,
             "previewLimit": previewSpin.value,
-            "tabIndex": rightTabBar.currentIndex
+            "tabIndex": rightTabBar.currentIndex,
+            "hideParent": root.hideParent,
+            "hideEmpty": root.hideEmpty
         };
     }
 
@@ -85,6 +87,16 @@ ColumnLayout {
                 previewSpin.value = cfg.previewLimit;
             if (cfg.tabIndex !== undefined && cfg.tabIndex >= 0 && cfg.tabIndex < 3)
                 rightTabBar.currentIndex = cfg.tabIndex;
+            if (cfg.hideParent !== undefined) {
+                root.hideParent = !!cfg.hideParent;
+                if (root.packetModel)
+                    root.packetModel.hideParent = root.hideParent;
+            }
+            if (cfg.hideEmpty !== undefined) {
+                root.hideEmpty = !!cfg.hideEmpty;
+                if (root.packetModel)
+                    root.packetModel.hideEmpty = root.hideEmpty;
+            }
         } finally {
             root.suppressSettingsChanged = false;
         }
@@ -949,6 +961,7 @@ ColumnLayout {
                                 root.hideParent = checked;
                                 if (root.packetModel)
                                     root.packetModel.hideParent = checked;
+                                root.notifySettingsChanged();
                             }
                         }
 
@@ -964,6 +977,7 @@ ColumnLayout {
                                 root.hideEmpty = checked;
                                 if (root.packetModel)
                                     root.packetModel.hideEmpty = checked;
+                                root.notifySettingsChanged();
                             }
                         }
 

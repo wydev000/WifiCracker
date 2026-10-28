@@ -169,6 +169,11 @@ public:
     Q_INVOKABLE void openFileLocation(const QString& filePath) const;
     /// 判断文件或目录是否存在
     Q_INVOKABLE bool exists(const QString& path) const;
+    /// 复制文本到系统剪贴板（QML 便捷方法）
+    Q_INVOKABLE void copyToClipboard(const QString& text) const;
+    /// 获取程序内置字典文件路径列表（扫描 defaults/ 目录）
+    Q_INVOKABLE QStringList defaultDictionaryPaths() const;
+    static QStringList resolveDefaultDictionaryPaths();
 
 signals:
     void workDirChanged();

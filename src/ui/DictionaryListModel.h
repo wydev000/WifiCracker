@@ -72,6 +72,8 @@ public:
 
     /// 添加字典（已存在则跳过）
     Q_INVOKABLE void addPaths(const QStringList& paths);
+    /// 一键添加程序内置字典到列表（扫描 defaults/ 目录，已存在则跳过），返回新添加的条目数
+    Q_INVOKABLE int addDefaultDictionaries();
     /// 删除指定行
     Q_INVOKABLE void removeAt(int row);
     /// 清空列表

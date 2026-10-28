@@ -144,7 +144,7 @@ Item {
 
     Timer {
         id: saveTimer
-        interval: 300
+        interval: 50
         repeat: false
         onTriggered: root.saveSettings()
     }
@@ -152,6 +152,13 @@ Item {
     function saveSettingsSoon() {
         if (!root.initialized) return
         saveTimer.restart()
+    }
+
+    Component.onDestruction: {
+        if (saveTimer.running) {
+            saveTimer.stop()
+            root.saveSettings()
+        }
     }
 
     function saveSettings() {

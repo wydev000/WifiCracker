@@ -40,6 +40,22 @@ SpinBox {
         readOnly: !control.editable
         validator: control.validator
         inputMethodHints: Qt.ImhDigitsOnly
+
+        onTextEdited: {
+            let val = control.valueFromText(text, control.locale)
+            if (!isNaN(val) && val >= control.from && val <= control.to) {
+                control.value = val
+                control.valueModified()
+            }
+        }
+        onEditingFinished: {
+            let val = control.valueFromText(text, control.locale)
+            if (!isNaN(val)) {
+                control.value = Math.max(control.from, Math.min(control.to, val))
+                control.valueModified()
+            }
+            text = control.displayText
+        }
     }
 
     background: Rectangle {

@@ -382,7 +382,10 @@ ColumnLayout {
                                 editable: true
                                 enabled: !root.running && root.lengthFilter
                                 Layout.preferredWidth: 90
-                                onValueChanged: root.requestEstimateSoon()
+                                onValueChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                             Label {
                                 text: qsTr("最大")
@@ -399,7 +402,10 @@ ColumnLayout {
                                 editable: true
                                 enabled: !root.running && root.lengthFilter
                                 Layout.preferredWidth: 90
-                                onValueChanged: root.requestEstimateSoon()
+                                onValueChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                         }
                     }
@@ -452,7 +458,10 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 enabled: !root.running
                                 placeholderText: qsTr("包含文本（空=不过滤）")
-                                onTextChanged: root.requestEstimateSoon()
+                                onTextChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                         }
                         OptionRow {
@@ -470,7 +479,10 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 enabled: !root.running
                                 placeholderText: qsTr("排除文本（空=不过滤）")
-                                onTextChanged: root.requestEstimateSoon()
+                                onTextChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
                             }
                         }
                     }

@@ -53,6 +53,9 @@ public:
     Q_INVOKABLE void setChecked(int row, bool checked);
     /// 全选 / 全不选
     Q_INVOKABLE void checkAll(bool checked);
+    /// 按网卡名称批量设置勾选状态（启动恢复 / 预设应用，支持 QStringList 与 JS 数组/QVariantList）
+    Q_INVOKABLE void setCheckedNames(const QVariant& names);
+    void setCheckedNames(const QStringList& names);
     bool allChecked() const;
 
     /// label 口径集中一处：description || name || "-"

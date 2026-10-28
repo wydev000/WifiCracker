@@ -34,6 +34,11 @@ Item {
     // MAC 掩码全局开关（表头小眼睛 👁 切换，与跑包列表一致）
     property bool maskMacs: false
 
+    /// 全局轻量弹出提示
+    function showHint(msg, ok) {
+        toastPopup.show(msg, ok);
+    }
+
     // 脱敏名称展示（隐藏后半部分，保留前半部分用于辨识，防敏感泄露）
     function maskedName(name) {
         if (!name)
@@ -202,6 +207,18 @@ Item {
         }
     }
 
+    property bool restoringInterfaces: false
+    property bool interfacesLoaded: false
+
+    Connections {
+        target: ifaceModel
+        function onCheckedChanged() {
+            if (root.restoringInterfaces)
+                return;
+            root.saveOnlineGuessParams();
+        }
+    }
+
     OnlineScanBridge {
         id: scanBridge
         onInterfacesReady: (maps, errorText, locationPermission) => {
@@ -211,7 +228,17 @@ Item {
                 root.appendLog(qsTr("[错误] 网卡刷新失败：") + errorText, 3);
                 return;
             }
-            ifaceModel.setInterfaceMaps(maps);
+            root.restoringInterfaces = true;
+            try {
+                ifaceModel.setInterfaceMaps(maps);
+                const og = AppConfig.onlineGuessParams;
+                if (og && og.checkedInterfaces !== undefined) {
+                    ifaceModel.setCheckedNames(og.checkedInterfaces);
+                }
+            } finally {
+                root.restoringInterfaces = false;
+                root.interfacesLoaded = true;
+            }
             if (maps.length === 0)
                 root.appendLog(qsTr("[警告] 未发现可用无线网卡"), 2);
             else
@@ -451,20 +478,33 @@ Item {
             if (og.attemptIntervalSec !== undefined) intervalSpin.value = og.attemptIntervalSec;
             if (og.maxRetryCount !== undefined) retrySpin.value = og.maxRetryCount;
             if (og.tabIndex !== undefined && og.tabIndex >= 0 && og.tabIndex < 3) guessTabBar.currentIndex = og.tabIndex;
+            if (og.loopOrder !== undefined && og.loopOrder >= 0 && og.loopOrder < 2) loopCombo.currentIndex = og.loopOrder;
+            if (og.stopOnFirstSuccess !== undefined) stopCheck.checked = !!og.stopOnFirstSuccess;
+            if (og.rememberAndConnect !== undefined) rememberCheck.checked = !!og.rememberAndConnect;
         }
         root.onlineParamsInitialized = true;
+    }
+
+    Component.onDestruction: {
+        root.saveOnlineGuessParams();
     }
 
     property bool onlineParamsInitialized: false
 
     function saveOnlineGuessParams() {
-        if (!root.onlineParamsInitialized) return;
+        if (!root.onlineParamsInitialized || root.restoringInterfaces) return;
         let p = Object.assign({}, AppConfig.onlineGuessParams);
         p.connectTimeoutSec = timeoutSpin.value;
         p.disconnectTimeoutSec = discSpin.value;
         p.attemptIntervalSec = intervalSpin.value;
         p.maxRetryCount = retrySpin.value;
         p.tabIndex = guessTabBar.currentIndex;
+        p.loopOrder = loopCombo.currentIndex;
+        p.stopOnFirstSuccess = stopCheck.checked;
+        p.rememberAndConnect = rememberCheck.checked;
+        if (root.interfacesLoaded) {
+            p.checkedInterfaces = ifaceModel.checkedNames();
+        }
         AppConfig.onlineGuessParams = p;
         AppConfig.saveDefault();
     }
@@ -679,11 +719,9 @@ Item {
                                             ModernCheck {
                                                 anchors.centerIn: parent
                                                 themeManager: root.themeManager
-                                                enabled: !root.running && wifiView.count > 0
-                                                onToggled: {
-                                                    for (let i = 0; i < wifiModel.rowCount(); ++i)
-                                                        wifiModel.setChecked(i, checked);
-                                                }
+                                                checked: wifiModel.allChecked
+                                                enabled: !root.running && wifiModel.count > 0
+                                                onToggled: wifiModel.selectAll(checked)
                                                 ToolTip.visible: hovered
                                                 ToolTip.text: qsTr("全选 / 全不选 WiFi 目标")
                                             }
@@ -1025,10 +1063,27 @@ Item {
                                         width: Math.max(wifiView.width, root.totalWifiTableWidth)
                                         height: 32
                                         radius: root.themeManager.radiusSmall
-                                        color: index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd
+                                        color: wifiView.currentIndex === index ? root.themeManager.rowSelected : (index % 2 === 0 ? root.themeManager.rowEven : root.themeManager.rowOdd)
 
                                         HoverHandler {
                                             id: rowHover
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            onClicked: mouse => {
+                                                wifiView.currentIndex = index;
+                                                if (mouse.button === Qt.RightButton) {
+                                                    wifiContextMenu.showMenu(index, model.ssid, model.bssid, model.password, model.cracked, model.checked);
+                                                }
+                                            }
+                                            onDoubleClicked: mouse => {
+                                                if (model.cracked && model.password && model.password.length > 0) {
+                                                    AppConfig.copyToClipboard(model.password);
+                                                    root.showHint(qsTr("已复制密码：%1").arg(model.password), true);
+                                                }
+                                            }
                                         }
 
                                         RowLayout {
@@ -1113,27 +1168,48 @@ Item {
                                                 Layout.fillHeight: true
                                                 clip: true
 
-                                                Label {
-                                                    anchors.left: parent.left
-                                                    anchors.right: parent.right
-                                                    anchors.verticalCenter: parent.verticalCenter
+                                                RowLayout {
+                                                    anchors.fill: parent
                                                     anchors.leftMargin: 6
                                                     anchors.rightMargin: 6
-                                                    text: {
-                                                        if (model.cracked && model.password) {
-                                                            return root.maskPasswords ? "••••••••" : model.password;
+                                                    spacing: 4
+
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        text: {
+                                                            if (model.cracked && model.password) {
+                                                                return root.maskPasswords ? "••••••••" : model.password;
+                                                            }
+                                                            return "-";
                                                         }
-                                                        return "-";
+                                                        elide: Text.ElideRight
+                                                        font.pixelSize: 11
+                                                        font.family: root.themeManager.monoFont
+                                                        color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
+                                                        ToolTip.text: (model.cracked && !root.maskPasswords) ? model.password : ""
+                                                        ToolTip.visible: pwdHover.hovered && model.cracked && !root.maskPasswords && model.password.length > 0
+                                                        ToolTip.delay: 500
+                                                        HoverHandler {
+                                                            id: pwdHover
+                                                        }
                                                     }
-                                                    elide: Text.ElideRight
-                                                    font.pixelSize: 11
-                                                    font.family: root.themeManager.monoFont
-                                                    color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
-                                                    ToolTip.text: (model.cracked && !root.maskPasswords) ? model.password : ""
-                                                    ToolTip.visible: pwdHover.hovered && model.cracked && !root.maskPasswords && model.password.length > 0
-                                                    ToolTip.delay: 500
-                                                    HoverHandler {
-                                                        id: pwdHover
+
+                                                    Button {
+                                                        visible: model.cracked && model.password && model.password.length > 0 && rowHover.hovered
+                                                        flat: true
+                                                        implicitWidth: 20
+                                                        implicitHeight: 20
+                                                        padding: 0
+                                                        text: "📋"
+                                                        font.pixelSize: 11
+                                                        ToolTip.text: qsTr("复制密码")
+                                                        ToolTip.visible: hovered
+                                                        ToolTip.delay: 400
+                                                        onClicked: {
+                                                            AppConfig.copyToClipboard(model.password);
+                                                            root.showHint(qsTr("已复制密码：%1").arg(model.password), true);
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1368,16 +1444,6 @@ Item {
                             ToolTip.delay: 600
                         }
                         Button {
-                            objectName: "onlineTogglePasswordButton"
-                            text: root.showPasswords ? qsTr("隐藏密码") : qsTr("显示密码")
-                            flat: true
-                            implicitHeight: 24
-                            onClicked: root.showPasswords = !root.showPasswords
-                            ToolTip.text: qsTr("密码默认打码，点这里才显示明文")
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 600
-                        }
-                        Button {
                             objectName: "onlineOpenResultButton"
                             text: qsTr("结果目录")
                             flat: true
@@ -1491,7 +1557,10 @@ Item {
                                         border.color: !selectAllIfaceBtn.enabled ? root.themeManager.border : (selectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
                                     }
 
-                                    onClicked: ifaceModel.checkAll(true)
+                                    onClicked: {
+                                        ifaceModel.checkAll(true);
+                                        root.saveOnlineGuessParams();
+                                    }
                                     ToolTip.text: qsTr("勾选全部网卡")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 500
@@ -1522,7 +1591,10 @@ Item {
                                         border.color: !deselectAllIfaceBtn.enabled ? root.themeManager.border : (deselectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
                                     }
 
-                                    onClicked: ifaceModel.checkAll(false)
+                                    onClicked: {
+                                        ifaceModel.checkAll(false);
+                                        root.saveOnlineGuessParams();
+                                    }
                                     ToolTip.text: qsTr("取消勾选全部网卡")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 500
@@ -1578,7 +1650,10 @@ Item {
                                         themeManager: root.themeManager
                                         checked: model.checked
                                         enabled: !root.running
-                                        onToggled: ifaceModel.setChecked(index, checked)
+                                        onToggled: {
+                                            ifaceModel.setChecked(index, checked);
+                                            root.saveOnlineGuessParams();
+                                        }
                                         ToolTip.text: qsTr("勾选此网卡参与猜密码（可多选轮流试）")
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 600
@@ -1628,6 +1703,7 @@ Item {
                                     text: qsTr("记住密码并连接")
                                     checked: true
                                     enabled: !root.running
+                                    onToggled: root.saveOnlineGuessParams()
                                     ToolTip.text: qsTr("勾选后：猜中正确密码时，自动将密码保存至 Windows 系统并保持已连接状态（默认开启）")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
@@ -1639,6 +1715,7 @@ Item {
                                     text: qsTr("首个成功即停")
                                     checked: false
                                     enabled: !root.running
+                                    onToggled: root.saveOnlineGuessParams()
                                     ToolTip.text: qsTr("【全盘停止】\n勾选后：任意一个 WiFi 猜中密码后，所有任务立即全部停止（适合临时上网场合）；\n不勾选：猜中的 WiFi 自动跳过，程序继续猜其它未破解的 WiFi，直到全部成功或字典试完（默认）。")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
@@ -1661,6 +1738,7 @@ Item {
                                     ToolTip.text: qsTr("一码试全网：每个密码尝试所有 WiFi 后再换下一个密码；\n一网试全码：每个 WiFi 尝试所有密码后再换下一个 WIFI。\n勾选多张网卡时两种都会并行：一码试全网 = 同一个密码分给多张卡同时试不同 WiFi；一网试全码 = 每张卡各自跑一个 WiFi")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
+                                    onCurrentIndexChanged: root.saveOnlineGuessParams()
                                 }
                             }
                             RowLayout {
@@ -1772,6 +1850,182 @@ Item {
                 logModel: onlineLog
                 themeManager: root.themeManager
             }
+        }
+    }
+
+    // ── WIFI 目标行右键菜单 ──
+    Menu {
+        id: wifiContextMenu
+
+        property int targetIndex: -1
+        property string targetSsid: ""
+        property string targetBssid: ""
+        property string targetPassword: ""
+        property bool targetCracked: false
+        property bool targetChecked: false
+
+        function showMenu(index, ssid, bssid, pwd, cracked, checked) {
+            targetIndex = index;
+            targetSsid = ssid;
+            targetBssid = bssid;
+            targetPassword = pwd;
+            targetCracked = cracked;
+            targetChecked = checked;
+            popup();
+        }
+
+        MenuItem {
+            text: qsTr("复制 WIFI 名称")
+            onTriggered: {
+                AppConfig.copyToClipboard(wifiContextMenu.targetSsid);
+                root.showHint(qsTr("已复制 WIFI 名称：%1").arg(wifiContextMenu.targetSsid), true);
+            }
+        }
+
+        MenuItem {
+            text: qsTr("复制 MAC 地址 (BSSID)")
+            onTriggered: {
+                let mac = wifiContextMenu.targetBssid === "-" ? "" : wifiContextMenu.targetBssid;
+                AppConfig.copyToClipboard(mac);
+                root.showHint(qsTr("已复制 MAC 地址：%1").arg(mac), true);
+            }
+        }
+
+        MenuItem {
+            text: qsTr("复制密码")
+            enabled: wifiContextMenu.targetCracked && wifiContextMenu.targetPassword && wifiContextMenu.targetPassword.length > 0
+            onTriggered: {
+                AppConfig.copyToClipboard(wifiContextMenu.targetPassword);
+                root.showHint(qsTr("已复制密码：%1").arg(wifiContextMenu.targetPassword), true);
+            }
+        }
+
+        MenuItem {
+            text: qsTr("复制完整记录 (名称 + MAC + 密码)")
+            onTriggered: {
+                let info = wifiContextMenu.targetSsid + "\t" + (wifiContextMenu.targetBssid === "-" ? "" : wifiContextMenu.targetBssid);
+                if (wifiContextMenu.targetCracked && wifiContextMenu.targetPassword && wifiContextMenu.targetPassword.length > 0) {
+                    info += "\t" + wifiContextMenu.targetPassword;
+                }
+                AppConfig.copyToClipboard(info);
+                root.showHint(qsTr("已复制完整记录"), true);
+            }
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: wifiContextMenu.targetChecked ? qsTr("取消勾选此 WiFi") : qsTr("勾选此 WiFi")
+            enabled: !root.running && wifiContextMenu.targetIndex >= 0
+            onTriggered: {
+                wifiModel.setChecked(wifiContextMenu.targetIndex, !wifiContextMenu.targetChecked);
+            }
+        }
+
+        MenuItem {
+            text: qsTr("全选 WiFi")
+            enabled: !root.running && wifiModel.count > 0
+            onTriggered: wifiModel.selectAll(true)
+        }
+
+        MenuItem {
+            text: qsTr("全不选 WiFi")
+            enabled: !root.running && wifiModel.count > 0
+            onTriggered: wifiModel.selectAll(false)
+        }
+    }
+
+    // ── 全局轻量弹出提示 (Toast 浮窗，不在内部占位，淡入淡出自动关闭) ──
+    Popup {
+        id: toastPopup
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) * 0.85)
+        z: 9999
+        modal: false
+        focus: false
+        leftPadding: 20
+        rightPadding: 20
+        topPadding: 8
+        bottomPadding: 8
+        margins: 0
+
+        property string messageText: ""
+        property bool isSuccess: true
+
+        background: Rectangle {
+            radius: root.themeManager.radiusMedium
+            color: root.themeManager.isDark ? "#2A2833" : "#FFFFFF"
+            border.width: 1
+            border.color: toastPopup.isSuccess ? root.themeManager.success : root.themeManager.warning
+            implicitHeight: 36
+        }
+
+        contentItem: RowLayout {
+            id: toastContent
+            spacing: 8
+
+            Text {
+                text: toastPopup.isSuccess ? "✓" : "ℹ"
+                font.bold: true
+                font.pixelSize: 13
+                color: toastPopup.isSuccess ? root.themeManager.success : root.themeManager.warning
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            Label {
+                text: toastPopup.messageText
+                font.pixelSize: 12
+                font.bold: true
+                color: root.themeManager.textPrimary
+                Layout.alignment: Qt.AlignVCenter
+            }
+        }
+
+        enter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 200
+                easing.type: Easing.OutQuad
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 0.94
+                to: 1.0
+                duration: 200
+                easing.type: Easing.OutQuad
+            }
+        }
+        exit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: 500
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 1.0
+                to: 0.95
+                duration: 500
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Timer {
+            id: toastAutoCloseTimer
+            interval: 3500
+            onTriggered: toastPopup.close()
+        }
+
+        function show(msg, ok) {
+            messageText = msg;
+            isSuccess = (ok !== false);
+            toastPopup.open();
+            toastAutoCloseTimer.restart();
         }
     }
 

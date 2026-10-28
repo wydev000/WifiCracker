@@ -188,6 +188,21 @@ Rectangle {
                     }
                 }
                 Button {
+                    text: qsTr("+ 内置")
+                    flat: true
+                    implicitWidth: 56
+                    implicitHeight: 22
+                    padding: 4
+                    palette.highlight: root.themeManager.accent
+                    objectName: "addDefaultDictButton"
+                    Layout.fillHeight: true
+                    enabled: !root.running
+                    ToolTip.text: qsTr("一键添加软件内置的常用密码字典")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    onClicked: root.dictionaryModel.addDefaultDictionaries()
+                }
+                Button {
                     text: qsTr("清空")
                     flat: true
                     implicitWidth: 52
@@ -459,12 +474,20 @@ Rectangle {
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
                             spacing: 8
-                            ModernCheck {
-                                themeManager: root.themeManager
-                                checked: model.enabled
-                                enabled: !root.running
-                                onCheckedChanged: root.dictionaryModel.setEnabled(index, checked)
+
+                            Item {
+                                Layout.preferredWidth: 24
+                                Layout.fillHeight: true
+
+                                ModernCheck {
+                                    anchors.centerIn: parent
+                                    themeManager: root.themeManager
+                                    checked: model.enabled
+                                    enabled: !root.running
+                                    onCheckedChanged: root.dictionaryModel.setEnabled(index, checked)
+                                }
                             }
+
                             Label {
                                 text: model.fileName
                                 elide: Text.ElideMiddle
@@ -473,6 +496,7 @@ Rectangle {
                                 Layout.maximumWidth: root.nameColWidth
                                 color: model.state === "ok" ? root.themeManager.textPrimary : dictRow.badColor
                             }
+
                             Label {
                                 text: {
                                     if (model.isDir)
@@ -486,13 +510,16 @@ Rectangle {
                                 Layout.minimumWidth: root.sizeColWidth
                                 Layout.maximumWidth: root.sizeColWidth
                                 horizontalAlignment: Text.AlignRight
+                                rightPadding: 6
                                 font.pixelSize: 11
                                 color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
                             }
+
                             Label {
                                 text: model.filePath
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
+                                leftPadding: 4
                                 color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
                                 font.pixelSize: 11
                                 // 不可用时把原因（缺失 / 不可读 / 路径异常）挂在提示气泡上

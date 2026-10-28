@@ -223,6 +223,10 @@ private slots:
         dedup["autoToUtf8"] = false;
         dedup["outDir"] = QString("D:/out");
         dictParams["dedup"] = dedup;
+        QVariantMap split;
+        split["size"] = 500;
+        split["count"] = 8;
+        dictParams["split"] = split;
         config.setDictToolParams(dictParams);
 
         QVariantMap pktParams;
@@ -236,12 +240,18 @@ private slots:
         filt["bssid"] = QString("11:22:33:44:55:66");
         filt["minRssiEnabled"] = true;
         filt["minRssi"] = -65;
+        filt["hideParent"] = true;
+        filt["hideEmpty"] = true;
         pktParams["filter"] = filt;
         config.setPacketToolParams(pktParams);
 
         QVariantMap guessParams;
         guessParams["connectTimeoutSec"] = 25;
         guessParams["maxRetryCount"] = 5;
+        guessParams["loopOrder"] = 1;
+        guessParams["stopOnFirstSuccess"] = true;
+        guessParams["rememberAndConnect"] = false;
+        guessParams["checkedInterfaces"] = QStringList{"WLAN 2", "WLAN 3"};
         config.setOnlineGuessParams(guessParams);
 
         const QString jsonFile = dir.filePath("app_config.json");
@@ -256,6 +266,9 @@ private slots:
         const auto loadedDedup = loaded.dictToolParams().value("dedup").toMap();
         QCOMPARE(loadedDedup.value("autoToUtf8").toBool(), false);
         QCOMPARE(loadedDedup.value("outDir").toString(), QString("D:/out"));
+        const auto loadedSplit = loaded.dictToolParams().value("split").toMap();
+        QCOMPARE(loadedSplit.value("size").toInt(), 500);
+        QCOMPARE(loadedSplit.value("count").toInt(), 8);
 
         QCOMPARE(loaded.packetToolParams().value("tabIndex").toInt(), 1);
         const auto loadedConv = loaded.packetToolParams().value("convert").toMap();
@@ -269,9 +282,16 @@ private slots:
         QCOMPARE(loadedFilt.value("bssid").toString(), QString("11:22:33:44:55:66"));
         QCOMPARE(loadedFilt.value("minRssiEnabled").toBool(), true);
         QCOMPARE(loadedFilt.value("minRssi").toInt(), -65);
+        QCOMPARE(loadedFilt.value("hideParent").toBool(), true);
+        QCOMPARE(loadedFilt.value("hideEmpty").toBool(), true);
 
         QCOMPARE(loaded.onlineGuessParams().value("connectTimeoutSec").toInt(), 25);
         QCOMPARE(loaded.onlineGuessParams().value("maxRetryCount").toInt(), 5);
+        QCOMPARE(loaded.onlineGuessParams().value("loopOrder").toInt(), 1);
+        QCOMPARE(loaded.onlineGuessParams().value("stopOnFirstSuccess").toBool(), true);
+        QCOMPARE(loaded.onlineGuessParams().value("rememberAndConnect").toBool(), false);
+        QCOMPARE(loaded.onlineGuessParams().value("checkedInterfaces").toStringList(),
+                 (QStringList{"WLAN 2", "WLAN 3"}));
     }
 
     /// v1 配置（无 schemaVersion，hashcatParams 带旧默认值）升级到 v2。

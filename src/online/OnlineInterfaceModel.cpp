@@ -152,6 +152,39 @@ void OnlineInterfaceModel::checkAll(bool checked)
     }
 }
 
+void OnlineInterfaceModel::setCheckedNames(const QVariant& namesVar)
+{
+    QStringList names;
+    if (namesVar.canConvert<QStringList>()) {
+        names = namesVar.toStringList();
+    } else if (namesVar.canConvert<QVariantList>()) {
+        const auto list = namesVar.toList();
+        for (const auto& v : list)
+            names.append(v.toString());
+    }
+    setCheckedNames(names);
+}
+
+void OnlineInterfaceModel::setCheckedNames(const QStringList& names)
+{
+    if (m_rows.isEmpty())
+        return;
+    m_hadChecked = true;
+    const QSet<QString> nameSet(names.begin(), names.end());
+    bool changed = false;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const bool shouldCheck = nameSet.contains(m_rows[i].name);
+        if (m_rows[i].checked != shouldCheck) {
+            m_rows[i].checked = shouldCheck;
+            changed = true;
+        }
+    }
+    if (changed) {
+        emit dataChanged(index(0, 0), index(m_rows.size() - 1, 0), {CheckedRole});
+        emit checkedChanged();
+    }
+}
+
 bool OnlineInterfaceModel::allChecked() const
 {
     if (m_rows.empty())

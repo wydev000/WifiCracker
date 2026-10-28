@@ -128,6 +128,34 @@ private slots:
         QCOMPARE(list[0].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("Intel Wi-Fi"));
     }
 
+    void interfacesSetCheckedNames()
+    {
+        OnlineInterfaceModel m;
+        std::vector<OnlineInterface> ifs(3);
+        ifs[0].name = "WLAN";
+        ifs[1].name = "WLAN 2";
+        ifs[2].name = "WLAN 3";
+        m.setInterfaces(ifs);
+        // 初始仅勾首个
+        QCOMPARE(m.checkedNames(), QStringList{"WLAN"});
+
+        // 批量指定勾选 WLAN 2 和 WLAN 3
+        m.setCheckedNames({"WLAN 2", "WLAN 3"});
+        QStringList checked = m.checkedNames();
+        QCOMPARE(checked.size(), 2);
+        QVERIFY(checked.contains("WLAN 2"));
+        QVERIFY(checked.contains("WLAN 3"));
+        QVERIFY(!checked.contains("WLAN"));
+
+        // 传入空列表：所有网卡均应取消勾选，不应强制勾选首个
+        m.setCheckedNames(QStringList{});
+        QVERIFY(m.checkedNames().isEmpty());
+
+        // 刷新接口：由于已有明确勾选配置（m_hadChecked = true），刷新后应维持全未勾选，不应重置为仅勾首个
+        m.setInterfaces(ifs);
+        QVERIFY(m.checkedNames().isEmpty());
+    }
+
     // ---- OnlineWifiModel ----
     void networksSortBySignalDesc()
     {

@@ -1,9 +1,11 @@
 #include "AppConfig.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -384,6 +386,56 @@ void AppConfig::resetDefaults()
     const QString appDir = QCoreApplication::applicationDirPath();
     setHashcatTool(appDir + QStringLiteral("/tools/hashcat/hashcat.exe"));
     setHcxTool(appDir + QStringLiteral("/tools/MSYS2/hcxtools/hcxpcapngtool.exe"));
+
+    // 默认字典：若 defaults 目录下存在内置字典，作为默认字典条目
+    const QStringList defDicts = resolveDefaultDictionaryPaths();
+    if (!defDicts.isEmpty()) {
+        QVariantList entries;
+        for (const auto& p : defDicts) {
+            QVariantMap entry;
+            entry[QStringLiteral("path")] = p;
+            entry[QStringLiteral("enabled")] = true;
+            entries.append(entry);
+        }
+        setDictionaryEntries(entries);
+        setOnlineDictionaryEntries(entries);
+    } else {
+        setDictionaryEntries({});
+        setOnlineDictionaryEntries({});
+    }
+}
+
+QStringList AppConfig::resolveDefaultDictionaryPaths()
+{
+    QStringList paths;
+    const QString appDir = QCoreApplication::applicationDirPath();
+
+    // 优先：appDir/defaults/ 目录
+    QDir defaultsDir(appDir + QStringLiteral("/defaults"));
+    if (!defaultsDir.exists()) {
+#ifdef WIFITOOLS_SOURCE_DIR
+        defaultsDir.setPath(QStringLiteral(WIFITOOLS_SOURCE_DIR) + QStringLiteral("/defaults"));
+#endif
+    }
+
+    if (defaultsDir.exists()) {
+        const auto files = defaultsDir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
+        for (const auto& fi : files) {
+            paths.append(QDir::toNativeSeparators(fi.absoluteFilePath()));
+        }
+    }
+
+    // 兼容可能遗留放置在程序根目录的 内置常用密码.txt
+    const QString rootDict = QDir::toNativeSeparators(appDir + QStringLiteral("/内置常用密码.txt"));
+    if (paths.isEmpty() && QFile::exists(rootDict)) {
+        paths.append(rootDict);
+    }
+    return paths;
+}
+
+QStringList AppConfig::defaultDictionaryPaths() const
+{
+    return resolveDefaultDictionaryPaths();
 }
 
 
@@ -460,6 +512,15 @@ bool AppConfig::load(const QString& jsonFile)
             m[QStringLiteral("enabled")] = o.value(QStringLiteral("enabled")).toBool(true);
             entries.append(m);
         }
+        if (entries.isEmpty()) {
+            const auto defDicts = resolveDefaultDictionaryPaths();
+            for (const auto& p : defDicts) {
+                QVariantMap entry;
+                entry[QStringLiteral("path")] = p;
+                entry[QStringLiteral("enabled")] = true;
+                entries.append(entry);
+            }
+        }
         setDictionaryEntries(entries);
     }
     if (obj.contains(QStringLiteral("onlineDictionaryEntries"))) {
@@ -471,6 +532,15 @@ bool AppConfig::load(const QString& jsonFile)
             m[QStringLiteral("path")] = o.value(QStringLiteral("path")).toString();
             m[QStringLiteral("enabled")] = o.value(QStringLiteral("enabled")).toBool(true);
             entries.append(m);
+        }
+        if (entries.isEmpty()) {
+            const auto defDicts = resolveDefaultDictionaryPaths();
+            for (const auto& p : defDicts) {
+                QVariantMap entry;
+                entry[QStringLiteral("path")] = p;
+                entry[QStringLiteral("enabled")] = true;
+                entries.append(entry);
+            }
         }
         setOnlineDictionaryEntries(entries);
     }
@@ -616,6 +686,12 @@ void AppConfig::openFileLocation(const QString& filePath) const
 bool AppConfig::exists(const QString& path) const
 {
     return QFileInfo::exists(QDir::fromNativeSeparators(path));
+}
+
+void AppConfig::copyToClipboard(const QString& text) const
+{
+    if (auto* cb = QGuiApplication::clipboard())
+        cb->setText(text);
 }
 
 } // namespace wifitools
