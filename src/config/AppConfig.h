@@ -38,6 +38,10 @@ class AppConfig : public QObject {
     Q_PROPERTY(bool filterSkipped READ filterSkipped WRITE setFilterSkipped NOTIFY filterSkippedChanged)
     // 跑包目标表格「隐藏父项」开关（持久化，启动恢复，默认 true）
     Q_PROPERTY(bool hideParent READ hideParent WRITE setHideParent NOTIFY hideParentChanged)
+    // 跑包目标表格「隐藏空包」开关（持久化，启动恢复，默认 true）
+    Q_PROPERTY(bool hideEmpty READ hideEmpty WRITE setHideEmpty NOTIFY hideEmptyChanged)
+    // 跑包目标表格「隐藏重复项」开关（持久化，启动恢复，默认 true）
+    Q_PROPERTY(bool hideDuplicates READ hideDuplicates WRITE setHideDuplicates NOTIFY hideDuplicatesChanged)
     // 跑包结束后自动把已破解 AP 追加到 跑过文件 / 已破解文件
     Q_PROPERTY(bool autoAppendRan READ autoAppendRan WRITE setAutoAppendRan NOTIFY autoAppendRanChanged)
     Q_PROPERTY(bool autoExportCracked READ autoExportCracked WRITE setAutoExportCracked NOTIFY autoExportCrackedChanged)
@@ -53,6 +57,12 @@ class AppConfig : public QObject {
     Q_PROPERTY(int restWorkMinutes READ restWorkMinutes WRITE setRestWorkMinutes NOTIFY restWorkMinutesChanged)
     Q_PROPERTY(int restRestMinutes READ restRestMinutes WRITE setRestRestMinutes NOTIFY restRestMinutesChanged)
     Q_PROPERTY(int postCrackAction READ postCrackAction WRITE setPostCrackAction NOTIFY postCrackActionChanged)
+    // 字典工具参数（去重/过滤/合并/拆分选项、输出目录、autoToUtf8等）
+    Q_PROPERTY(QVariantMap dictToolParams READ dictToolParams WRITE setDictToolParams NOTIFY dictToolParamsChanged)
+    // 握手包工具参数（转换/过滤选项与输出目录）
+    Q_PROPERTY(QVariantMap packetToolParams READ packetToolParams WRITE setPacketToolParams NOTIFY packetToolParamsChanged)
+    // 在线猜密码高级参数（超时/重试等）
+    Q_PROPERTY(QVariantMap onlineGuessParams READ onlineGuessParams WRITE setOnlineGuessParams NOTIFY onlineGuessParamsChanged)
 
 public:
     explicit AppConfig(QObject* parent = nullptr);
@@ -91,6 +101,10 @@ public:
     void setFilterSkipped(bool v);
     bool hideParent() const { return m_hideParent; }
     void setHideParent(bool v);
+    bool hideEmpty() const { return m_hideEmpty; }
+    void setHideEmpty(bool v);
+    bool hideDuplicates() const { return m_hideDuplicates; }
+    void setHideDuplicates(bool v);
     bool autoAppendRan() const { return m_autoAppendRan; }
     void setAutoAppendRan(bool v);
     bool autoExportCracked() const { return m_autoExportCracked; }
@@ -118,6 +132,13 @@ public:
     int postCrackAction() const { return m_postCrackAction; }
     void setPostCrackAction(int v);
 
+    QVariantMap dictToolParams() const { return m_dictToolParams; }
+    void setDictToolParams(const QVariantMap& v);
+    QVariantMap packetToolParams() const { return m_packetToolParams; }
+    void setPacketToolParams(const QVariantMap& v);
+    QVariantMap onlineGuessParams() const { return m_onlineGuessParams; }
+    void setOnlineGuessParams(const QVariantMap& v);
+
     /// 用默认值填充（工作目录 = 我的文档/WifiTools，避开 OneDrive 重定向）
     Q_INVOKABLE void resetDefaults();
     /// 默认工作目录（Documents/WifiTools）
@@ -136,7 +157,14 @@ public:
     /// 保存到默认配置路径（config/app_config.json）
     Q_INVOKABLE bool saveDefault() const;
     /// 把 file:// URL（如 QML FileDialog.selectedFile）转为本地路径
+    /// 将 URL 或本地路径规范化（去掉 file:// 前缀并转为标准正斜杠）
     Q_INVOKABLE QString fromFileUrl(const QString& url) const;
+    /// 将 URL 或路径转为本地目录路径：若指向文件则返回其所在目录，若指向目录则返回自身
+    Q_INVOKABLE QString dirFromUrl(const QString& url) const;
+    /// 获取 URL 或路径的文件名（不含目录）
+    Q_INVOKABLE QString fileNameFromUrl(const QString& url) const;
+    /// 判断 URL 或路径是否为现有文件
+    Q_INVOKABLE bool isFileUrl(const QString& url) const;
     /// 在资源管理器中打开文件位置（文件存在则定位选中，不存在则打开所在目录）
     Q_INVOKABLE void openFileLocation(const QString& filePath) const;
     /// 判断文件或目录是否存在
@@ -160,6 +188,8 @@ signals:
     void onlineDictionaryEntriesChanged();
     void filterSkippedChanged();
     void hideParentChanged();
+    void hideEmptyChanged();
+    void hideDuplicatesChanged();
     void autoAppendRanChanged();
     void autoExportCrackedChanged();
     void themeModeChanged();
@@ -170,6 +200,9 @@ signals:
     void restWorkMinutesChanged();
     void restRestMinutesChanged();
     void postCrackActionChanged();
+    void dictToolParamsChanged();
+    void packetToolParamsChanged();
+    void onlineGuessParamsChanged();
 
 private:
     /// 按当前 m_workDir 重算全部派生路径（转换/输出/跑过/字典列表）
@@ -193,6 +226,8 @@ private:
     QVariantList m_onlineDictionaryEntries;
     bool m_filterSkipped = true;
     bool m_hideParent = true;
+    bool m_hideEmpty = true;
+    bool m_hideDuplicates = true;
     bool m_autoAppendRan = false;
     bool m_autoExportCracked = true;
     int m_themeMode = 0; // 0=跟随系统, 1=亮色, 2=暗色
@@ -203,6 +238,9 @@ private:
     int m_restWorkMinutes = 30;
     int m_restRestMinutes = 5;
     int m_postCrackAction = 0; // 0=无操作, 1=睡眠, 2=休眠, 3=关机
+    QVariantMap m_dictToolParams;
+    QVariantMap m_packetToolParams;
+    QVariantMap m_onlineGuessParams;
 };
 
 

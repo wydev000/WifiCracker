@@ -1,6 +1,7 @@
 #include "DictMerge.h"
 #include "DictIo.h"
 #include "DictLineReader.h"
+#include "DictText.h"
 #include "../utils/PathUtils.h"
 
 #include <cstdint>
@@ -63,11 +64,11 @@ MergeReport DictMergeEngine::run(const std::vector<SourceFile>& files,
                 continue;
             }
             while (auto line = reader.next()) {
-                // 原样写入行内字节（含 \0、超长行）+ 统一 \n
-                out.write(line->data(), static_cast<std::streamsize>(line->size()));
+                const std::string lineContent = opts.autoToUtf8 ? dicttext::ensureUtf8(*line) : std::string(*line);
+                out.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                 out.put('\n');
                 ++item.lines;
-                item.bytes += std::uint64_t(line->size()) + 1;
+                item.bytes += std::uint64_t(lineContent.size()) + 1;
                 if ((item.lines & 0xFFFu) == 0 && dictio::cancelledOf(isCancelled)) {
                     cancelledHere = true;
                     item.status = QStringLiteral("已取消");

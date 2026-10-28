@@ -14,7 +14,12 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <string_view>
+
+#include <QString>
+#include <QStringConverter>
+#include <QStringDecoder>
 
 namespace wifitools::dicttext {
 
@@ -131,6 +136,51 @@ inline LineInfo inspectLine(std::string_view line)
         p += len;
     }
     return info;
+}
+
+/// 自动识别单行编码并确保转换为标准 UTF-8 字符串：
+/// 1. 若首行含 UTF-8 BOM (\xEF\xBB\xBF)，自动剥离；
+/// 2. 快速路径：全 ASCII 直接返回；
+/// 3. 合法 UTF-8 且无非法序列，直接返回；
+/// 4. 出现非法 UTF-8（如 Windows 下常见的 GBK/ANSI 编码），自动转为 UTF-8。
+inline std::string ensureUtf8(std::string_view line)
+{
+    // 剥离可能存在的 UTF-8 BOM
+    if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF
+        && static_cast<unsigned char>(line[1]) == 0xBB
+        && static_cast<unsigned char>(line[2]) == 0xBF) {
+        line.remove_prefix(3);
+    }
+
+    if (line.empty())
+        return {};
+
+    // 检查是否全 ASCII 或合法 UTF-8
+    const LineInfo info = inspectLine(line);
+    if (!info.hasInvalid) {
+        return std::string(line);
+    }
+
+    // 含有非法 UTF-8 字节（通常是 GBK/GB18030/ANSI）
+    // 优先尝试 GB18030 解码（覆盖 GBK、GB2312）
+    static const auto gbkDecoderAvailable = [] {
+        QStringDecoder d("GB18030");
+        return d.isValid();
+    }();
+
+    QString text;
+    if (gbkDecoderAvailable) {
+        QStringDecoder gbk("GB18030");
+        text = gbk.decode(QByteArrayView(line.data(), static_cast<qsizetype>(line.size())));
+        if (gbk.hasError()) {
+            text = QString::fromLocal8Bit(line.data(), static_cast<qsizetype>(line.size()));
+        }
+    } else {
+        text = QString::fromLocal8Bit(line.data(), static_cast<qsizetype>(line.size()));
+    }
+
+    const QByteArray utf8Bytes = text.toUtf8();
+    return std::string(utf8Bytes.constData(), static_cast<std::size_t>(utf8Bytes.size()));
 }
 
 } // namespace wifitools::dicttext

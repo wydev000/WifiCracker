@@ -26,6 +26,32 @@ ColumnLayout {
 
     property bool recursive: true
     property bool extFilter: true
+    property bool autoToUtf8: true
+
+    signal settingsChanged()
+
+    onAutoToUtf8Changed: settingsChanged()
+    onRecursiveChanged: settingsChanged()
+    onExtFilterChanged: settingsChanged()
+
+    function collectSettings() {
+        return {
+            "autoToUtf8": root.autoToUtf8,
+            "outDir": outDirField.text,
+            "name": nameField.text,
+            "recursive": root.recursive,
+            "extFilter": root.extFilter
+        }
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return
+        if (cfg.autoToUtf8 !== undefined) root.autoToUtf8 = cfg.autoToUtf8
+        if (cfg.outDir !== undefined) outDirField.text = cfg.outDir
+        if (cfg.name !== undefined) nameField.text = cfg.name
+        if (cfg.recursive !== undefined) root.recursive = cfg.recursive
+        if (cfg.extFilter !== undefined) root.extFilter = cfg.extFilter
+    }
 
     property string errorText: ""
     property int fileOpenRequests: 0
@@ -149,7 +175,8 @@ ColumnLayout {
             outputDir: outDirField.text,
             mergedFileName: nameField.text.length > 0 ? nameField.text : qsTr("合并字典.txt"),
             recursive: root.recursive,
-            extensionFilter: root.extFilter
+            extensionFilter: root.extFilter,
+            autoToUtf8: root.autoToUtf8
         }
     }
     function validate() {
@@ -317,7 +344,34 @@ ColumnLayout {
                                 enabled: !root.running
                                 text: qsTr("合并字典.txt")
                                 placeholderText: qsTr("合并字典.txt")
-                                onTextChanged: root.requestEstimateSoon()
+                                onTextChanged: {
+                                    root.requestEstimateSoon()
+                                    root.settingsChanged()
+                                }
+
+                                DropArea {
+                                    id: mergeNameDropArea
+                                    objectName: "mergeNameDropArea"
+                                    anchors.fill: parent
+                                    enabled: nameField.enabled
+                                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                                    onDropped: drop => {
+                                        if (drop.urls && drop.urls.length > 0) {
+                                            const u = String(drop.urls[0])
+                                            const fn = AppConfig.fileNameFromUrl(u)
+                                            if (fn.length > 0)
+                                                nameField.text = fn
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: root.themeManager.radiusSmall
+                                        color: "transparent"
+                                        border.width: mergeNameDropArea.containsDrag ? 2 : 0
+                                        border.color: root.themeManager.accent
+                                        visible: mergeNameDropArea.containsDrag
+                                    }
+                                }
                             }
                         }
                     }
@@ -349,6 +403,22 @@ ColumnLayout {
                                 onCheckedChanged: {
                                     if (checked !== root.extFilter)
                                         root.extFilter = checked
+                                    root.requestEstimateSoon()
+                                }
+                            }
+                        }
+                        OptionRow {
+                            help: qsTr("自动识别 GBK/ANSI 等编码并统一转为标准 UTF-8；开启后合并生成的单个文件编码统一为 UTF-8，防止不同编码源文件混合导致乱码")
+                            Layout.fillWidth: true
+                            ModernCheck {
+                                objectName: "mergeAutoToUtf8Check"
+                                themeManager: root.themeManager
+                                text: qsTr("自动识别编码并统一转为 UTF-8")
+                                checked: root.autoToUtf8
+                                enabled: !root.running
+                                onCheckedChanged: {
+                                    if (checked !== root.autoToUtf8)
+                                        root.autoToUtf8 = checked
                                     root.requestEstimateSoon()
                                 }
                             }
@@ -426,11 +496,39 @@ ColumnLayout {
                 themeManager: root.themeManager
                 Layout.fillWidth: true
                 enabled: !root.running
-                placeholderText: qsTr("选择合并结果的输出目录")
-                ToolTip.text: qsTr("合并结果写入该目录，文件名为上面的输出文件名；建议输出到源目录之外，避免被再次收录")
+                placeholderText: qsTr("选择合并结果的输出目录（支持拖拽文件夹或文件）")
+                ToolTip.text: qsTr("合并结果写入该目录，文件名为上面的输出文件名，支持直接拖拽文件夹或文件到此处；建议输出到源目录之外，避免被再次收录")
                 ToolTip.visible: outHover.hovered
                 ToolTip.delay: 600
                 HoverHandler { id: outHover }
+                onTextChanged: root.settingsChanged()
+
+                DropArea {
+                    id: outDropArea
+                    objectName: "mergeOutDirDropArea"
+                    anchors.fill: parent
+                    enabled: outDirField.enabled
+                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: drop => {
+                        if (drop.urls && drop.urls.length > 0) {
+                            const u = String(drop.urls[0])
+                            outDirField.text = AppConfig.dirFromUrl(u)
+                            if (AppConfig.isFileUrl(u)) {
+                                const fn = AppConfig.fileNameFromUrl(u)
+                                if (fn.length > 0)
+                                    nameField.text = fn
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.themeManager.radiusSmall
+                        color: "transparent"
+                        border.width: outDropArea.containsDrag ? 2 : 0
+                        border.color: root.themeManager.accent
+                        visible: outDropArea.containsDrag
+                    }
+                }
             }
             Button {
                 objectName: "mergeBrowseButton"

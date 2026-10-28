@@ -29,6 +29,67 @@ ColumnLayout {
     property int enabledFileCount: 0
     property int totalFileCount: 0
 
+    property bool suppressSettingsChanged: false
+    signal settingsChanged()
+
+    function notifySettingsChanged() {
+        if (!root.suppressSettingsChanged)
+            root.settingsChanged();
+    }
+
+    function collectSettings() {
+        return {
+            "outDir": outDirField.text,
+            "bssid": bssidField.text,
+            "name": essidField.text,
+            "frameType": frameTypeField.text,
+            "channel": channelField.text,
+            "minRssiEnabled": dbmCheck.checked,
+            "minRssi": dbmSpin.value,
+            "onlyHandshake": hsCheck.checked,
+            "timeFilterEnabled": timeCheck.checked,
+            "timeBegin": beginField.text,
+            "timeEnd": endField.text,
+            "previewLimit": previewSpin.value,
+            "tabIndex": rightTabBar.currentIndex
+        };
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return;
+        root.suppressSettingsChanged = true;
+        try {
+            if (cfg.outDir !== undefined && cfg.outDir.length > 0)
+                outDirField.text = cfg.outDir;
+            if (cfg.bssid !== undefined)
+                bssidField.text = cfg.bssid;
+            if (cfg.name !== undefined)
+                essidField.text = cfg.name;
+            if (cfg.frameType !== undefined)
+                frameTypeField.text = cfg.frameType;
+            if (cfg.channel !== undefined)
+                channelField.text = cfg.channel;
+            if (cfg.minRssiEnabled !== undefined)
+                dbmCheck.checked = !!cfg.minRssiEnabled;
+            if (cfg.minRssi !== undefined)
+                dbmSpin.value = cfg.minRssi;
+            if (cfg.onlyHandshake !== undefined)
+                hsCheck.checked = !!cfg.onlyHandshake;
+            if (cfg.timeFilterEnabled !== undefined)
+                timeCheck.checked = !!cfg.timeFilterEnabled;
+            if (cfg.timeBegin !== undefined)
+                beginField.text = cfg.timeBegin;
+            if (cfg.timeEnd !== undefined)
+                endField.text = cfg.timeEnd;
+            if (cfg.previewLimit !== undefined)
+                previewSpin.value = cfg.previewLimit;
+            if (cfg.tabIndex !== undefined && cfg.tabIndex >= 0 && cfg.tabIndex < 3)
+                rightTabBar.currentIndex = cfg.tabIndex;
+        } finally {
+            root.suppressSettingsChanged = false;
+        }
+    }
+
     // ── 数据包表格各列宽度（可拖拽调节与双击复位）──
     property real colWidthIndex: 64
     property real colWidthName: 180
@@ -1892,6 +1953,29 @@ ColumnLayout {
                         Layout.fillWidth: true
                         enabled: !root.running
                         placeholderText: qsTr("选择过滤结果的输出目录")
+                        onTextChanged: root.notifySettingsChanged()
+
+                        DropArea {
+                            id: outDropArea
+                            objectName: "packetFilterOutDirDropArea"
+                            anchors.fill: parent
+                            enabled: outDirField.enabled
+                            onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                            onDropped: drop => {
+                                if (drop.urls && drop.urls.length > 0) {
+                                    const u = String(drop.urls[0])
+                                    outDirField.text = AppConfig.dirFromUrl(u)
+                                }
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: root.themeManager.radiusSmall
+                                color: "transparent"
+                                border.width: outDropArea.containsDrag ? 2 : 0
+                                border.color: root.themeManager.accent
+                                visible: outDropArea.containsDrag
+                            }
+                        }
                     }
                     Button {
                         objectName: "packetFilterBrowseButton"
@@ -1943,6 +2027,7 @@ ColumnLayout {
                     rightPadding: 3
                     topPadding: 1
                     bottomPadding: 1
+                    onCurrentIndexChanged: root.notifySettingsChanged()
 
                     background: Rectangle {
                         radius: root.themeManager.radiusLarge
@@ -2010,6 +2095,7 @@ ColumnLayout {
                                                 if (root.packetModel)
                                                     root.packetModel.bssidFilter = text.trim();
                                                 root.requestEstimateSoon();
+                                                root.notifySettingsChanged();
                                             }
                                         }
                                     }
@@ -2027,6 +2113,7 @@ ColumnLayout {
                                                 if (root.packetModel)
                                                     root.packetModel.nameFilter = text.trim();
                                                 root.requestEstimateSoon();
+                                                root.notifySettingsChanged();
                                             }
                                         }
                                     }
@@ -2048,6 +2135,7 @@ ColumnLayout {
                                                     if (root.packetModel)
                                                         root.packetModel.frameTypeFilter = text.trim();
                                                     root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
                                                 }
                                             }
 
@@ -2122,6 +2210,7 @@ ColumnLayout {
                                                     if (root.packetModel)
                                                         root.packetModel.channelFilter = text.trim();
                                                     root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
                                                 }
                                             }
 
@@ -2195,6 +2284,7 @@ ColumnLayout {
                                                     if (root.packetModel)
                                                         root.packetModel.minRssiFilterEnabled = checked;
                                                     root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
                                                 }
                                             }
                                             ModernSpinBox {
@@ -2210,6 +2300,7 @@ ColumnLayout {
                                                     if (root.packetModel)
                                                         root.packetModel.minRssiFilter = value;
                                                     root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
                                                 }
                                             }
                                             Label {
@@ -2229,7 +2320,10 @@ ColumnLayout {
                                             text: qsTr("只留握手相关帧")
                                             checked: false
                                             enabled: !root.running
-                                            onCheckedChanged: root.requestEstimateSoon()
+                                            onCheckedChanged: {
+                                                root.requestEstimateSoon();
+                                                root.notifySettingsChanged();
+                                            }
                                         }
                                     }
                                     OptionRow {
@@ -2245,7 +2339,10 @@ ColumnLayout {
                                                 text: qsTr("时间窗口")
                                                 checked: false
                                                 enabled: !root.running
-                                                onCheckedChanged: root.requestEstimateSoon()
+                                                onCheckedChanged: {
+                                                    root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
+                                                }
                                             }
                                             ModernField {
                                                 id: beginField
@@ -2254,7 +2351,10 @@ ColumnLayout {
                                                 Layout.fillWidth: true
                                                 enabled: !root.running && timeCheck.checked
                                                 placeholderText: qsTr("开始（2026-10-01 10:00:00）")
-                                                onTextChanged: root.requestEstimateSoon()
+                                                onTextChanged: {
+                                                    root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
+                                                }
                                             }
                                             ModernField {
                                                 id: endField
@@ -2263,7 +2363,10 @@ ColumnLayout {
                                                 Layout.fillWidth: true
                                                 enabled: !root.running && timeCheck.checked
                                                 placeholderText: qsTr("结束（2026-10-01 12:00:00）")
-                                                onTextChanged: root.requestEstimateSoon()
+                                                onTextChanged: {
+                                                    root.requestEstimateSoon();
+                                                    root.notifySettingsChanged();
+                                                }
                                             }
                                         }
                                     }
@@ -2285,6 +2388,7 @@ ColumnLayout {
                                         to: 100000
                                         value: 5000
                                         enabled: !root.running
+                                        onValueChanged: root.notifySettingsChanged()
                                         ToolTip.text: qsTr("预览包数（0=全部，大文件会卡）")
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 600

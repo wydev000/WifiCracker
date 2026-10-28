@@ -9,6 +9,7 @@
 #include "DedupEngine.h"
 #include "DictIo.h"
 #include "DictLineReader.h"
+#include "DictText.h"
 #include "ExternalSorter.h"
 #include "FingerprintSet.h"
 #include "LineHasher.h"
@@ -52,6 +53,13 @@ std::string normalizeForKey(std::string_view line, Normalize norm)
     if (!trim && !lower)
         return std::string(line);
     return normalizeLine(line, trim, lower);
+}
+
+std::string prepareLine(std::string_view raw, bool autoToUtf8)
+{
+    if (!autoToUtf8)
+        return std::string(raw);
+    return dicttext::ensureUtf8(raw);
 }
 
 // 32 B 定长记录：(指纹hi, 指纹lo, 角色, 文件序号, 行序号)
@@ -321,8 +329,31 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
     const bool isRef = (opts.mode == DedupMode::Reference);
     std::uint64_t totalLines = 0, keptLines = 0, removedLines = 0;
 
+    std::uint64_t targetTotalBytes = 0;
+    for (const auto& f : files)
+        targetTotalBytes += f.size;
+    std::uint64_t refTotalBytes = 0;
+    if (isRef) {
+        for (const auto& rf : referenceFiles)
+            refTotalBytes += rf.size;
+    }
+    const std::uint64_t safeTargetBytes = (targetTotalBytes == 0) ? 1 : targetTotalBytes;
+
+    int lastReportedPct = -1;
+    auto updateProgress = [&](int pct) {
+        pct = std::clamp(pct, 0, 99);
+        if (pct > lastReportedPct) {
+            lastReportedPct = pct;
+            reportProgress(progress, pct, keptLines, totalLines);
+        }
+    };
+
     // ── 内存路径：单遍流式 ──
     auto runMemory = [&]() -> bool {
+        const std::uint64_t allBytes = isRef ? (refTotalBytes + targetTotalBytes) : targetTotalBytes;
+        const std::uint64_t safeAllBytes = (allBytes == 0) ? 1 : allBytes;
+        std::uint64_t completedBytes = 0;
+
         FingerprintSet seen;
         if (budget > 0) {
             const unsigned __int128 cap = (static_cast<unsigned __int128>(budget) * 3) / 2;
@@ -337,20 +368,33 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                 if (cancelledOf(isCancelled))
                     return false;
                 DictLineReader r(rf.src);
-                if (!r.isOpen())
+                if (!r.isOpen()) {
+                    completedBytes += rf.size;
+                    updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
                     continue;
+                }
+                std::uint64_t refLines = 0;
                 while (auto l = r.next()) {
                     if (seen.overflowed()) {
                         report.error = QStringLiteral("内存不足，已达内存预算上限，请改用磁盘排序去重");
                         return true;
                     }
-                    const std::string key = normalizeForKey(*l, opts.normalize);
+                    const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                    const std::string key = normalizeForKey(lineContent, opts.normalize);
                     seen.insert(hashLine(key));
                     if (seen.overflowed()) {
                         report.error = QStringLiteral("内存不足，已达内存预算上限，请改用磁盘排序去重");
                         return true;
                     }
+                    if ((++refLines & 4095) == 0) {
+                        if (cancelledOf(isCancelled))
+                            return false;
+                        const std::uint64_t cur = completedBytes + r.bytesRead();
+                        updateProgress(static_cast<int>(cur * 100 / safeAllBytes));
+                    }
                 }
+                completedBytes += rf.size;
+                updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
             }
             if (seen.overflowed()) {
                 report.error = QStringLiteral("内存不足，已达内存预算上限，请改用磁盘排序去重");
@@ -377,23 +421,29 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
             const std::size_t i = order[oi];
             if (cancelledOf(isCancelled))
                 return false;
-            reportProgress(progress, static_cast<int>(oi * 100 / (n == 0 ? 1 : n)), keptLines,
-                           totalLines);
+            updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
             FileResult& fr = results[i];
             fr.status = QStringLiteral("处理中");
             DictLineReader reader(files[i].src);
             if (!reader.isOpen()) {
                 fr.status = QStringLiteral("读取失败");
+                completedBytes += files[i].size;
+                updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
                 continue;
             }
             std::uint64_t sinceCheck = 0;
             if (merge) {
                 while (auto l = reader.next()) {
-                    if ((++sinceCheck & 1023) == 0 && cancelledOf(isCancelled))
-                        return false;
+                    if ((++sinceCheck & 1023) == 0) {
+                        if (cancelledOf(isCancelled))
+                            return false;
+                        const std::uint64_t cur = completedBytes + reader.bytesRead();
+                        updateProgress(static_cast<int>(cur * 100 / safeAllBytes));
+                    }
                     ++fr.total;
                     ++totalLines;
-                    const std::string key = normalizeForKey(*l, opts.normalize);
+                    const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                    const std::string key = normalizeForKey(lineContent, opts.normalize);
                     if (opts.skipEmptyLines && key.empty()) {
                         ++fr.removed;
                         ++removedLines;
@@ -417,7 +467,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     if (keep) {
                         ++fr.kept;
                         ++keptLines;
-                        mergedOut.write(l->data(), static_cast<std::streamsize>(l->size()));
+                        mergedOut.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                         mergedOut.put('\n');
                         if (!mergedOut) {
                             writeFailed = true;
@@ -428,6 +478,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                         ++removedLines;
                     }
                 }
+                completedBytes += files[i].size;
+                updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
                 fr.outBytes = 0;
                 fr.status = writeFailed ? QStringLiteral("写入失败") : QStringLiteral("完成");
                 if (writeFailed)
@@ -439,10 +491,15 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                 bool ok = writeAtomically(finalP,
                     [&](std::ofstream& out) -> bool {
                         while (auto l = reader.next()) {
-                            if ((++sinceCheck & 1023) == 0 && cancelledOf(isCancelled))
-                                return false;
+                            if ((++sinceCheck & 1023) == 0) {
+                                if (cancelledOf(isCancelled))
+                                    return false;
+                                const std::uint64_t cur = completedBytes + reader.bytesRead();
+                                updateProgress(static_cast<int>(cur * 100 / safeAllBytes));
+                            }
                             ++total;
-                            const std::string key = normalizeForKey(*l, opts.normalize);
+                            const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                            const std::string key = normalizeForKey(lineContent, opts.normalize);
                             if (opts.skipEmptyLines && key.empty()) {
                                 ++removed;
                                 continue;
@@ -466,7 +523,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                             }
                             if (keep) {
                                 ++kept;
-                                out.write(l->data(), static_cast<std::streamsize>(l->size()));
+                                out.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                                 out.put('\n');
                                 if (!out)
                                     return false;
@@ -481,6 +538,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                         return !cancelledOf(isCancelled);
                     },
                     &werr);
+                completedBytes += files[i].size;
+                updateProgress(static_cast<int>(completedBytes * 100 / safeAllBytes));
                 fr.total = total;
                 fr.kept = kept;
                 fr.removed = removed;
@@ -548,6 +607,10 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
         fs::create_directories(tempDir, ec);
         {
             ExternalSorter<RecKey, RecKeyLess> sorter(tempDir / "k", budget, nullptr, 32);
+            const std::uint64_t totalScanBytes = isRef ? (refTotalBytes + targetTotalBytes) : targetTotalBytes;
+            const std::uint64_t safeScanBytes = (totalScanBytes == 0) ? 1 : totalScanBytes;
+            std::uint64_t completedScanBytes = 0;
+
             // 第 1 遍：参考 + 目标全部入索引
             if (isRef) {
                 std::uint64_t refSeq = 0;
@@ -555,10 +618,14 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     if (cancelledOf(isCancelled))
                         return false;
                     DictLineReader r(rf.src);
-                    if (!r.isOpen())
+                    if (!r.isOpen()) {
+                        completedScanBytes += rf.size;
+                        updateProgress(static_cast<int>(completedScanBytes * 35 / safeScanBytes));
                         continue;
+                    }
                     while (auto l = r.next()) {
-                        const std::string key = normalizeForKey(*l, opts.normalize);
+                        const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                        const std::string key = normalizeForKey(lineContent, opts.normalize);
                         if (opts.skipEmptyLines && key.empty())
                             continue;
                         const Fingerprint fp = hashLine(key);
@@ -571,9 +638,15 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                                                : QStringLiteral("：") + QString::fromUtf8(why));
                             return true;
                         }
-                        if ((refSeq & 4095) == 0 && cancelledOf(isCancelled))
-                            return false;
+                        if ((refSeq & 4095) == 0) {
+                            if (cancelledOf(isCancelled))
+                                return false;
+                            const std::uint64_t cur = completedScanBytes + r.bytesRead();
+                            updateProgress(static_cast<int>(cur * 35 / safeScanBytes));
+                        }
                     }
+                    completedScanBytes += rf.size;
+                    updateProgress(static_cast<int>(completedScanBytes * 35 / safeScanBytes));
                 }
             }
             std::vector<std::uint64_t> fileTotals(n, 0);
@@ -583,12 +656,16 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                 if (cancelledOf(isCancelled))
                     return false;
                 DictLineReader r(files[i].src);
-                if (!r.isOpen())
+                if (!r.isOpen()) {
+                    completedScanBytes += files[i].size;
+                    updateProgress(static_cast<int>(completedScanBytes * 35 / safeScanBytes));
                     continue;
+                }
                 std::uint64_t seq = 0;
                 while (auto l = r.next()) {
                     ++fileTotals[i];
-                    const std::string key = normalizeForKey(*l, opts.normalize);
+                    const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                    const std::string key = normalizeForKey(lineContent, opts.normalize);
                     if (opts.skipEmptyLines && key.empty())
                         continue;
                     const Fingerprint fp = hashLine(key);
@@ -603,9 +680,15 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                         return true;
                     }
                     ++seq;
-                    if ((seq & 4095) == 0 && cancelledOf(isCancelled))
-                        return false;
+                    if ((seq & 4095) == 0) {
+                        if (cancelledOf(isCancelled))
+                            return false;
+                        const std::uint64_t cur = completedScanBytes + r.bytesRead();
+                        updateProgress(static_cast<int>(cur * 35 / safeScanBytes));
+                    }
                 }
+                completedScanBytes += files[i].size;
+                updateProgress(static_cast<int>(completedScanBytes * 35 / safeScanBytes));
                 fileSeqs[i] = seq;
                 results[i].total = fileTotals[i];
                 totalLines += fileTotals[i];
@@ -621,6 +704,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                                    : QStringLiteral("：") + QString::fromUtf8(why));
                 return true;
             }
+            updateProgress(42);
 
             // 归并：同指纹分组，产出删除集
             ExternalSorter<RecDel, RecDelLess> delSorter(tempDir / "d", budget, nullptr, 32);
@@ -656,7 +740,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     } else {
                         for (std::size_t k = 1; k < pend.size(); ++k) {
                             if (!delSorter.push(
-                                    RecDel{pend[k].fileIdx, 0, pend[k].seq})) {
+                                     RecDel{pend[k].fileIdx, 0, pend[k].seq})) {
                                 if (cancelledOf(isCancelled))
                                     return false;
                                 const std::string why = delSorter.error();
@@ -673,7 +757,14 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     return true;
                 };
                 bool sinkFailed = false;
+                std::uint64_t mergeCount = 0;
                 const bool merged = sorter.merge([&](const RecKey& rk) -> bool {
+                    if ((++mergeCount & 4095) == 0 && totalLines > 0) {
+                        if (cancelledOf(isCancelled))
+                            return false;
+                        int p = 42 + static_cast<int>(std::min<std::uint64_t>(mergeCount, totalLines) * 8 / totalLines);
+                        updateProgress(p);
+                    }
                     if (cancelledOf(isCancelled))
                         return false;
                     if (!inGroup || rk.hi != gHi || rk.lo != gLo) {
@@ -731,6 +822,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                                    : QStringLiteral("：") + QString::fromUtf8(why));
                 return true;
             }
+            updateProgress(52);
             // 删除集按 (fileIdx,seq) 有序取出
             std::vector<RecDel> dels;
             {
@@ -765,6 +857,7 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
             }
             if (cancelledOf(isCancelled))
                 return false;
+            updateProgress(55);
 
             // 第 2 遍：流式写出（处理顺序），删除游标顺序消费
             std::size_t delPos = 0;
@@ -781,17 +874,19 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     return true;
                 }
             }
+            std::uint64_t completedWriteBytes = 0;
             for (std::size_t oi = 0; oi < n; ++oi) {
                 const std::size_t i = order[oi];
                 if (cancelledOf(isCancelled))
                     return false;
-                reportProgress(progress, static_cast<int>(oi * 100 / (n == 0 ? 1 : n)),
-                               keptLines, totalLines);
+                updateProgress(55 + static_cast<int>(completedWriteBytes * 44 / safeTargetBytes));
                 FileResult& fr = results[i];
                 fr.status = QStringLiteral("处理中");
                 DictLineReader r(files[i].src);
                 if (!r.isOpen()) {
                     fr.status = QStringLiteral("读取失败");
+                    completedWriteBytes += files[i].size;
+                    updateProgress(55 + static_cast<int>(completedWriteBytes * 44 / safeTargetBytes));
                     continue;
                 }
                 std::uint64_t seq = 0;
@@ -800,9 +895,14 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                 std::uint64_t emptySkipped = 0;
                 if (merge) {
                     while (auto l = r.next()) {
-                        if ((seq & 1023) == 0 && cancelledOf(isCancelled))
-                            return false;
-                        const std::string key = normalizeForKey(*l, opts.normalize);
+                        if ((seq & 1023) == 0) {
+                            if (cancelledOf(isCancelled))
+                                return false;
+                            const std::uint64_t cur = completedWriteBytes + r.bytesRead();
+                            updateProgress(55 + static_cast<int>(cur * 44 / safeTargetBytes));
+                        }
+                        const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                        const std::string key = normalizeForKey(lineContent, opts.normalize);
                         if (opts.skipEmptyLines && key.empty()) {
                             ++removed;
                             ++emptySkipped;
@@ -818,8 +918,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                             ++removed;
                         } else {
                             ++kept;
-                            mergedOut.write(l->data(),
-                                            static_cast<std::streamsize>(l->size()));
+                            mergedOut.write(lineContent.data(),
+                                            static_cast<std::streamsize>(lineContent.size()));
                             mergedOut.put('\n');
                             if (!mergedOut) {
                                 report.error = QStringLiteral("无法写入合并文件");
@@ -827,6 +927,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                             }
                         }
                     }
+                    completedWriteBytes += files[i].size;
+                    updateProgress(55 + static_cast<int>(completedWriteBytes * 44 / safeTargetBytes));
                     fr.kept = kept;
                     fr.removed = removed;
                     keptLines += kept;
@@ -842,6 +944,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     DictLineReader rr(files[i].src);
                     if (!rr.isOpen()) {
                         fr.status = QStringLiteral("读取失败");
+                        completedWriteBytes += files[i].size;
+                        updateProgress(55 + static_cast<int>(completedWriteBytes * 44 / safeTargetBytes));
                         continue;
                     }
                     std::string werr;
@@ -849,9 +953,14 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                     bool ok = writeAtomically(finalP,
                         [&](std::ofstream& out) -> bool {
                             while (auto l = rr.next()) {
-                                if ((seq & 1023) == 0 && cancelledOf(isCancelled))
-                                    return false;
-                                const std::string key = normalizeForKey(*l, opts.normalize);
+                                if ((seq & 1023) == 0) {
+                                    if (cancelledOf(isCancelled))
+                                        return false;
+                                    const std::uint64_t cur = completedWriteBytes + rr.bytesRead();
+                                    updateProgress(55 + static_cast<int>(cur * 44 / safeTargetBytes));
+                                }
+                                const std::string lineContent = prepareLine(*l, opts.autoToUtf8);
+                                const std::string key = normalizeForKey(lineContent, opts.normalize);
                                 if (opts.skipEmptyLines && key.empty()) {
                                     ++removed;
                                     ++emptySkipped;
@@ -869,8 +978,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                                     ++removed;
                                 } else {
                                     ++kept;
-                                    out.write(l->data(),
-                                        static_cast<std::streamsize>(l->size()));
+                                    out.write(lineContent.data(),
+                                        static_cast<std::streamsize>(lineContent.size()));
                                     out.put('\n');
                                     if (!out) {
                                         writeFailed = true;
@@ -883,6 +992,8 @@ DedupReport DedupEngine::run(const std::vector<SourceFile>& files,
                             return !cancelledOf(isCancelled);
                         },
                         &werr);
+                    completedWriteBytes += files[i].size;
+                    updateProgress(55 + static_cast<int>(completedWriteBytes * 44 / safeTargetBytes));
                     if (cancelledOf(isCancelled))
                         return false;
                     if (!ok) {

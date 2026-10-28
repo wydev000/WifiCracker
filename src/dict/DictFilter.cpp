@@ -92,6 +92,10 @@ bool passPrepared(std::string_view line, const Prepared& p)
 
 bool DictFilterEngine::pass(std::string_view line, const FilterOptions& opts)
 {
+    if (opts.autoToUtf8) {
+        const std::string utf8 = dicttext::ensureUtf8(line);
+        return passPrepared(utf8, prepare(opts));
+    }
     return passPrepared(line, prepare(opts));
 }
 
@@ -130,7 +134,8 @@ FilterEstimate DictFilterEngine::estimate(const std::vector<SourceFile>& files,
         std::size_t read = 0;
         while (auto line = reader.next()) {
             ++sampledLines;
-            if (passPrepared(*line, p))
+            const std::string lineContent = opts.autoToUtf8 ? dicttext::ensureUtf8(*line) : std::string(*line);
+            if (passPrepared(lineContent, p))
                 ++sampledKept;
             read += line->size() + 1;
             if (read >= sampleBytesPerFile)
@@ -215,10 +220,11 @@ FilterReport DictFilterEngine::run(const std::vector<SourceFile>& files,
                                                [&](std::ofstream& out) {
                 while (auto line = reader.next()) {
                     ++fr.total;
-                    if (passPrepared(*line, p)) {
-                        out.write(line->data(), static_cast<std::streamsize>(line->size()));
+                    const std::string lineContent = opts.autoToUtf8 ? dicttext::ensureUtf8(*line) : std::string(*line);
+                    if (passPrepared(lineContent, p)) {
+                        out.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                         out.put('\n');
-                        outBytes += std::uint64_t(line->size()) + 1;
+                        outBytes += std::uint64_t(lineContent.size()) + 1;
                         ++fr.kept;
                     } else {
                         ++fr.removed;

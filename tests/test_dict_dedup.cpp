@@ -61,6 +61,17 @@ public:
         f.close();
         return full;
     }
+    QString writeRawBytes(const QString& rel, const QByteArray& bytes)
+    {
+        const QString full = qroot() + QLatin1Char('/') + rel;
+        QDir().mkpath(QFileInfo(full).absolutePath());
+        QFile f(full);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return {};
+        f.write(bytes);
+        f.close();
+        return full;
+    }
     QString writeLines(const QString& rel, const QStringList& lines)
     {
         QString content = lines.join(QLatin1Char('\n'));
@@ -194,6 +205,9 @@ private slots:
     // ── 参数校验 ────────────────────────────────────────────────────────
     void run_rejectsEmptyInputs();
     void run_rejectsUnsafeMergedFileName();
+
+    // ── 自动转 UTF-8 ─────────────────────────────────────────────────────
+    void autoToUtf8_mixedGbkAndUtf8FilesDeduplicated();
 
 private:
     /// 同一组输入分别用两种策略跑一遍，逐字节比对所有输出
@@ -862,6 +876,69 @@ void TestDictDedup::run_rejectsUnsafeMergedFileName()
         QVERIFY2(rep.ok, qPrintable(good + QStringLiteral(": ") + rep.error));
         QVERIFY2(QFileInfo::exists(fx.qroot() + QStringLiteral("/out/") + good),
                  qPrintable(good));
+    }
+}
+
+void TestDictDedup::autoToUtf8_mixedGbkAndUtf8FilesDeduplicated()
+{
+    Fixture fx;
+    // 文件 1：GBK 编码，含 "湖123"（\xBA\xFE123）与长行（使其成为大文件）
+    const QByteArray gbkContent = "\xBA\xFE" "123\nfirst_only_long_text\n";
+    fx.writeRawBytes(QStringLiteral("f1.txt"), gbkContent);
+
+    // 文件 2：UTF-8 编码，含 "湖123"（\xE6\xB9\x96123）与 "second"
+    const QByteArray utf8Content = "\xE6\xB9\x96" "123\nsecond\n";
+    fx.writeRawBytes(QStringLiteral("f2.txt"), utf8Content);
+
+    const auto files = DedupEngine::expand({fx.qroot().toStdString()}, false, true);
+    QCOMPARE(files.size(), std::size_t(2));
+
+    // 1. autoToUtf8 = true（默认开启）：两文件中的 "湖123" 被正确识别去重
+    {
+        auto opt = baseOptions(fx);
+        opt.autoToUtf8 = true;
+        opt.strategy = Strategy::Memory;
+        const auto rep = DedupEngine::run(files, {}, opt);
+        QVERIFY2(rep.ok, qPrintable(rep.error));
+        QCOMPARE(rep.totalLines, std::uint64_t(4));
+        QCOMPARE(rep.keptLines, std::uint64_t(3));
+        QCOMPARE(rep.removedLines, std::uint64_t(1));
+
+        // 验证输出文件内容已全部转为 UTF-8
+        const QString out1 = fx.qroot() + QStringLiteral("/out/f1.txt");
+        const QByteArray b1 = fx.readBytes(out1);
+        QVERIFY(b1.contains("\xE6\xB9\x96" "123")); // 原 GBK 的 "湖" 已转为 UTF-8
+        QVERIFY(!b1.contains("\xBA\xFE"));
+
+        // 验证小文件中的重复项被剔除
+        const QString out2 = fx.qroot() + QStringLiteral("/out/f2.txt");
+        const QByteArray b2 = fx.readBytes(out2);
+        QVERIFY(!b2.contains("\xE6\xB9\x96" "123"));
+        QVERIFY(b2.contains("second"));
+    }
+
+    // 2. autoToUtf8 = false：按原始字节流比对，GBK 与 UTF-8 字节不一致，无法去重
+    {
+        auto opt = baseOptions(fx);
+        opt.autoToUtf8 = false;
+        opt.strategy = Strategy::Memory;
+        const auto rep = DedupEngine::run(files, {}, opt);
+        QVERIFY2(rep.ok, qPrintable(rep.error));
+        QCOMPARE(rep.totalLines, std::uint64_t(4));
+        QCOMPARE(rep.keptLines, std::uint64_t(4));
+        QCOMPARE(rep.removedLines, std::uint64_t(0));
+    }
+
+    // 3. 磁盘模式（Strategy::External）与内存模式结果一致
+    {
+        auto opt = baseOptions(fx);
+        opt.autoToUtf8 = true;
+        opt.strategy = Strategy::External;
+        const auto rep = DedupEngine::run(files, {}, opt);
+        QVERIFY2(rep.ok, qPrintable(rep.error));
+        QCOMPARE(rep.totalLines, std::uint64_t(4));
+        QCOMPARE(rep.keptLines, std::uint64_t(3));
+        QCOMPARE(rep.removedLines, std::uint64_t(1));
     }
 }
 

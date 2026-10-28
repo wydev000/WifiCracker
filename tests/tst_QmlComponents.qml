@@ -2791,9 +2791,12 @@ Item {
             let strat = findPanel(ctx, "strategyCombo");
             let out = findPanel(ctx, "outDirField");
             let skip = findPanel(ctx, "skipEmptyCheck");
-            verify(!!start && !!stop && !!strat && !!out && !!skip, "start/stop/inputs exist");
+            let autoUtf = findPanel(ctx, "autoToUtf8Check");
+            verify(!!start && !!stop && !!strat && !!out && !!skip && !!autoUtf, "start/stop/inputs exist");
             verify(start.enabled, "start enabled when idle");
             compare(stop.enabled, false, "stop disabled when idle");
+            compare(ctx.panel.autoToUtf8, true, "autoToUtf8 default true");
+            compare(autoUtf.checked, true, "autoToUtf8Check checked default true");
             ctx.panel.running = true;
             tryVerify(function () {
                 return !start.enabled && stop.enabled;
@@ -2801,6 +2804,7 @@ Item {
             compare(strat.enabled, false, "strategy disabled while running");
             compare(out.enabled, false, "outDir disabled while running");
             compare(skip.enabled, false, "skipEmpty disabled while running");
+            compare(autoUtf.enabled, false, "autoToUtf8 disabled while running");
             ctx.panel.running = false;
             tryVerify(function () {
                 return start.enabled && !stop.enabled;
@@ -3271,6 +3275,11 @@ Item {
                 height: 700
             });
             verify(!!split, "SplitPanel loads");
+            verify(!!root.findByName(dedup, "dedupOutDirDropArea"), "dedupOutDirDropArea exists");
+            verify(!!root.findByName(filter, "filterOutDirDropArea"), "filterOutDirDropArea exists");
+            verify(!!root.findByName(merge, "mergeOutDirDropArea"), "mergeOutDirDropArea exists");
+            verify(!!root.findByName(merge, "mergeNameDropArea"), "mergeNameDropArea exists");
+            verify(!!root.findByName(split, "splitOutDirDropArea"), "splitOutDirDropArea exists");
             let pane = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictResultPane.qml", {
                 themeManager: theme,
                 width: 330,

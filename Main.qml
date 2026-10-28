@@ -55,6 +55,8 @@ ApplicationWindow {
         running: root.running
         filterSkipped: AppConfig.filterSkipped
         hideParent: AppConfig.hideParent
+        hideEmpty: AppConfig.hideEmpty
+        hideDuplicates: AppConfig.hideDuplicates
     }
     DictionaryListModel {
         id: dictionaryModel

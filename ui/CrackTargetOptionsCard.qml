@@ -99,10 +99,14 @@ Rectangle {
                 themeManager: root.themeManager
                 text: qsTr("隐藏空包")
                 font.pixelSize: 12
-                checked: root.targetModel ? root.targetModel.hideEmpty : true
+                checked: root.targetModel ? root.targetModel.hideEmpty : AppConfig.hideEmpty
                 onToggled: {
                     if (root.targetModel)
                         root.targetModel.hideEmpty = checked;
+                    if (AppConfig.hideEmpty !== checked) {
+                        AppConfig.hideEmpty = checked;
+                        AppConfig.saveDefault();
+                    }
                 }
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("勾选：隐藏未提取出有效握手包的空文件；取消勾选：显示所有抓包文件")
@@ -116,10 +120,14 @@ Rectangle {
                 themeManager: root.themeManager
                 text: qsTr("隐藏重复项")
                 font.pixelSize: 12
-                checked: root.targetModel ? root.targetModel.hideDuplicates : true
+                checked: root.targetModel ? root.targetModel.hideDuplicates : AppConfig.hideDuplicates
                 onToggled: {
                     if (root.targetModel)
                         root.targetModel.hideDuplicates = checked;
+                    if (AppConfig.hideDuplicates !== checked) {
+                        AppConfig.hideDuplicates = checked;
+                        AppConfig.saveDefault();
+                    }
                 }
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("勾选：隐藏同 AP 次优的重复记录，保持列表极致清爽；取消勾选：展开所有抓包内的重复项")

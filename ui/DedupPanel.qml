@@ -33,10 +33,56 @@ ColumnLayout {
     property int strategy: 0
     property bool mergeToSingle: false
     property bool skipEmpty: true
+    property bool autoToUtf8: true
     property bool lowerCase: false
     property bool trimBlank: false
     property bool extFilter: true
     property bool recursive: true
+
+    signal settingsChanged()
+
+    onAutoToUtf8Changed: settingsChanged()
+    onWriteTargetChanged: settingsChanged()
+    onKeepPolicyChanged: settingsChanged()
+    onMergeToSingleChanged: settingsChanged()
+    onSkipEmptyChanged: settingsChanged()
+    onLowerCaseChanged: settingsChanged()
+    onTrimBlankChanged: settingsChanged()
+
+    function collectSettings() {
+        return {
+            "autoToUtf8": root.autoToUtf8,
+            "outDir": outDirField.text,
+            "writeTarget": root.writeTarget,
+            "mode": root.mode,
+            "keepPolicy": root.keepPolicy,
+            "strategy": root.strategy,
+            "mergeToSingle": root.mergeToSingle,
+            "mergeName": mergeNameField.text,
+            "skipEmpty": root.skipEmpty,
+            "lowerCase": root.lowerCase,
+            "trimBlank": root.trimBlank,
+            "recursive": root.recursive,
+            "extFilter": root.extFilter
+        }
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return
+        if (cfg.autoToUtf8 !== undefined) root.autoToUtf8 = cfg.autoToUtf8
+        if (cfg.outDir !== undefined) outDirField.text = cfg.outDir
+        if (cfg.writeTarget !== undefined) root.writeTarget = cfg.writeTarget
+        if (cfg.mode !== undefined) root.mode = cfg.mode
+        if (cfg.keepPolicy !== undefined) root.keepPolicy = cfg.keepPolicy
+        if (cfg.strategy !== undefined) root.strategy = cfg.strategy
+        if (cfg.mergeToSingle !== undefined) root.mergeToSingle = cfg.mergeToSingle
+        if (cfg.mergeName !== undefined) mergeNameField.text = cfg.mergeName
+        if (cfg.skipEmpty !== undefined) root.skipEmpty = cfg.skipEmpty
+        if (cfg.lowerCase !== undefined) root.lowerCase = cfg.lowerCase
+        if (cfg.trimBlank !== undefined) root.trimBlank = cfg.trimBlank
+        if (cfg.recursive !== undefined) root.recursive = cfg.recursive
+        if (cfg.extFilter !== undefined) root.extFilter = cfg.extFilter
+    }
 
     // 文件对话框当前服务对象：0=字典列表 1=参考 2=目标
     property int dialogTarget: 0
@@ -181,10 +227,10 @@ ColumnLayout {
     // 注意：QML 同一对象只允许一个 Component.onCompleted（写两个后者吞掉前者），
     // 启动触发统一放在文件末尾唯一的 onCompleted 里，这里只留属性变化触发。
     // 跳过空行/大小写/空白只影响去重规则，不影响行数采样与选型，不触发预估。
-    onModeChanged: root.requestEstimateSoon()
-    onStrategyChanged: root.requestEstimateSoon()
-    onRecursiveChanged: root.requestEstimateSoon()
-    onExtFilterChanged: root.requestEstimateSoon()
+    onModeChanged: { root.requestEstimateSoon(); root.settingsChanged() }
+    onStrategyChanged: { root.requestEstimateSoon(); root.settingsChanged() }
+    onRecursiveChanged: { root.requestEstimateSoon(); root.settingsChanged() }
+    onExtFilterChanged: { root.requestEstimateSoon(); root.settingsChanged() }
 
     function onResultsReady(rows) {
         root.results = rows || []
@@ -256,6 +302,7 @@ ColumnLayout {
             recursive: root.recursive,
             extensionFilter: root.extFilter,
             skipEmptyLines: root.skipEmpty,
+            autoToUtf8: root.autoToUtf8,
             trimBlank: root.trimBlank,
             lowerCase: root.lowerCase,
             mergeToSingle: root.mergeToSingle && root.writeTarget === 0
@@ -743,6 +790,31 @@ ColumnLayout {
                                             Layout.fillWidth: true
                                             enabled: !root.running
                                             text: "合并去重.txt"
+                                            onTextChanged: root.settingsChanged()
+
+                                            DropArea {
+                                                id: mergeNameDropArea
+                                                objectName: "dedupMergeNameDropArea"
+                                                anchors.fill: parent
+                                                enabled: mergeNameField.enabled
+                                                onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                                                onDropped: drop => {
+                                                    if (drop.urls && drop.urls.length > 0) {
+                                                        const u = String(drop.urls[0])
+                                                        const fn = AppConfig.fileNameFromUrl(u)
+                                                        if (fn.length > 0)
+                                                            mergeNameField.text = fn
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    radius: root.themeManager.radiusSmall
+                                                    color: "transparent"
+                                                    border.width: mergeNameDropArea.containsDrag ? 2 : 0
+                                                    border.color: root.themeManager.accent
+                                                    visible: mergeNameDropArea.containsDrag
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -760,6 +832,18 @@ ColumnLayout {
                                                 checked: root.skipEmpty
                                                 enabled: !root.running
                                                 onCheckedChanged: if (checked !== root.skipEmpty) root.skipEmpty = checked
+                                            }
+                                        }
+                                        OptionRow {
+                                            Layout.fillWidth: true
+                                            help: qsTr("自动识别 GBK/ANSI 等编码并统一转为标准 UTF-8；开启后不同编码的相同密码可正确去重，且写出的文件统一为 UTF-8")
+                                            ModernCheck {
+                                                objectName: "autoToUtf8Check"
+                                                themeManager: root.themeManager
+                                                text: qsTr("自动识别编码并统一转为 UTF-8")
+                                                checked: root.autoToUtf8
+                                                enabled: !root.running
+                                                onCheckedChanged: if (checked !== root.autoToUtf8) root.autoToUtf8 = checked
                                             }
                                         }
                                         OptionRow {
@@ -1193,13 +1277,41 @@ ColumnLayout {
                 themeManager: root.themeManager
                 Layout.fillWidth: true
                 enabled: !root.running && root.writeTarget === 0
-                placeholderText: qsTr("选择去重结果的输出目录")
+                placeholderText: qsTr("选择去重结果的输出目录（支持拖拽文件夹或文件）")
                 ToolTip.text: root.writeTarget === 1
                     ? qsTr("覆盖原文件模式下直接改写源文件，不使用输出目录")
-                    : qsTr("去重结果写入该目录（保留相对路径结构）")
+                    : qsTr("去重结果写入该目录（保留相对路径结构），支持直接拖拽文件夹或文件到此处")
                 ToolTip.visible: outHover.hovered
                 ToolTip.delay: 600
                 HoverHandler { id: outHover }
+                onTextChanged: root.settingsChanged()
+
+                DropArea {
+                    id: outDropArea
+                    objectName: "dedupOutDirDropArea"
+                    anchors.fill: parent
+                    enabled: outDirField.enabled
+                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: drop => {
+                        if (drop.urls && drop.urls.length > 0) {
+                            const u = String(drop.urls[0])
+                            outDirField.text = AppConfig.dirFromUrl(u)
+                            if (root.mergeToSingle && AppConfig.isFileUrl(u)) {
+                                const fn = AppConfig.fileNameFromUrl(u)
+                                if (fn.length > 0)
+                                    mergeNameField.text = fn
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.themeManager.radiusSmall
+                        color: "transparent"
+                        border.width: outDropArea.containsDrag ? 2 : 0
+                        border.color: root.themeManager.accent
+                        visible: outDropArea.containsDrag
+                    }
+                }
             }
             Button {
                 objectName: "browseButton"

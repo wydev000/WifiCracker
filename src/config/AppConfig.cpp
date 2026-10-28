@@ -222,6 +222,22 @@ void AppConfig::setHideParent(bool v)
     emit hideParentChanged();
 }
 
+void AppConfig::setHideEmpty(bool v)
+{
+    if (m_hideEmpty == v)
+        return;
+    m_hideEmpty = v;
+    emit hideEmptyChanged();
+}
+
+void AppConfig::setHideDuplicates(bool v)
+{
+    if (m_hideDuplicates == v)
+        return;
+    m_hideDuplicates = v;
+    emit hideDuplicatesChanged();
+}
+
 void AppConfig::setAutoAppendRan(bool v)
 {
     if (m_autoAppendRan == v)
@@ -322,18 +338,47 @@ void AppConfig::setPostCrackAction(int v)
     emit postCrackActionChanged();
 }
 
+void AppConfig::setDictToolParams(const QVariantMap& v)
+{
+    if (m_dictToolParams == v)
+        return;
+    m_dictToolParams = v;
+    emit dictToolParamsChanged();
+}
+
+void AppConfig::setPacketToolParams(const QVariantMap& v)
+{
+    if (m_packetToolParams == v)
+        return;
+    m_packetToolParams = v;
+    emit packetToolParamsChanged();
+}
+
+void AppConfig::setOnlineGuessParams(const QVariantMap& v)
+{
+    if (m_onlineGuessParams == v)
+        return;
+    m_onlineGuessParams = v;
+    emit onlineGuessParamsChanged();
+}
+
 void AppConfig::resetDefaults()
 {
     // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
     setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
     setFilterSkipped(true);
     setHideParent(true);
+    setHideEmpty(true);
+    setHideDuplicates(true);
     setAutoAppendRan(false);
     setAutoExportCracked(true);
     setRestTimerEnabled(false);
     setRestWorkMinutes(30);
     setRestRestMinutes(5);
     setPostCrackAction(0);
+    setDictToolParams({});
+    setPacketToolParams({});
+    setOnlineGuessParams({});
 
     // 外部工具默认路径（相对程序目录）
     const QString appDir = QCoreApplication::applicationDirPath();
@@ -368,6 +413,10 @@ bool AppConfig::load(const QString& jsonFile)
         setFilterSkipped(obj[QStringLiteral("filterSkipped")].toBool(true));
     if (obj.contains(QStringLiteral("hideParent")))
         setHideParent(obj[QStringLiteral("hideParent")].toBool(true));
+    if (obj.contains(QStringLiteral("hideEmpty")))
+        setHideEmpty(obj[QStringLiteral("hideEmpty")].toBool(true));
+    if (obj.contains(QStringLiteral("hideDuplicates")))
+        setHideDuplicates(obj[QStringLiteral("hideDuplicates")].toBool(true));
     if (obj.contains(QStringLiteral("autoAppendRan")))
         setAutoAppendRan(obj[QStringLiteral("autoAppendRan")].toBool(true));
     if (obj.contains(QStringLiteral("autoExportCracked")))
@@ -394,6 +443,12 @@ bool AppConfig::load(const QString& jsonFile)
         setRestRestMinutes(obj[QStringLiteral("restRestMinutes")].toInt(5));
     if (obj.contains(QStringLiteral("postCrackAction")))
         setPostCrackAction(obj[QStringLiteral("postCrackAction")].toInt(0));
+    if (obj.contains(QStringLiteral("dictToolParams")))
+        setDictToolParams(obj[QStringLiteral("dictToolParams")].toObject().toVariantMap());
+    if (obj.contains(QStringLiteral("packetToolParams")))
+        setPacketToolParams(obj[QStringLiteral("packetToolParams")].toObject().toVariantMap());
+    if (obj.contains(QStringLiteral("onlineGuessParams")))
+        setOnlineGuessParams(obj[QStringLiteral("onlineGuessParams")].toObject().toVariantMap());
 
     if (obj.contains(QStringLiteral("dictionaryEntries"))) {
         QVariantList entries;
@@ -431,6 +486,8 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("workDir")]       = m_workDir;
     obj[QStringLiteral("filterSkipped")] = m_filterSkipped;
     obj[QStringLiteral("hideParent")]    = m_hideParent;
+    obj[QStringLiteral("hideEmpty")]     = m_hideEmpty;
+    obj[QStringLiteral("hideDuplicates")] = m_hideDuplicates;
     obj[QStringLiteral("autoAppendRan")] = m_autoAppendRan;
     obj[QStringLiteral("autoExportCracked")] = m_autoExportCracked;
     obj[QStringLiteral("themeMode")]     = m_themeMode;
@@ -441,6 +498,12 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("restWorkMinutes")]  = m_restWorkMinutes;
     obj[QStringLiteral("restRestMinutes")]  = m_restRestMinutes;
     obj[QStringLiteral("postCrackAction")]  = m_postCrackAction;
+    if (!m_dictToolParams.isEmpty())
+        obj[QStringLiteral("dictToolParams")] = QJsonObject::fromVariantMap(m_dictToolParams);
+    if (!m_packetToolParams.isEmpty())
+        obj[QStringLiteral("packetToolParams")] = QJsonObject::fromVariantMap(m_packetToolParams);
+    if (!m_onlineGuessParams.isEmpty())
+        obj[QStringLiteral("onlineGuessParams")] = QJsonObject::fromVariantMap(m_onlineGuessParams);
 
 
     // 字典条目（路径 + 勾选状态）
@@ -500,6 +563,42 @@ QString AppConfig::fromFileUrl(const QString& url) const
     }
     // 已是本地路径（含 Windows 盘符反斜杠）→ 原样规范化返回
     return QDir::fromNativeSeparators(trimmed);
+}
+
+QString AppConfig::dirFromUrl(const QString& url) const
+{
+    const QString local = fromFileUrl(url);
+    if (local.isEmpty())
+        return {};
+    const QFileInfo fi(local);
+    if (fi.exists()) {
+        if (fi.isDir()) {
+            return QDir::fromNativeSeparators(fi.absoluteFilePath());
+        }
+        return QDir::fromNativeSeparators(fi.absolutePath());
+    }
+    if (!fi.suffix().isEmpty()) {
+        return QDir::fromNativeSeparators(fi.absolutePath());
+    }
+    return QDir::fromNativeSeparators(local);
+}
+
+QString AppConfig::fileNameFromUrl(const QString& url) const
+{
+    const QString local = fromFileUrl(url);
+    if (local.isEmpty())
+        return {};
+    const QFileInfo fi(local);
+    return fi.fileName();
+}
+
+bool AppConfig::isFileUrl(const QString& url) const
+{
+    const QString local = fromFileUrl(url);
+    if (local.isEmpty())
+        return false;
+    const QFileInfo fi(local);
+    return fi.exists() && fi.isFile();
 }
 
 void AppConfig::openFileLocation(const QString& filePath) const

@@ -443,6 +443,30 @@ Item {
         root.loadingOnlineDicts = true;
         dictModel.restoreFromEntries(AppConfig.onlineDictionaryEntries);
         root.loadingOnlineDicts = false;
+
+        const og = AppConfig.onlineGuessParams;
+        if (og) {
+            if (og.connectTimeoutSec !== undefined) timeoutSpin.value = og.connectTimeoutSec;
+            if (og.disconnectTimeoutSec !== undefined) discSpin.value = og.disconnectTimeoutSec;
+            if (og.attemptIntervalSec !== undefined) intervalSpin.value = og.attemptIntervalSec;
+            if (og.maxRetryCount !== undefined) retrySpin.value = og.maxRetryCount;
+            if (og.tabIndex !== undefined && og.tabIndex >= 0 && og.tabIndex < 3) guessTabBar.currentIndex = og.tabIndex;
+        }
+        root.onlineParamsInitialized = true;
+    }
+
+    property bool onlineParamsInitialized: false
+
+    function saveOnlineGuessParams() {
+        if (!root.onlineParamsInitialized) return;
+        let p = Object.assign({}, AppConfig.onlineGuessParams);
+        p.connectTimeoutSec = timeoutSpin.value;
+        p.disconnectTimeoutSec = discSpin.value;
+        p.attemptIntervalSec = intervalSpin.value;
+        p.maxRetryCount = retrySpin.value;
+        p.tabIndex = guessTabBar.currentIndex;
+        AppConfig.onlineGuessParams = p;
+        AppConfig.saveDefault();
     }
 
     ColumnLayout {
@@ -461,6 +485,7 @@ Item {
             rightPadding: 3
             topPadding: 1
             bottomPadding: 1
+            onCurrentIndexChanged: root.saveOnlineGuessParams()
 
             background: Rectangle {
                 radius: root.themeManager.radiusLarge
@@ -1657,6 +1682,7 @@ Item {
                                     ToolTip.text: qsTr("每次连接等待的最长时间（秒），弱信号可调大；默认 12")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
+                                    onValueChanged: root.saveOnlineGuessParams()
                                 }
                             }
                             RowLayout {
@@ -1678,6 +1704,7 @@ Item {
                                     ToolTip.text: qsTr("每次断开等待恢复的最长时间（秒）；默认 5")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
+                                    onValueChanged: root.saveOnlineGuessParams()
                                 }
                             }
                             RowLayout {
@@ -1699,6 +1726,7 @@ Item {
                                     ToolTip.text: qsTr("两次尝试之间至少间隔多少秒；0=不停顿（太快容易被系统限流）")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
+                                    onValueChanged: root.saveOnlineGuessParams()
                                 }
                             }
                             RowLayout {
@@ -1720,6 +1748,7 @@ Item {
                                     ToolTip.text: qsTr("结果无法判定（读不到状态/网卡异常）时同一密码重试几次，仍不确定就留到收尾再试")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
+                                    onValueChanged: root.saveOnlineGuessParams()
                                 }
                             }
                         }

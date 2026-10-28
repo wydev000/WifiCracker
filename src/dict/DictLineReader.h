@@ -34,6 +34,7 @@ public:
             m_stream.close();
     }
     std::uint64_t lineCount() const { return m_lineCount; }
+    std::uint64_t bytesRead() const;
 
 private:
     void fill();
@@ -48,6 +49,7 @@ private:
     bool m_finished = false;
     std::string m_line;
     std::uint64_t m_lineCount = 0;
+    std::uint64_t m_totalStreamRead = 0;
 };
 
 } // namespace wifitools

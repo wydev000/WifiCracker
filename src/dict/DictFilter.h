@@ -34,6 +34,7 @@ struct FilterOptions {
     QString excludesText; ///< 空 = 不过滤
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
     WriteTarget writeTarget = WriteTarget::OutputDir;
     std::filesystem::path outputDir;
 };

@@ -37,6 +37,8 @@ DedupRequest DedupRequest::fromVariantMap(const QVariantMap& m)
         r.extensionFilter = m.value(QStringLiteral("extensionFilter")).toBool();
     if (m.contains(QStringLiteral("skipEmptyLines")))
         r.skipEmptyLines = m.value(QStringLiteral("skipEmptyLines")).toBool();
+    if (m.contains(QStringLiteral("autoToUtf8")))
+        r.autoToUtf8 = m.value(QStringLiteral("autoToUtf8")).toBool();
     if (m.contains(QStringLiteral("trimBlank")))
         r.trimBlank = m.value(QStringLiteral("trimBlank")).toBool();
     if (m.contains(QStringLiteral("lowerCase")))
@@ -60,6 +62,7 @@ DedupOptions DedupRequest::toOptions() const
     o.recursive = recursive;
     o.extensionFilter = extensionFilter;
     o.skipEmptyLines = skipEmptyLines;
+    o.autoToUtf8 = autoToUtf8;
     unsigned n = static_cast<unsigned>(Normalize::None);
     if (trimBlank)
         n |= static_cast<unsigned>(Normalize::TrimBlank);
@@ -98,6 +101,8 @@ FilterRequest FilterRequest::fromVariantMap(const QVariantMap& m)
         r.recursive = m.value(QStringLiteral("recursive")).toBool();
     if (m.contains(QStringLiteral("extensionFilter")))
         r.extensionFilter = m.value(QStringLiteral("extensionFilter")).toBool();
+    if (m.contains(QStringLiteral("autoToUtf8")))
+        r.autoToUtf8 = m.value(QStringLiteral("autoToUtf8")).toBool();
     return r;
 }
 
@@ -117,6 +122,7 @@ FilterOptions FilterRequest::toOptions() const
     o.writeTarget = (writeTarget == 1) ? WriteTarget::InPlace : WriteTarget::OutputDir;
     o.recursive = recursive;
     o.extensionFilter = extensionFilter;
+    o.autoToUtf8 = autoToUtf8;
     if (!outputDir.isEmpty())
         o.outputDir = PathUtils::toPath(outputDir);
     return o;
@@ -140,6 +146,8 @@ MergeRequest MergeRequest::fromVariantMap(const QVariantMap& m)
         r.recursive = m.value(QStringLiteral("recursive")).toBool();
     if (m.contains(QStringLiteral("extensionFilter")))
         r.extensionFilter = m.value(QStringLiteral("extensionFilter")).toBool();
+    if (m.contains(QStringLiteral("autoToUtf8")))
+        r.autoToUtf8 = m.value(QStringLiteral("autoToUtf8")).toBool();
     return r;
 }
 
@@ -148,6 +156,7 @@ MergeOptions MergeRequest::toOptions() const
     MergeOptions o;
     o.recursive = recursive;
     o.extensionFilter = extensionFilter;
+    o.autoToUtf8 = autoToUtf8;
     if (!outputDir.isEmpty())
         o.outputDir = PathUtils::toPath(outputDir);
     if (!mergedFileName.isEmpty())
@@ -174,6 +183,8 @@ SplitRequest SplitRequest::fromVariantMap(const QVariantMap& m)
         r.recursive = m.value(QStringLiteral("recursive")).toBool();
     if (m.contains(QStringLiteral("extensionFilter")))
         r.extensionFilter = m.value(QStringLiteral("extensionFilter")).toBool();
+    if (m.contains(QStringLiteral("autoToUtf8")))
+        r.autoToUtf8 = m.value(QStringLiteral("autoToUtf8")).toBool();
     return r;
 }
 
@@ -187,6 +198,7 @@ SplitOptions SplitRequest::toOptions() const
         : 0;
     o.recursive = recursive;
     o.extensionFilter = extensionFilter;
+    o.autoToUtf8 = autoToUtf8;
     if (!outputDir.isEmpty())
         o.outputDir = PathUtils::toPath(outputDir);
     return o;

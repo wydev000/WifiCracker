@@ -46,6 +46,7 @@ struct DedupOptions {
     bool recursive = true;
     bool extensionFilter = true;
     bool skipEmptyLines = true;
+    bool autoToUtf8 = true;
     Normalize normalize = Normalize::None;
     bool mergeToSingle = false;
     std::filesystem::path mergedFileName = std::filesystem::path(QStringLiteral("合并去重.txt").toStdWString());

@@ -209,6 +209,71 @@ private slots:
                  QString("--opencl-device-types 1"));
     }
 
+    void testToolParamsPersist() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppConfig config;
+        config.setHideEmpty(false);
+        config.setHideDuplicates(false);
+
+        QVariantMap dictParams;
+        dictParams["tabIndex"] = 1;
+        QVariantMap dedup;
+        dedup["autoToUtf8"] = false;
+        dedup["outDir"] = QString("D:/out");
+        dictParams["dedup"] = dedup;
+        config.setDictToolParams(dictParams);
+
+        QVariantMap pktParams;
+        pktParams["tabIndex"] = 1;
+        QVariantMap conv;
+        conv["outDir"] = QString("D:/convert_out");
+        conv["targetChecked"] = QVariantList{true, false, true, false, false};
+        pktParams["convert"] = conv;
+        QVariantMap filt;
+        filt["outDir"] = QString("D:/filter_out");
+        filt["bssid"] = QString("11:22:33:44:55:66");
+        filt["minRssiEnabled"] = true;
+        filt["minRssi"] = -65;
+        pktParams["filter"] = filt;
+        config.setPacketToolParams(pktParams);
+
+        QVariantMap guessParams;
+        guessParams["connectTimeoutSec"] = 25;
+        guessParams["maxRetryCount"] = 5;
+        config.setOnlineGuessParams(guessParams);
+
+        const QString jsonFile = dir.filePath("app_config.json");
+        QVERIFY(config.save(jsonFile));
+
+        AppConfig loaded;
+        QVERIFY(loaded.load(jsonFile));
+        QCOMPARE(loaded.hideEmpty(), false);
+        QCOMPARE(loaded.hideDuplicates(), false);
+
+        QCOMPARE(loaded.dictToolParams().value("tabIndex").toInt(), 1);
+        const auto loadedDedup = loaded.dictToolParams().value("dedup").toMap();
+        QCOMPARE(loadedDedup.value("autoToUtf8").toBool(), false);
+        QCOMPARE(loadedDedup.value("outDir").toString(), QString("D:/out"));
+
+        QCOMPARE(loaded.packetToolParams().value("tabIndex").toInt(), 1);
+        const auto loadedConv = loaded.packetToolParams().value("convert").toMap();
+        QCOMPARE(loadedConv.value("outDir").toString(), QString("D:/convert_out"));
+        const auto loadedTargetChecked = loadedConv.value("targetChecked").toList();
+        QCOMPARE(loadedTargetChecked.size(), 5);
+        QCOMPARE(loadedTargetChecked[0].toBool(), true);
+        QCOMPARE(loadedTargetChecked[1].toBool(), false);
+        const auto loadedFilt = loaded.packetToolParams().value("filter").toMap();
+        QCOMPARE(loadedFilt.value("outDir").toString(), QString("D:/filter_out"));
+        QCOMPARE(loadedFilt.value("bssid").toString(), QString("11:22:33:44:55:66"));
+        QCOMPARE(loadedFilt.value("minRssiEnabled").toBool(), true);
+        QCOMPARE(loadedFilt.value("minRssi").toInt(), -65);
+
+        QCOMPARE(loaded.onlineGuessParams().value("connectTimeoutSec").toInt(), 25);
+        QCOMPARE(loaded.onlineGuessParams().value("maxRetryCount").toInt(), 5);
+    }
+
     /// v1 配置（无 schemaVersion，hashcatParams 带旧默认值）升级到 v2。
     /// 旧默认 blockSize=1024 会让 hashcat 开跑前先建 1GB 缓存（2GB 字典跑
     /// 100s 仍未开跑），statusTimer=3 则让状态刷新过密，两者都必须换成新默认。
@@ -394,6 +459,45 @@ private slots:
         QCOMPARE(config.fromFileUrl("C:\\a\\b.txt"), QString("C:/a/b.txt"));
         QCOMPARE(config.fromFileUrl("C:/a/b.txt"), QString("C:/a/b.txt"));
         QCOMPARE(config.fromFileUrl("  "), QString());
+    }
+
+    void testDirFromUrlAndHelpers() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString dirPath = QDir::fromNativeSeparators(tempDir.path());
+        const QString filePath = dirPath + QStringLiteral("/my_dict.txt");
+
+        QFile f(filePath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("test");
+        f.close();
+
+        AppConfig config;
+        // 1. 拖入目录 URL 或路径 → 返回该目录
+        const QString dirUrl = QUrl::fromLocalFile(dirPath).toString();
+        QCOMPARE(config.dirFromUrl(dirUrl), dirPath);
+        QCOMPARE(config.dirFromUrl(dirPath), dirPath);
+        QCOMPARE(config.isFileUrl(dirUrl), false);
+
+        // 2. 拖入文件 URL 或路径 → 返回所在父目录
+        const QString fileUrl = QUrl::fromLocalFile(filePath).toString();
+        QCOMPARE(config.dirFromUrl(fileUrl), dirPath);
+        QCOMPARE(config.dirFromUrl(filePath), dirPath);
+        QCOMPARE(config.fileNameFromUrl(fileUrl), QStringLiteral("my_dict.txt"));
+        QCOMPARE(config.fileNameFromUrl(filePath), QStringLiteral("my_dict.txt"));
+        QCOMPARE(config.isFileUrl(fileUrl), true);
+        QCOMPARE(config.isFileUrl(filePath), true);
+
+        // 3. 不存在的路径但有扩展名 → 返回所在父目录
+        const QString missingFile = dirPath + QStringLiteral("/not_exist.txt");
+        QCOMPARE(config.dirFromUrl(missingFile), dirPath);
+        QCOMPARE(config.fileNameFromUrl(missingFile), QStringLiteral("not_exist.txt"));
+        QCOMPARE(config.isFileUrl(missingFile), false);
+
+        // 4. 空输入
+        QCOMPARE(config.dirFromUrl(""), QString());
+        QCOMPARE(config.fileNameFromUrl(""), QString());
+        QCOMPARE(config.isFileUrl(""), false);
     }
 
     void testEnsureOutputDir() {

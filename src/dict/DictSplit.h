@@ -34,6 +34,7 @@ struct SplitOptions {
     std::uint64_t partSizeBytes = 200ull << 20; ///< BySize 每片字节数
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
     std::filesystem::path outputDir;
 };
 

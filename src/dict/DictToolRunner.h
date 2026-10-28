@@ -37,6 +37,7 @@ struct DedupRequest {
     bool recursive = true;
     bool extensionFilter = true;
     bool skipEmptyLines = true;
+    bool autoToUtf8 = true;
     bool trimBlank = false;
     bool lowerCase = false;
     bool mergeToSingle = false;
@@ -59,6 +60,7 @@ struct FilterRequest {
     QString excludesText;
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
 
     static FilterRequest fromVariantMap(const QVariantMap& m);
     FilterOptions toOptions() const;
@@ -71,6 +73,7 @@ struct MergeRequest {
     QString mergedFileName = QStringLiteral("合并字典.txt");
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
 
     static MergeRequest fromVariantMap(const QVariantMap& m);
     MergeOptions toOptions() const;
@@ -86,6 +89,7 @@ struct SplitRequest {
     qint64 partSizeMiB = 200;
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
 
     static SplitRequest fromVariantMap(const QVariantMap& m);
     SplitOptions toOptions() const;

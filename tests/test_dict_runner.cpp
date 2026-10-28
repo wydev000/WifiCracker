@@ -113,6 +113,7 @@ void TestDictRunner::request_mapsEveryFieldFromVariantMap()
     m[QStringLiteral("recursive")] = false;
     m[QStringLiteral("extensionFilter")] = false;
     m[QStringLiteral("skipEmptyLines")] = false;
+    m[QStringLiteral("autoToUtf8")] = false;
     m[QStringLiteral("trimBlank")] = true;
     m[QStringLiteral("lowerCase")] = true;
     m[QStringLiteral("mergeToSingle")] = true;
@@ -129,6 +130,7 @@ void TestDictRunner::request_mapsEveryFieldFromVariantMap()
     QVERIFY(!r.recursive);
     QVERIFY(!r.extensionFilter);
     QVERIFY(!r.skipEmptyLines);
+    QVERIFY(!r.autoToUtf8);
     QVERIFY(r.trimBlank);
     QVERIFY(r.lowerCase);
     QVERIFY(r.mergeToSingle);
@@ -146,6 +148,7 @@ void TestDictRunner::request_toOptionsMatchesNumbers()
     r.recursive = false;
     r.extensionFilter = false;
     r.skipEmptyLines = false;
+    r.autoToUtf8 = false;
     r.outputDir = QStringLiteral("X:/out");
 
     const auto o = r.toOptions();
@@ -158,6 +161,7 @@ void TestDictRunner::request_toOptionsMatchesNumbers()
     QVERIFY(!o.recursive);
     QVERIFY(!o.extensionFilter);
     QVERIFY(!o.skipEmptyLines);
+    QVERIFY(!o.autoToUtf8);
 
     // 默认值方向
     DedupRequest d;
@@ -167,6 +171,7 @@ void TestDictRunner::request_toOptionsMatchesNumbers()
     QCOMPARE(int(od.strategy), int(Strategy::Auto));
     QCOMPARE(int(od.writeTarget), int(WriteTarget::OutputDir));
     QCOMPARE(int(od.normalize), int(Normalize::None));
+    QVERIFY(od.autoToUtf8);
 }
 
 // ══════════════════════ 启动前校验 ══════════════════════
@@ -416,6 +421,7 @@ void TestDictRunner::filterRequest_mapsKeysFromVariantMap()
     m[QStringLiteral("excludesText")] = QStringLiteral("123");
     m[QStringLiteral("recursive")] = false;
     m[QStringLiteral("extensionFilter")] = false;
+    m[QStringLiteral("autoToUtf8")] = false;
 
     const auto r = FilterRequest::fromVariantMap(m);
     QCOMPARE(r.targetPaths, QStringList({QStringLiteral("a")}));
@@ -429,12 +435,15 @@ void TestDictRunner::filterRequest_mapsKeysFromVariantMap()
     QCOMPARE(r.excludesText, QStringLiteral("123"));
     QVERIFY(!r.recursive);
     QVERIFY(!r.extensionFilter);
+    QVERIFY(!r.autoToUtf8);
 
     const auto o = r.toOptions();
     QCOMPARE(int(o.writeTarget), int(WriteTarget::InPlace));
     QCOMPARE(int(o.cjkPolicy), int(CjkPolicy::OnlyCjk));
     QCOMPARE(o.minLength, 3);
     QCOMPARE(o.maxLength, 6);
+    QVERIFY(!o.autoToUtf8);
+    QVERIFY(FilterRequest{}.toOptions().autoToUtf8);
 
     // cjkPolicy 越界回落到 Any
     FilterRequest r2;
@@ -590,16 +599,20 @@ void TestDictRunner::splitRequest_mapsKeysAndConvertsMiB()
     m[QStringLiteral("mode")] = 1;
     m[QStringLiteral("partCount")] = 7;
     m[QStringLiteral("partSizeMiB")] = 200;
+    m[QStringLiteral("autoToUtf8")] = false;
     const auto r = SplitRequest::fromVariantMap(m);
     QCOMPARE(r.sourcePaths, QStringList({QStringLiteral("s")}));
     QCOMPARE(r.mode, 1);
     QCOMPARE(r.partCount, 7);
     QCOMPARE(r.partSizeMiB, 200ll);
+    QVERIFY(!r.autoToUtf8);
     const auto o = r.toOptions();
     QCOMPARE(int(o.mode), int(SplitMode::BySize));
     // 200 MB → 209715200 字节（§8.5-10 同值，QML/Runner 换算一致）
     QCOMPARE(o.partSizeBytes, std::uint64_t(200) << 20);
     QCOMPARE(o.partCount, 7);
+    QVERIFY(!o.autoToUtf8);
+    QVERIFY(SplitRequest{}.toOptions().autoToUtf8);
 
     // targetPaths 别名同样接受（QML 传 sourcePaths，旧调用传 targetPaths）
     QVariantMap m2;

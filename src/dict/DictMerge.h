@@ -23,6 +23,7 @@ namespace wifitools {
 struct MergeOptions {
     bool recursive = true;
     bool extensionFilter = true;
+    bool autoToUtf8 = true;
     std::filesystem::path outputDir;
     std::filesystem::path mergedFileName =
         std::filesystem::path(QStringLiteral("合并字典.txt").toStdWString());

@@ -33,6 +33,8 @@
 
 Name "${APPNAME}"
 OutFile "${OUTFILE}"
+!define MUI_ICON "${APPICON}"
+!define MUI_UNICON "${APPICON}"
 Icon "${APPICON}"
 UninstallIcon "${APPICON}"
 InstallDir "$LOCALAPPDATA\Programs\${APPNAME}"

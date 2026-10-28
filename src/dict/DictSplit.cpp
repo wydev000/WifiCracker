@@ -9,6 +9,7 @@
 #include "DictSplit.h"
 #include "DictIo.h"
 #include "DictLineReader.h"
+#include "DictText.h"
 #include "../utils/PathUtils.h"
 
 #include <algorithm>
@@ -255,9 +256,10 @@ SplitReport DictSplitEngine::run(const std::vector<SourceFile>& files,
                         writeCancelled = true;
                         break;
                     }
-                    out.write(line->data(), static_cast<std::streamsize>(line->size()));
+                    const std::string lineContent = opts.autoToUtf8 ? dicttext::ensureUtf8(*line) : std::string(*line);
+                    out.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                     out.put('\n');
-                    const std::uint64_t wb = std::uint64_t(line->size()) + 1;
+                    const std::uint64_t wb = std::uint64_t(lineContent.size()) + 1;
                     sp.lines += 1;
                     sp.bytes += wb;
                     ++inPart;
@@ -433,7 +435,8 @@ SplitReport DictSplitEngine::run(const std::vector<SourceFile>& files,
                         writeCancelled = true;
                         break;
                     }
-                    const std::uint64_t lb = std::uint64_t(line->size()) + 1;
+                    const std::string lineContent = opts.autoToUtf8 ? dicttext::ensureUtf8(*line) : std::string(*line);
+                    const std::uint64_t lb = std::uint64_t(lineContent.size()) + 1;
                     if (lb > limit)
                         ++oversizeLines;
                     if (curLines >= 1 && curBytes + lb > limit) {
@@ -457,7 +460,7 @@ SplitReport DictSplitEngine::run(const std::vector<SourceFile>& files,
                             break;
                         }
                     }
-                    out.write(line->data(), static_cast<std::streamsize>(line->size()));
+                    out.write(lineContent.data(), static_cast<std::streamsize>(lineContent.size()));
                     out.put('\n');
                     curBytes += lb;
                     ++curLines;

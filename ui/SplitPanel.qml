@@ -27,6 +27,37 @@ ColumnLayout {
     property int mode: 0
     property bool recursive: true
     property bool extFilter: true
+    property bool autoToUtf8: true
+
+    signal settingsChanged()
+
+    onAutoToUtf8Changed: settingsChanged()
+    onModeChanged: settingsChanged()
+    onRecursiveChanged: settingsChanged()
+    onExtFilterChanged: settingsChanged()
+
+    function collectSettings() {
+        return {
+            "autoToUtf8": root.autoToUtf8,
+            "outDir": outDirField.text,
+            "mode": root.mode,
+            "count": countSpin.value,
+            "size": sizeSpin.value,
+            "recursive": root.recursive,
+            "extFilter": root.extFilter
+        }
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return
+        if (cfg.autoToUtf8 !== undefined) root.autoToUtf8 = cfg.autoToUtf8
+        if (cfg.outDir !== undefined) outDirField.text = cfg.outDir
+        if (cfg.mode !== undefined) root.mode = cfg.mode
+        if (cfg.count !== undefined) countSpin.value = cfg.count
+        if (cfg.size !== undefined) sizeSpin.value = cfg.size
+        if (cfg.recursive !== undefined) root.recursive = cfg.recursive
+        if (cfg.extFilter !== undefined) root.extFilter = cfg.extFilter
+    }
 
     property string errorText: ""
     property int fileOpenRequests: 0
@@ -139,7 +170,8 @@ ColumnLayout {
             partCount: countSpin.value,
             partSizeMiB: sizeSpin.value,
             recursive: root.recursive,
-            extensionFilter: root.extFilter
+            extensionFilter: root.extFilter,
+            autoToUtf8: root.autoToUtf8
         }
     }
     function validate() {
@@ -409,6 +441,22 @@ ColumnLayout {
                                 }
                             }
                         }
+                        OptionRow {
+                            help: qsTr("自动识别 GBK/ANSI 等编码并统一转为标准 UTF-8；开启后拆分出的所有分片文件编码统一为 UTF-8")
+                            Layout.fillWidth: true
+                            ModernCheck {
+                                objectName: "splitAutoToUtf8Check"
+                                themeManager: root.themeManager
+                                text: qsTr("自动识别编码并统一转为 UTF-8")
+                                checked: root.autoToUtf8
+                                enabled: !root.running
+                                onCheckedChanged: {
+                                    if (checked !== root.autoToUtf8)
+                                        root.autoToUtf8 = checked
+                                    root.requestEstimateSoon()
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -482,11 +530,33 @@ ColumnLayout {
                 themeManager: root.themeManager
                 Layout.fillWidth: true
                 enabled: !root.running
-                placeholderText: qsTr("选择拆分结果的输出目录")
-                ToolTip.text: qsTr("各分片写入该目录（保留相对路径层级），片名形如 big_part001.txt；建议输出到源目录之外，避免被再次收录")
+                placeholderText: qsTr("选择拆分结果的输出目录（支持拖拽文件夹或文件）")
+                ToolTip.text: qsTr("各分片写入该目录（保留相对路径层级），片名形如 big_part001.txt，支持直接拖拽文件夹或文件到此处；建议输出到源目录之外，避免被再次收录")
                 ToolTip.visible: outHover.hovered
                 ToolTip.delay: 600
                 HoverHandler { id: outHover }
+                onTextChanged: root.settingsChanged()
+
+                DropArea {
+                    id: outDropArea
+                    objectName: "splitOutDirDropArea"
+                    anchors.fill: parent
+                    enabled: outDirField.enabled
+                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: drop => {
+                        if (drop.urls && drop.urls.length > 0) {
+                            outDirField.text = AppConfig.dirFromUrl(String(drop.urls[0]))
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.themeManager.radiusSmall
+                        color: "transparent"
+                        border.width: outDropArea.containsDrag ? 2 : 0
+                        border.color: root.themeManager.accent
+                        visible: outDropArea.containsDrag
+                    }
+                }
             }
             Button {
                 objectName: "splitBrowseButton"

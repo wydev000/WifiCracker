@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 # QML 侧经 Qt.application.version 读取（主窗口标题、关于对话框、更新日志对话框），
 # dev_tools/build-package.ps1 也从这里解析后传给 makensis（installer.nsi 的 VERSION）。
 project(WifiTools
-    VERSION 0.5
+    VERSION 0.7
     LANGUAGES CXX RC
 )
 

@@ -71,6 +71,7 @@ Item {
             rightPadding: 3
             topPadding: 1
             bottomPadding: 1
+            onCurrentIndexChanged: root.saveSettingsSoon()
 
             background: Rectangle {
                 radius: root.themeManager.radiusLarge
@@ -91,6 +92,7 @@ Item {
             currentIndex: toolTabBar.currentIndex
 
             DedupPanel {
+                id: dedupPanel
                 objectName: "dedupPanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -100,8 +102,10 @@ Item {
                 tgtModel: tgtModel
                 logModel: dedupLogModel
                 runner: toolRunner
+                onSettingsChanged: root.saveSettingsSoon()
             }
             FilterPanel {
+                id: filterPanel
                 objectName: "filterPanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -109,8 +113,10 @@ Item {
                 fileModel: filterModel
                 logModel: toolLogModel
                 runner: toolRunner
+                onSettingsChanged: root.saveSettingsSoon()
             }
             MergePanel {
+                id: mergePanel
                 objectName: "mergePanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -118,8 +124,10 @@ Item {
                 fileModel: mergeModel
                 logModel: toolLogModel
                 runner: toolRunner
+                onSettingsChanged: root.saveSettingsSoon()
             }
             SplitPanel {
+                id: splitPanel
                 objectName: "splitPanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -127,7 +135,51 @@ Item {
                 fileModel: splitModel
                 logModel: toolLogModel
                 runner: toolRunner
+                onSettingsChanged: root.saveSettingsSoon()
             }
         }
     }
+
+    property bool initialized: false
+
+    Timer {
+        id: saveTimer
+        interval: 300
+        repeat: false
+        onTriggered: root.saveSettings()
+    }
+
+    function saveSettingsSoon() {
+        if (!root.initialized) return
+        saveTimer.restart()
+    }
+
+    function saveSettings() {
+        let p = Object.assign({}, AppConfig.dictToolParams)
+        p.tabIndex = toolTabBar.currentIndex
+        p.dedup = dedupPanel.collectSettings()
+        p.filter = filterPanel.collectSettings()
+        p.merge = mergePanel.collectSettings()
+        p.split = splitPanel.collectSettings()
+        AppConfig.dictToolParams = p
+        AppConfig.saveDefault()
+    }
+
+    function restoreSettings() {
+        const p = AppConfig.dictToolParams
+        if (!p) {
+            root.initialized = true
+            return
+        }
+        if (p.tabIndex !== undefined && p.tabIndex >= 0 && p.tabIndex < 4) {
+            toolTabBar.currentIndex = p.tabIndex
+        }
+        if (p.dedup) dedupPanel.applySettings(p.dedup)
+        if (p.filter) filterPanel.applySettings(p.filter)
+        if (p.merge) mergePanel.applySettings(p.merge)
+        if (p.split) splitPanel.applySettings(p.split)
+        root.initialized = true
+    }
+
+    Component.onCompleted: root.restoreSettings()
 }

@@ -27,9 +27,31 @@ ColumnLayout {
     // 输入格式（capture::CaptureFormat 数值：1=pcap 2=pcapng 3=cap 4=hc22000 5=hccapx；-1=无输入）
     property int inputFormat: -1
     property string inputSuffix: ""
-    // 五输出勾选：0=pcap 1=pcapng 2=cap 3=hc22000 4=hccapx
     property var targetChecked: [false, false, false, false, false]
     property real colWidthSize: 90
+
+    signal settingsChanged()
+
+    onTargetCheckedChanged: settingsChanged()
+
+    function collectSettings() {
+        return {
+            "outDir": outDirField.text,
+            "targetChecked": root.targetChecked
+        }
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return
+        if (cfg.outDir !== undefined && cfg.outDir.length > 0)
+            outDirField.text = cfg.outDir
+        if (cfg.targetChecked !== undefined && Array.isArray(cfg.targetChecked)) {
+            root.targetChecked = cfg.targetChecked
+            root.targetCheckedChanged()
+            root.refreshEnabledCount()
+            root.requestEstimateSoon()
+        }
+    }
 
     // ── 表头列宽调节把手组件 (HeaderResizer) ──
     component HeaderResizer: Item {
@@ -1232,6 +1254,29 @@ ColumnLayout {
                 ToolTip.visible: outHover.hovered
                 ToolTip.delay: 600
                 HoverHandler { id: outHover }
+                onTextChanged: root.settingsChanged()
+
+                DropArea {
+                    id: outDropArea
+                    objectName: "packetConvertOutDirDropArea"
+                    anchors.fill: parent
+                    enabled: outDirField.enabled
+                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: drop => {
+                        if (drop.urls && drop.urls.length > 0) {
+                            const u = String(drop.urls[0])
+                            outDirField.text = AppConfig.dirFromUrl(u)
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.themeManager.radiusSmall
+                        color: "transparent"
+                        border.width: outDropArea.containsDrag ? 2 : 0
+                        border.color: root.themeManager.accent
+                        visible: outDropArea.containsDrag
+                    }
+                }
             }
             Button {
                 objectName: "packetConvertBrowseButton"

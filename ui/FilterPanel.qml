@@ -29,6 +29,47 @@ ColumnLayout {
     property bool lengthFilter: false
     property bool recursive: true
     property bool extFilter: true
+    property bool autoToUtf8: true
+
+    signal settingsChanged()
+
+    onAutoToUtf8Changed: settingsChanged()
+    onWriteTargetChanged: settingsChanged()
+    onLengthFilterChanged: settingsChanged()
+    onCjkPolicyChanged: settingsChanged()
+    onRecursiveChanged: settingsChanged()
+    onExtFilterChanged: settingsChanged()
+
+    function collectSettings() {
+        return {
+            "autoToUtf8": root.autoToUtf8,
+            "outDir": outDirField.text,
+            "writeTarget": root.writeTarget,
+            "lengthFilter": root.lengthFilter,
+            "minLen": minSpin.value,
+            "maxLen": maxSpin.value,
+            "cjkPolicy": root.cjkPolicy,
+            "contains": containsField.text,
+            "excludes": excludesField.text,
+            "recursive": root.recursive,
+            "extFilter": root.extFilter
+        }
+    }
+
+    function applySettings(cfg) {
+        if (!cfg) return
+        if (cfg.autoToUtf8 !== undefined) root.autoToUtf8 = cfg.autoToUtf8
+        if (cfg.outDir !== undefined) outDirField.text = cfg.outDir
+        if (cfg.writeTarget !== undefined) root.writeTarget = cfg.writeTarget
+        if (cfg.lengthFilter !== undefined) root.lengthFilter = cfg.lengthFilter
+        if (cfg.minLen !== undefined) minSpin.value = cfg.minLen
+        if (cfg.maxLen !== undefined) maxSpin.value = cfg.maxLen
+        if (cfg.cjkPolicy !== undefined) root.cjkPolicy = cfg.cjkPolicy
+        if (cfg.contains !== undefined) containsField.text = cfg.contains
+        if (cfg.excludes !== undefined) excludesField.text = cfg.excludes
+        if (cfg.recursive !== undefined) root.recursive = cfg.recursive
+        if (cfg.extFilter !== undefined) root.extFilter = cfg.extFilter
+    }
 
     property string errorText: ""
     property int fileOpenRequests: 0
@@ -145,7 +186,8 @@ ColumnLayout {
             containsText: containsField.text,
             excludesText: excludesField.text,
             recursive: root.recursive,
-            extensionFilter: root.extFilter
+            extensionFilter: root.extFilter,
+            autoToUtf8: root.autoToUtf8
         }
     }
     function validate() {
@@ -493,6 +535,22 @@ ColumnLayout {
                                 }
                             }
                         }
+                        OptionRow {
+                            help: qsTr("自动识别 GBK/ANSI 等编码并统一转为标准 UTF-8；开启后汉字判定/子串匹配按 UTF-8 正确执行，且写出的文件统一为 UTF-8")
+                            Layout.fillWidth: true
+                            ModernCheck {
+                                objectName: "filterAutoToUtf8Check"
+                                themeManager: root.themeManager
+                                text: qsTr("自动识别编码并统一转为 UTF-8")
+                                checked: root.autoToUtf8
+                                enabled: !root.running
+                                onCheckedChanged: {
+                                    if (checked !== root.autoToUtf8)
+                                        root.autoToUtf8 = checked
+                                    root.requestEstimateSoon()
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -568,13 +626,35 @@ ColumnLayout {
                 themeManager: root.themeManager
                 Layout.fillWidth: true
                 enabled: !root.running && root.writeTarget === 0
-                placeholderText: qsTr("选择过滤结果的输出目录")
+                placeholderText: qsTr("选择过滤结果的输出目录（支持拖拽文件夹或文件）")
                 ToolTip.text: root.writeTarget === 1
                     ? qsTr("覆盖原文件模式下直接改写源文件，不使用输出目录")
-                    : qsTr("过滤结果写入该目录（保留相对路径结构）；建议输出到源目录之外，避免被再次收录")
+                    : qsTr("过滤结果写入该目录（保留相对路径结构），支持直接拖拽文件夹或文件到此处；建议输出到源目录之外，避免被再次收录")
                 ToolTip.visible: outHover.hovered
                 ToolTip.delay: 600
                 HoverHandler { id: outHover }
+                onTextChanged: root.settingsChanged()
+
+                DropArea {
+                    id: outDropArea
+                    objectName: "filterOutDirDropArea"
+                    anchors.fill: parent
+                    enabled: outDirField.enabled
+                    onEntered: drag => { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
+                    onDropped: drop => {
+                        if (drop.urls && drop.urls.length > 0) {
+                            outDirField.text = AppConfig.dirFromUrl(String(drop.urls[0]))
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.themeManager.radiusSmall
+                        color: "transparent"
+                        border.width: outDropArea.containsDrag ? 2 : 0
+                        border.color: root.themeManager.accent
+                        visible: outDropArea.containsDrag
+                    }
+                }
             }
             Button {
                 objectName: "filterBrowseButton"

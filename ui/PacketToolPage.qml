@@ -67,6 +67,7 @@ Item {
             rightPadding: 3
             topPadding: 1
             bottomPadding: 1
+            onCurrentIndexChanged: root.saveSettings()
 
             background: Rectangle {
                 radius: root.themeManager.radiusLarge
@@ -85,6 +86,7 @@ Item {
             currentIndex: packetTabBar.currentIndex
 
             PacketConvertPanel {
+                id: convertPanel
                 objectName: "packetConvertPanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -92,8 +94,10 @@ Item {
                 fileModel: convertFileModel
                 logModel: convertLogModel
                 runner: packetRunner
+                onSettingsChanged: root.saveSettings()
             }
             PacketFilterPanel {
+                id: filterPanel
                 objectName: "packetFilterPanel"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -102,7 +106,36 @@ Item {
                 packetModel: packetModel
                 logModel: filterLogModel
                 runner: packetRunner
+                onSettingsChanged: root.saveSettings()
             }
         }
+    }
+
+    property bool initialized: false
+
+    function saveSettings() {
+        if (!root.initialized) return;
+        let p = Object.assign({}, AppConfig.packetToolParams);
+        p.tabIndex = packetTabBar.currentIndex;
+        p.convert = convertPanel.collectSettings();
+        p.filter = filterPanel.collectSettings();
+        AppConfig.packetToolParams = p;
+        AppConfig.saveDefault();
+    }
+
+    Component.onCompleted: {
+        const p = AppConfig.packetToolParams;
+        if (p) {
+            if (p.tabIndex !== undefined && p.tabIndex >= 0 && p.tabIndex < 2) {
+                packetTabBar.currentIndex = p.tabIndex;
+            }
+            if (p.convert) {
+                convertPanel.applySettings(p.convert);
+            }
+            if (p.filter) {
+                filterPanel.applySettings(p.filter);
+            }
+        }
+        root.initialized = true;
     }
 }

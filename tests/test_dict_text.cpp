@@ -83,6 +83,12 @@ private slots:
     void invalid_surrogateRejected();
     void invalid_noExceptionAndCountStillAdvances();
 
+    // ── 自动转 UTF-8 ─────────────────────────────────────────────────────
+    void ensureUtf8_asciiPassThrough();
+    void ensureUtf8_stripBom();
+    void ensureUtf8_validUtf8PassThrough();
+    void ensureUtf8_gbkConvertedToUtf8();
+
 private:
     void verifyRoundTrip(const std::string& s, std::uint64_t chars, bool cjk, bool invalid);
 };
@@ -281,6 +287,39 @@ void TestDictText::invalid_noExceptionAndCountStillAdvances()
     QVERIFY(!info.hasCjk);
     // 垃圾行里夹一个真汉字仍能被认出来
     verifyRoundTrip(junk + utf8(0x4F60), 257, true, true);
+}
+
+void TestDictText::ensureUtf8_asciiPassThrough()
+{
+    const std::string s = "password123!";
+    QCOMPARE(ensureUtf8(s), s);
+}
+
+void TestDictText::ensureUtf8_stripBom()
+{
+    // UTF-8 BOM: EF BB BF
+    const std::string s = "\xEF\xBB\xBF" "admin888";
+    QCOMPARE(ensureUtf8(s), std::string("admin888"));
+}
+
+void TestDictText::ensureUtf8_validUtf8PassThrough()
+{
+    // "湖" UTF-8: E6 B9 96
+    const std::string s = "\xE6\xB9\x96" "123456";
+    QCOMPARE(ensureUtf8(s), s);
+}
+
+void TestDictText::ensureUtf8_gbkConvertedToUtf8()
+{
+    // "湖" GBK: BA FE
+    const std::string gbkStr = "\xBA\xFE" "123456";
+    const std::string utf8Expected = "\xE6\xB9\x96" "123456";
+    QCOMPARE(ensureUtf8(gbkStr), utf8Expected);
+
+    // "中国" GBK: D6 D0 B9 FA
+    const std::string gbkChina = "\xD6\xD0\xB9\xFA";
+    const std::string utf8China = "\xE4\xB8\xAD\xE5\x9B\xBD";
+    QCOMPARE(ensureUtf8(gbkChina), utf8China);
 }
 
 QTEST_MAIN(TestDictText)

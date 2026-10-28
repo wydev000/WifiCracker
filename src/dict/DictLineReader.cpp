@@ -32,10 +32,19 @@ void DictLineReader::fill()
         m_eof = true;
         return;
     }
+    m_totalStreamRead += static_cast<std::uint64_t>(n);
     m_size = static_cast<std::size_t>(n);
     m_pos = 0;
     if (m_stream.eof())
         m_eof = true;
+}
+
+std::uint64_t DictLineReader::bytesRead() const
+{
+    const std::size_t unconsumed = (m_size >= m_pos) ? (m_size - m_pos) : 0;
+    if (m_totalStreamRead >= unconsumed)
+        return m_totalStreamRead - unconsumed;
+    return m_totalStreamRead;
 }
 
 std::optional<std::string_view> DictLineReader::next()
