@@ -82,7 +82,7 @@ Dialog {
                 Label {
                     anchors.centerIn: parent
                     text: "⏱"
-                    font.pixelSize: 18
+                    font.pixelSize: root.themeManager.fontSize(18)
                 }
             }
 
@@ -91,12 +91,12 @@ Dialog {
                 Label {
                     text: qsTr("任务已完成")
                     font.bold: true
-                    font.pixelSize: 15
+                    font.pixelSize: root.themeManager.fontSize(15)
                     color: root.themeManager.textPrimary
                 }
                 Label {
                     text: qsTr("即将执行自动电源操作")
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                 }
             }
@@ -116,14 +116,14 @@ Dialog {
                 Label {
                     text: qsTr("系统将在 %1 秒后自动 %2").arg(root.remainingSeconds).arg(SystemPower.actionName(root.action))
                     font.bold: true
-                    font.pixelSize: 13
+                    font.pixelSize: root.themeManager.fontSize(13)
                     color: root.themeManager.warning
                     Layout.alignment: Qt.AlignHCenter
                 }
 
                 Label {
                     text: qsTr("如需继续使用电脑，请点击「取消」")
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.alignment: Qt.AlignHCenter
                 }

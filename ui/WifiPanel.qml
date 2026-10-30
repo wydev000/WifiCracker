@@ -49,7 +49,7 @@ ColumnLayout {
                 Label {
                     text: qsTr("WIFI 列表")
                     font.bold: true
-                    font.pixelSize: 14
+                    font.pixelSize: root.themeManager.fontSize(14)
                     color: root.themeManager.textPrimary
                 }
                 Item {
@@ -58,7 +58,7 @@ ColumnLayout {
                 Button {
                     objectName: "wifiAddToRanButton"
                     text: qsTr("记录到跑过")
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     enabled: !root.running
                     implicitHeight: 24
                     ToolTip.visible: hovered
@@ -69,7 +69,7 @@ ColumnLayout {
                     themeManager: root.themeManager
                     objectName: "wifiFilterSkipped"
                     text: qsTr("过滤跑过的")
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     checked: root.wifiModel.filterSkipped
                     onToggled: {
                         root.wifiModel.filterSkipped = checked;
@@ -84,7 +84,7 @@ ColumnLayout {
                 Label {
                     objectName: "wifiCountLabel"
                     text: wifiModel.crackedCount + " / " + wifiModel.totalCount
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     color: root.themeManager.success
                 }
             }
@@ -143,7 +143,7 @@ ColumnLayout {
                                     objectName: "wifiRowMacLabel"
                                     text: model.mac
                                     font.family: root.themeManager.monoFont
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: model.cracked ? root.themeManager.success : ((root.wifiModel.filterSkipped && model.skipped) ? root.themeManager.textDisabled : root.themeManager.textPrimary)
                                 }
                                 Label {
@@ -155,13 +155,13 @@ ColumnLayout {
                                 Label {
                                     text: qsTr("已跑过")
                                     color: (root.wifiModel.filterSkipped && model.skipped) ? root.themeManager.textDisabled : root.themeManager.textSecondary
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: model.skipped && !model.cracked
                                 }
                                 Label {
                                     text: model.cracked ? qsTr("已破解") : ""
                                     color: root.themeManager.success
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: model.cracked
                                 }
                                 Button {
@@ -173,7 +173,7 @@ ColumnLayout {
                                     readonly property bool removeMode: inRan || inCracked
                                     text: removeMode ? "－" : "＋"
                                     flat: true
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     implicitWidth: 22
                                     implicitHeight: 22
                                     enabled: !root.running
@@ -210,13 +210,13 @@ ColumnLayout {
                     objectName: "wifiExportHint"
                     text: ""
                     color: root.themeManager.warning
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     visible: text.length > 0
                 }
                 Button {
                     objectName: "wifiExportCrackedButton"
                     text: qsTr("导出已破解")
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     implicitHeight: 24
                     enabled: !root.running
                     ToolTip.visible: hovered

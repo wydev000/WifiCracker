@@ -33,7 +33,7 @@ Rectangle {
         readOnly: true
         wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
         font.family: root.themeManager.monoFont
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         padding: 2
     }
     // callLater 闭包守卫：面板销毁后（onDestruction 置 false）闭包不再触碰滚动视图
@@ -49,7 +49,7 @@ Rectangle {
             Label {
                 text: qsTr("运行日志")
                 font.bold: true
-                font.pixelSize: 14
+                font.pixelSize: root.themeManager.fontSize(14)
                 color: root.themeManager.textPrimary
             }
             Item { Layout.fillWidth: true }
@@ -147,7 +147,7 @@ Rectangle {
                             text: model.time
                             color: root.themeManager.textSecondary
                             font.family: root.themeManager.monoFont
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             padding: 2
                         }
                         // 每条日志用只读编辑框：可逐条框选复制，长行自动换行
@@ -162,7 +162,7 @@ Rectangle {
                             wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                             color: root.levelColor(model.level)
                             font.family: root.themeManager.monoFont
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             padding: 2
                         }
                     }

@@ -452,7 +452,7 @@ ColumnLayout {
         Label {
             objectName: "packetConvertTitleLabel"
             text: qsTr("格式转换")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
@@ -461,7 +461,7 @@ ColumnLayout {
             text: root.inputSuffix === ""
                 ? qsTr("请先添加同一种格式的输入文件")
                 : qsTr("当前格式：*.%1").arg(root.inputSuffix)
-            font.pixelSize: 12
+            font.pixelSize: root.themeManager.fontSize(12)
             color: root.themeManager.textSecondary
             elide: Text.ElideRight
             Layout.fillWidth: true
@@ -472,7 +472,7 @@ ColumnLayout {
         objectName: "packetConvertHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: qsTr("输入类型不用选（按后缀自动识别）；一次只能转换同一种格式，可一次勾选多种输出（每源 × 每输出一份结果）。哈希无链路层帧，不可还原 pcap/pcapng，请用 cap。")
     }
@@ -501,7 +501,7 @@ ColumnLayout {
                     Label {
                         text: qsTr("输入列表")
                         font.bold: true
-                        font.pixelSize: 14
+                        font.pixelSize: root.themeManager.fontSize(14)
                         color: root.themeManager.textPrimary
                     }
                     Item { Layout.fillWidth: true }
@@ -509,7 +509,7 @@ ColumnLayout {
                         objectName: "packetConvertAddFileButton"
                         text: qsTr("+ 文件")
                         flat: true
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         implicitWidth: 44
                         implicitHeight: 20
                         leftPadding: 2
@@ -525,7 +525,7 @@ ColumnLayout {
                         objectName: "packetConvertClearButton"
                         text: qsTr("清空")
                         flat: true
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         implicitWidth: 40
                         implicitHeight: 20
                         leftPadding: 2
@@ -589,7 +589,7 @@ ColumnLayout {
                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                     text: qsTr("文件")
                                     font.bold: false
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.weight: Font.Medium
                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                 }
@@ -624,7 +624,7 @@ ColumnLayout {
                                     horizontalAlignment: Text.AlignRight
                                     text: qsTr("大小")
                                     font.bold: false
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.weight: Font.Medium
                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                 }
@@ -692,7 +692,7 @@ ColumnLayout {
                                     text: model.fileName
                                     Layout.fillWidth: true
                                     elide: Text.ElideMiddle
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: root.themeManager.textPrimary
                                     ToolTip.text: model.filePath
                                     ToolTip.visible: convNameHover.hovered
@@ -714,7 +714,7 @@ ColumnLayout {
                                     Layout.minimumWidth: root.colWidthSize
                                     Layout.maximumWidth: root.colWidthSize
                                     horizontalAlignment: Text.AlignRight
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: root.themeManager.textSecondary
                                     elide: Text.ElideRight
                                 }
@@ -730,7 +730,7 @@ ColumnLayout {
                                         flat: true
                                         padding: 0
                                         text: "✕"
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         palette.buttonText: root.themeManager.error
                                         ToolTip.text: qsTr("删除此项")
                                         ToolTip.visible: hovered
@@ -744,7 +744,7 @@ ColumnLayout {
                             anchors.centerIn: parent
                             text: qsTr("尚未添加抓包/哈希文件（拖拽或 + 文件）")
                             color: root.themeManager.textDisabled
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             visible: convertListView.count === 0
                         }
                     }
@@ -786,16 +786,17 @@ ColumnLayout {
                         implicitWidth: 96
                         padding: 0
                         hoverEnabled: true
-                        font.pixelSize: 13
+                        font.pixelSize: root.themeManager.fontSize(13)
 
                         contentItem: Text {
                             text: tabBtn.text
                             font: tabBtn.font
+
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                             color: {
-                                if (tabBtn.checked) return root.themeManager.accent
+                                if (tabBtn.checked) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                                 if (tabBtn.hovered) return root.themeManager.textPrimary
                                 return root.themeManager.textSecondary
                             }
@@ -803,7 +804,8 @@ ColumnLayout {
                         background: Rectangle {
                             radius: root.themeManager.radiusMedium
                             color: {
-                                if (tabBtn.down || tabBtn.checked) return root.themeManager.surfaceHover
+                                if (tabBtn.checked) return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                                if (tabBtn.down) return root.themeManager.surfaceHover
                                 if (tabBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                 root.themeManager.textPrimary.g,
                                 root.themeManager.textPrimary.b, 0.06)
@@ -870,7 +872,7 @@ ColumnLayout {
                                             visible: root.inputFormat >= 0 && root.targetAllowed(0)
                                                 && root.targetNote(0) !== ""
                                             text: root.targetNote(0)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                             color: root.targetLossy(0) ? root.themeManager.warning
@@ -903,7 +905,7 @@ ColumnLayout {
                                             visible: root.inputFormat >= 0 && root.targetAllowed(1)
                                                 && root.targetNote(1) !== ""
                                             text: root.targetNote(1)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                             color: root.targetLossy(1) ? root.themeManager.warning
@@ -936,7 +938,7 @@ ColumnLayout {
                                             visible: root.inputFormat >= 0 && root.targetAllowed(2)
                                                 && root.targetNote(2) !== ""
                                             text: root.targetNote(2)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                             color: root.targetLossy(2) ? root.themeManager.warning
@@ -969,7 +971,7 @@ ColumnLayout {
                                             visible: root.inputFormat >= 0 && root.targetAllowed(3)
                                                 && root.targetNote(3) !== ""
                                             text: root.targetNote(3)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                             color: root.targetLossy(3) ? root.themeManager.warning
@@ -1002,7 +1004,7 @@ ColumnLayout {
                                             visible: root.inputFormat >= 0 && root.targetAllowed(4)
                                                 && root.targetNote(4) !== ""
                                             text: root.targetNote(4)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                             color: root.targetLossy(4) ? root.themeManager.warning
@@ -1015,7 +1017,7 @@ ColumnLayout {
                                 objectName: "packetConvertTargetsHint"
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.themeManager.textDisabled
                                 text: root.inputSuffix === ""
                                     ? qsTr("请先添加同一种格式的输入文件")
@@ -1032,7 +1034,7 @@ ColumnLayout {
                         Label {
                             text: qsTr("结果（源文件 → 输出文件）")
                             font.bold: true
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             color: root.themeManager.textSecondary
                         }
                         Item {
@@ -1071,7 +1073,7 @@ ColumnLayout {
                                                 + root.baseName(modelData.outputPath)
                                             Layout.fillWidth: true
                                             elide: Text.ElideMiddle
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.themeManager.textPrimary
                                             ToolTip.text: (modelData.sourcePath || "") + " → "
                                                 + (modelData.outputPath || "")
@@ -1086,7 +1088,7 @@ ColumnLayout {
                                         }
                                         Label {
                                             text: modelData.status || ""
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.statusColor(modelData.status)
                                             Layout.preferredWidth: 48
                                             horizontalAlignment: Text.AlignRight
@@ -1098,7 +1100,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无结果")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: resultView.count === 0
                                 }
                             }
@@ -1108,7 +1110,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             visible: root.resultsTotal !== ""
                             text: root.resultsTotal
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             font.bold: true
                             color: root.themeManager.textSecondary
                             horizontalAlignment: Text.AlignRight
@@ -1124,7 +1126,7 @@ ColumnLayout {
                         Label {
                             text: qsTr("转换日志")
                             font.bold: true
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             color: root.themeManager.textSecondary
                         }
                         Item {
@@ -1150,7 +1152,7 @@ ColumnLayout {
                                     required property var model
                                     width: ListView.view.width
                                     text: (model.time ? model.time + " " : "") + (model.text || "")
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.family: root.themeManager.monoFont
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     color: {
@@ -1164,7 +1166,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无日志")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: logView.count === 0
                                 }
                             }
@@ -1193,7 +1195,7 @@ ColumnLayout {
                 objectName: "packetConvertEstimateLabel"
                 Layout.fillWidth: true
                 text: root.estimateText
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.estimateIsLossy() ? root.themeManager.warning
                                              : root.themeManager.textDisabled
                 elide: Text.ElideRight
@@ -1215,7 +1217,7 @@ ColumnLayout {
                 Label {
                     objectName: "packetConvertStatusLabel"
                     text: root.statusText + " " + root.percent + "%"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.preferredWidth: 170
                     elide: Text.ElideRight
@@ -1241,7 +1243,7 @@ ColumnLayout {
             Label {
                 text: qsTr("输出目录")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernField {
                 id: outDirField

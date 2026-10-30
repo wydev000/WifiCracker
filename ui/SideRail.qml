@@ -38,7 +38,7 @@ Rectangle {
             contentItem: Text {
                 // 展开态用 ◀（向左收起）而不用 ✕：✕ 会被误读成"关闭窗口"
                 text: root.collapsed ? qsTr("☰") : qsTr("◀")
-                font.pixelSize: 16
+                font.pixelSize: root.themeManager.fontSize(16)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 color: collapseBtn.hovered ? root.themeManager.textPrimary
@@ -61,7 +61,7 @@ Rectangle {
             Layout.fillWidth: true
             padding: 0
             hoverEnabled: true
-            font.pixelSize: 13
+            font.pixelSize: root.themeManager.fontSize(13)
 
             ToolTip.visible: hovered && root.collapsed
             ToolTip.text: railBtn.caption
@@ -73,9 +73,9 @@ Rectangle {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: railBtn.glyph
-                    font.pixelSize: 20
+                    font.pixelSize: root.themeManager.fontSize(20)
                     color: {
-                        if (railBtn.active) return root.themeManager.accent
+                        if (railBtn.active) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                         if (railBtn.hovered) return root.themeManager.textPrimary
                         return root.themeManager.textSecondary
                     }
@@ -88,8 +88,9 @@ Rectangle {
                     elide: Text.ElideRight
                     text: railBtn.caption
                     font: railBtn.font
+
                     color: {
-                        if (railBtn.active) return root.themeManager.accent
+                        if (railBtn.active) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                         if (railBtn.hovered) return root.themeManager.textPrimary
                         return root.themeManager.textSecondary
                     }
@@ -98,7 +99,7 @@ Rectangle {
             background: Rectangle {
                 radius: root.themeManager.radiusMedium
                 color: {
-                    if (railBtn.active) return root.themeManager.surfaceHover
+                    if (railBtn.active) return railBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
                     if (railBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                                        root.themeManager.textPrimary.g,
                                                        root.themeManager.textPrimary.b, 0.06)
@@ -168,5 +169,7 @@ Rectangle {
         }
 
         Item { Layout.fillHeight: true }
+
+
     }
 }

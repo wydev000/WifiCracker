@@ -32,7 +32,7 @@ Rectangle {
             Label {
                 text: qsTr("完成后操作")
                 font.bold: true
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 color: root.themeManager.textPrimary
             }
 
@@ -72,7 +72,7 @@ Rectangle {
 
                 Label {
                     text: qsTr("执行前将提供 30 秒倒计时防误触")
-                    font.pixelSize: 10
+                    font.pixelSize: root.themeManager.fontSize(10)
                     color: root.themeManager.warning
                 }
             }
@@ -82,7 +82,7 @@ Rectangle {
         Label {
             text: qsTr("全部任务跑完后自动执行系统电源操作")
             color: root.themeManager.textSecondary
-            font.pixelSize: 10
+            font.pixelSize: root.themeManager.fontSize(10)
             opacity: 0.75
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

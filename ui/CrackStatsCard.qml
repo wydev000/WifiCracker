@@ -36,7 +36,7 @@ Rectangle {
                 Label {
                     text: qsTr("📊 目标统计")
                     font.bold: true
-                    font.pixelSize: 13
+                    font.pixelSize: root.themeManager.fontSize(13)
                     color: root.themeManager.textPrimary
                 }
 
@@ -61,7 +61,7 @@ Rectangle {
                             let dup = root.targetModel.allWifiCount - root.targetModel.totalCount;
                             return qsTr("去重 -%1").arg(dup);
                         }
-                        font.pixelSize: 10
+                        font.pixelSize: root.themeManager.fontSize(10)
                         font.bold: true
                         color: root.themeManager.accent
                     }
@@ -87,7 +87,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("包文件")
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             horizontalAlignment: Text.AlignHCenter
                             Layout.fillWidth: true
                             color: root.themeManager.textSecondary
@@ -118,7 +118,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("握手包")
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             horizontalAlignment: Text.AlignHCenter
                             Layout.fillWidth: true
                             color: root.themeManager.textSecondary
@@ -149,7 +149,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("已跑过")
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             horizontalAlignment: Text.AlignHCenter
                             Layout.fillWidth: true
                             color: root.themeManager.textSecondary
@@ -180,7 +180,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("已破解")
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             horizontalAlignment: Text.AlignHCenter
                             Layout.fillWidth: true
                             color: (root.targetModel && root.targetModel.crackedCount > 0) ? root.themeManager.success : root.themeManager.textSecondary
@@ -211,7 +211,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("待破解")
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             horizontalAlignment: Text.AlignHCenter
                             Layout.fillWidth: true
                             color: root.themeManager.textSecondary

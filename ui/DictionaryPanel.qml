@@ -121,7 +121,7 @@ Rectangle {
                 Label {
                     text: qsTr("字典管理")
                     font.bold: true
-                    font.pixelSize: 14
+                    font.pixelSize: root.themeManager.fontSize(14)
                     color: root.themeManager.textPrimary
                 }
                 Item {
@@ -320,7 +320,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                             text: qsTr("文件名")
                             font.bold: false
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             font.weight: Font.Medium
                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                         }
@@ -355,7 +355,7 @@ Rectangle {
                             horizontalAlignment: Text.AlignRight
                             text: qsTr("大小")
                             font.bold: false
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             font.weight: Font.Medium
                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                         }
@@ -387,7 +387,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                             text: qsTr("完整路径")
                             font.bold: false
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             font.weight: Font.Medium
                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                         }
@@ -511,7 +511,7 @@ Rectangle {
                                 Layout.maximumWidth: root.sizeColWidth
                                 horizontalAlignment: Text.AlignRight
                                 rightPadding: 6
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
                             }
 
@@ -521,7 +521,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 leftPadding: 4
                                 color: model.state === "ok" ? root.themeManager.textSecondary : dictRow.badColor
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 // 不可用时把原因（缺失 / 不可读 / 路径异常）挂在提示气泡上
                                 ToolTip.text: model.reason
                                 ToolTip.visible: rowHover.hovered && model.state !== "ok"
@@ -539,7 +539,7 @@ Rectangle {
                                     flat: true
                                     padding: 0
                                     text: "✕"
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     palette.buttonText: root.themeManager.error
                                     objectName: "rowDeleteButton"
                                     ToolTip.text: qsTr("删除此项")
@@ -557,7 +557,7 @@ Rectangle {
         Label {
             text: qsTr("拖拽字典文件或文件夹到上方区域")
             color: root.themeManager.textDisabled
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
             Layout.alignment: Qt.AlignHCenter
         }
     }

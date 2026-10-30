@@ -33,7 +33,7 @@ Rectangle {
             Label {
                 text: qsTr("定时休息")
                 font.bold: true
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 color: root.themeManager.textPrimary
             }
 
@@ -98,7 +98,7 @@ Rectangle {
 
                 Label {
                     text: root.restTimer.statusText
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     font.bold: root.running && AppConfig.restTimerEnabled
                     color: {
                         if (!AppConfig.restTimerEnabled)
@@ -121,7 +121,7 @@ Rectangle {
 
             Label {
                 text: qsTr("持续时间")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 color: AppConfig.restTimerEnabled ? root.themeManager.textPrimary : root.themeManager.textDisabled
                 Layout.preferredWidth: 60
             }
@@ -156,7 +156,7 @@ Rectangle {
 
             Label {
                 text: qsTr("休息时间")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 color: AppConfig.restTimerEnabled ? root.themeManager.textPrimary : root.themeManager.textDisabled
                 Layout.preferredWidth: 60
             }
@@ -187,7 +187,7 @@ Rectangle {
         Label {
             text: qsTr("交替运行与暂停，让硬件冷却降温")
             color: AppConfig.restTimerEnabled ? root.themeManager.textSecondary : root.themeManager.textDisabled
-            font.pixelSize: 10
+            font.pixelSize: root.themeManager.fontSize(10)
             opacity: AppConfig.restTimerEnabled ? 0.75 : 0.4
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

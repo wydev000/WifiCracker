@@ -31,7 +31,7 @@ ColumnLayout {
                 Label {
                     text: qsTr("握手包管理")
                     font.bold: true
-                    font.pixelSize: 14
+                    font.pixelSize: root.themeManager.fontSize(14)
                     color: root.themeManager.textPrimary
                 }
                 Item { Layout.fillWidth: true }
@@ -149,7 +149,7 @@ ColumnLayout {
                                        : model.status.includes(qsTr("去重"))
                                          ? root.themeManager.info
                                          : root.themeManager.textSecondary
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                         }
                         // 行内删除按钮：固定占位防布局抖动，仅悬停本行时显示
                         Item {
@@ -163,7 +163,7 @@ ColumnLayout {
                                 flat: true
                                 padding: 0
                                 text: "✕"
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 palette.buttonText: root.themeManager.error
                                 objectName: "rowDeleteButton"
                                 ToolTip.text: qsTr("删除此项")
@@ -181,7 +181,7 @@ ColumnLayout {
             Label {
                 text: qsTr("拖拽 .pcap/.pcapng/.cap 文件到上方区域")
                 color: root.themeManager.textDisabled
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 Layout.alignment: Qt.AlignHCenter
             }
         }

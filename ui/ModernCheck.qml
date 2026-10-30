@@ -29,7 +29,7 @@ CheckBox {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: 1
             text: "✓"
-            font.pixelSize: 12
+            font.pixelSize: control.themeManager.fontSize(12)
             font.bold: true
             color: "#FFFFFF"
             visible: control.checkState === Qt.Checked

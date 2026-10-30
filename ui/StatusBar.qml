@@ -108,7 +108,7 @@ ToolBar {
             objectName: "statsLabel"
             text: qsTr("已破解 ") + root.wifiModel.crackedCount + qsTr(" / 待破解 ") + root.wifiModel.totalCount
             color: root.themeManager.textSecondary
-            font.pixelSize: 12
+            font.pixelSize: root.themeManager.fontSize(12)
         }
     }
 }

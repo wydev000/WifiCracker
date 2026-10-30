@@ -253,7 +253,7 @@ ColumnLayout {
         Label {
             objectName: "splitTitleLabel"
             text: qsTr("字典拆分")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
@@ -263,7 +263,7 @@ ColumnLayout {
         objectName: "splitHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: qsTr("字典拆分：把大字典切成多片。支持一次选多个文件批量拆分（每个文件独立成一套分片，单选即拆一个大文件）。片名形如 big_part001.txt；输出统一为 LF。")
     }
@@ -364,7 +364,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("份数")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernSpinBox {
                                 id: countSpin
@@ -395,7 +395,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("每份")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernSpinBox {
                                 id: sizeSpin
@@ -419,7 +419,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("MB")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                         }
                     }
@@ -494,7 +494,7 @@ ColumnLayout {
                 objectName: "splitEstimateLabel"
                 Layout.fillWidth: true
                 text: root.estimateText
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.themeManager.textDisabled
                 elide: Text.ElideRight
             }
@@ -511,7 +511,7 @@ ColumnLayout {
                 Label {
                     objectName: "splitStatusLabel"
                     text: root.statusText + " " + root.percent + "%"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.preferredWidth: 160
                     elide: Text.ElideRight
@@ -536,7 +536,7 @@ ColumnLayout {
             Label {
                 text: qsTr("输出目录")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernField {
                 id: outDirField

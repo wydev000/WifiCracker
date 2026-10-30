@@ -89,7 +89,7 @@ ColumnLayout {
 
     component SectionSubTitle: Label {
         font.bold: true
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
     }
 
@@ -99,16 +99,17 @@ ColumnLayout {
         implicitWidth: 96
         padding: 0
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: root.themeManager.fontSize(13)
 
         contentItem: Text {
             text: parent.text
             font: parent.font
+
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: {
-                if (parent.checked) return root.themeManager.accent
+                if (parent.checked) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                 if (parent.hovered) return root.themeManager.textPrimary
                 return root.themeManager.textSecondary
             }
@@ -116,7 +117,8 @@ ColumnLayout {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (parent.down || parent.checked) return root.themeManager.surfaceHover
+                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                if (parent.down) return root.themeManager.surfaceHover
                 if (parent.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                 root.themeManager.textPrimary.g,
                 root.themeManager.textPrimary.b, 0.06)
@@ -211,7 +213,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.resultsHeaderNote !== ""
                 text: root.resultsHeaderNote
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.themeManager.textSecondary
                 elide: Text.ElideMiddle
             }
@@ -246,7 +248,7 @@ ColumnLayout {
                                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                 text: qsTr("文件")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -281,7 +283,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignRight
                                 text: qsTr("总行/保留/剔除")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -316,7 +318,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignRight
                                 text: qsTr("状态")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -359,7 +361,7 @@ ColumnLayout {
                                 text: root.displayName(modelData)
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.themeManager.textPrimary
                                 ToolTip.text: root.tipText(modelData)
                                 ToolTip.visible: resNameHover.hovered && root.tipText(modelData).length > 3
@@ -368,7 +370,7 @@ ColumnLayout {
                             }
                             Label {
                                 text: qsTr("%1/%2/%3").arg(modelData.total || 0).arg(modelData.kept || 0).arg(modelData.removed || 0)
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.themeManager.textSecondary
                                 Layout.preferredWidth: root.colWidthCounts
                                 Layout.minimumWidth: root.colWidthCounts
@@ -378,7 +380,7 @@ ColumnLayout {
                             }
                             Label {
                                 text: modelData.status || ""
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.statusColorFn(modelData.status)
                                 Layout.preferredWidth: root.colWidthStatus
                                 Layout.minimumWidth: root.colWidthStatus
@@ -392,7 +394,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         text: root.emptyResultHint
                         color: root.themeManager.textDisabled
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         visible: resultView.count === 0
                     }
                 }
@@ -402,7 +404,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.resultsTotal !== ""
                 text: root.resultsTotal
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 font.bold: true
                 color: root.themeManager.textSecondary
                 horizontalAlignment: Text.AlignRight
@@ -475,7 +477,7 @@ ColumnLayout {
                         required property var model
                         width: ListView.view.width
                         text: (model.time ? model.time + " " : "") + (model.text || "")
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         font.family: root.themeManager.monoFont
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         color: {
@@ -489,7 +491,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         text: qsTr("暂无日志")
                         color: root.themeManager.textDisabled
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         visible: logView.count === 0
                     }
                 }

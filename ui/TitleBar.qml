@@ -23,6 +23,9 @@ Rectangle {
     property string windowTitle: ""
     property bool running: false
     property int themeMode: 0
+    property int themeColor: 0
+    property int fontSizeDelta: 0
+    property real uiScale: 1.0
 
     signal addHandshakeRequested()
     signal addHandshakeFolderRequested()
@@ -30,6 +33,10 @@ Rectangle {
     signal selectAllRequested()
     signal clearLogRequested()
     signal themeModeRequested(int mode)
+    signal themeColorRequested(int colorIndex)
+    signal fontSizeDeltaRequested(int delta)
+    signal uiScaleRequested(real scale)
+    signal openThemeSettingsRequested()
     signal openChangelogRequested()
     signal openAboutRequested()
 
@@ -101,7 +108,7 @@ Rectangle {
                 implicitHeight: 24
                 contentItem: Text {
                     text: menuBarItem.text
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
@@ -165,7 +172,7 @@ Rectangle {
             Menu {
                 title: qsTr("视图")
                 Menu {
-                    title: qsTr("主题")
+                    title: qsTr("主题模式")
                     Action {
                         objectName: "themeFollowAction"
                         text: qsTr("跟随系统")
@@ -187,6 +194,174 @@ Rectangle {
                         checked: root.themeMode === 2
                         onTriggered: root.themeModeRequested(2)
                     }
+                }
+                Menu {
+                    title: qsTr("主题颜色")
+                    Action {
+                        objectName: "themeColorBlueAction"
+                        text: qsTr("极光蓝 (默认)")
+                        checkable: true
+                        checked: root.themeColor === 0
+                        onTriggered: root.themeColorRequested(0)
+                    }
+                    Action {
+                        objectName: "themeColorIrisAction"
+                        text: qsTr("经典紫")
+                        checkable: true
+                        checked: root.themeColor === 1
+                        onTriggered: root.themeColorRequested(1)
+                    }
+                    Action {
+                        objectName: "themeColorGreenAction"
+                        text: qsTr("翡翠绿")
+                        checkable: true
+                        checked: root.themeColor === 2
+                        onTriggered: root.themeColorRequested(2)
+                    }
+                    Action {
+                        objectName: "themeColorOrangeAction"
+                        text: qsTr("活力橙")
+                        checkable: true
+                        checked: root.themeColor === 3
+                        onTriggered: root.themeColorRequested(3)
+                    }
+                    Action {
+                        objectName: "themeColorRoseAction"
+                        text: qsTr("胭脂红")
+                        checkable: true
+                        checked: root.themeColor === 4
+                        onTriggered: root.themeColorRequested(4)
+                    }
+                    Action {
+                        objectName: "themeColorTealAction"
+                        text: qsTr("极客青")
+                        checkable: true
+                        checked: root.themeColor === 5
+                        onTriggered: root.themeColorRequested(5)
+                    }
+                    Action {
+                        objectName: "themeColorGoldAction"
+                        text: qsTr("琥珀金")
+                        checkable: true
+                        checked: root.themeColor === 6
+                        onTriggered: root.themeColorRequested(6)
+                    }
+                }
+                MenuSeparator {}
+                Menu {
+                    title: qsTr("字体大小")
+                    Action {
+                        objectName: "fontTinyAction"
+                        text: qsTr("极小 (-2px)")
+                        checkable: true
+                        checked: root.fontSizeDelta === -2
+                        onTriggered: root.fontSizeDeltaRequested(-2)
+                    }
+                    Action {
+                        objectName: "fontSmallAction"
+                        text: qsTr("较小 (-1px)")
+                        checkable: true
+                        checked: root.fontSizeDelta === -1
+                        onTriggered: root.fontSizeDeltaRequested(-1)
+                    }
+                    Action {
+                        objectName: "fontNormalAction"
+                        text: qsTr("标准 (默认)")
+                        checkable: true
+                        checked: root.fontSizeDelta === 0
+                        onTriggered: root.fontSizeDeltaRequested(0)
+                    }
+                    Action {
+                        objectName: "fontMediumAction"
+                        text: qsTr("较大 (+1px)")
+                        checkable: true
+                        checked: root.fontSizeDelta === 1
+                        onTriggered: root.fontSizeDeltaRequested(1)
+                    }
+                    Action {
+                        objectName: "fontLargeAction"
+                        text: qsTr("特大 (+2px)")
+                        checkable: true
+                        checked: root.fontSizeDelta === 2
+                        onTriggered: root.fontSizeDeltaRequested(2)
+                    }
+                    Action {
+                        objectName: "fontHugeAction"
+                        text: qsTr("超大 (+3px)")
+                        checkable: true
+                        checked: root.fontSizeDelta === 3
+                        onTriggered: root.fontSizeDeltaRequested(3)
+                    }
+                }
+                Menu {
+                    title: qsTr("界面缩放")
+                    Action {
+                        objectName: "scale80Action"
+                        text: qsTr("80%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 0.8) < 0.01
+                        onTriggered: root.uiScaleRequested(0.8)
+                    }
+                    Action {
+                        objectName: "scale90Action"
+                        text: qsTr("90%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 0.9) < 0.01
+                        onTriggered: root.uiScaleRequested(0.9)
+                    }
+                    Action {
+                        objectName: "scale100Action"
+                        text: qsTr("100% (默认)")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 1.0) < 0.01
+                        onTriggered: root.uiScaleRequested(1.0)
+                    }
+                    Action {
+                        objectName: "scale110Action"
+                        text: qsTr("110%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 1.1) < 0.01
+                        onTriggered: root.uiScaleRequested(1.1)
+                    }
+                    Action {
+                        objectName: "scale125Action"
+                        text: qsTr("125%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 1.25) < 0.01
+                        onTriggered: root.uiScaleRequested(1.25)
+                    }
+                    Action {
+                        objectName: "scale150Action"
+                        text: qsTr("150%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 1.5) < 0.01
+                        onTriggered: root.uiScaleRequested(1.5)
+                    }
+                    MenuSeparator {}
+                    Action {
+                        objectName: "zoomInAction"
+                        text: qsTr("放大 (Ctrl++)")
+                        shortcut: "Ctrl+="
+                        onTriggered: root.themeManager.zoomIn()
+                    }
+                    Action {
+                        objectName: "zoomOutAction"
+                        text: qsTr("缩小 (Ctrl+-)")
+                        shortcut: "Ctrl+-"
+                        onTriggered: root.themeManager.zoomOut()
+                    }
+                    Action {
+                        objectName: "resetZoomAction"
+                        text: qsTr("重置缩放 (Ctrl+0)")
+                        shortcut: "Ctrl+0"
+                        onTriggered: root.themeManager.resetZoom()
+                    }
+                }
+                MenuSeparator {}
+                Action {
+                    objectName: "openThemeSettingsAction"
+                    text: qsTr("显示与主题设置…")
+                    onTriggered: root.openThemeSettingsRequested()
                 }
             }
             Menu {
@@ -212,7 +387,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, Math.max(0, parent.width - leftRow.width - rightRow.width - 40))
         text: root.windowTitle
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         font.bold: true
         color: root.themeManager.textPrimary
         horizontalAlignment: Text.AlignHCenter
@@ -239,7 +414,7 @@ Rectangle {
             hoverEnabled: true
             contentItem: Text {
                 text: winBtn.glyph
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 color: winBtn.hovered ? winBtn.hoverText : root.themeManager.textSecondary
@@ -250,11 +425,46 @@ Rectangle {
         }
 
         WinBtn {
-            objectName: "themeToggleButton"
-            glyph: root.themeManager.isDark ? "☀" : "☾"
+            id: themeSettingsBtn
+            objectName: "themeSettingsButton"
+            glyph: "🎨"
             ToolTip.visible: hovered
-            ToolTip.text: root.themeManager.isDark ? qsTr("切换为亮色") : qsTr("切换为暗色")
-            onClicked: root.themeModeRequested(root.themeManager.isDark ? 1 : 2)
+            ToolTip.text: qsTr("显示与主题设置")
+            onClicked: root.openThemeSettingsRequested()
+        }
+        WinBtn {
+            id: themeToggleBtn
+            objectName: "themeToggleButton"
+            glyph: root.themeMode === 0 ? "🖥" : (root.themeManager.isDark ? "☾" : "☀")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("外观模式（点击选择）")
+            onClicked: themeMenu.open()
+
+            Menu {
+                id: themeMenu
+                y: themeToggleBtn.height
+                Action {
+                    objectName: "themeFollowMenuAction"
+                    text: qsTr("🖥 跟随系统")
+                    checkable: true
+                    checked: root.themeMode === 0
+                    onTriggered: root.themeModeRequested(0)
+                }
+                Action {
+                    objectName: "themeLightMenuAction"
+                    text: qsTr("☀ 亮色模式")
+                    checkable: true
+                    checked: root.themeMode === 1
+                    onTriggered: root.themeModeRequested(1)
+                }
+                Action {
+                    objectName: "themeDarkMenuAction"
+                    text: qsTr("☾ 暗色模式")
+                    checkable: true
+                    checked: root.themeMode === 2
+                    onTriggered: root.themeModeRequested(2)
+                }
+            }
         }
         WinBtn {
             objectName: "minimizeButton"

@@ -248,7 +248,7 @@ ColumnLayout {
     }
     component SectionSubTitle: Label {
         font.bold: true
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
     }
     component OptGroup: Rectangle {
@@ -276,7 +276,7 @@ ColumnLayout {
         Label {
             objectName: "filterTitleLabel"
             text: qsTr("字典过滤")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
@@ -287,7 +287,7 @@ ColumnLayout {
         objectName: "filterHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: qsTr("字典过滤：按长度 / 汉字 / 包含 / 排除文本筛选行。不去重、行序不变（结果是源文件的子序列）；四个条件全关等价于按行复制（换行统一为 LF）。覆盖原文件模式经临时文件原子替换，失败不留半截文件。")
     }
@@ -370,7 +370,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("最小")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernSpinBox {
                                 id: minSpin
@@ -390,7 +390,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("最大")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernSpinBox {
                                 id: maxSpin
@@ -419,7 +419,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("汉字")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernCombo {
                                 id: cjkCombo
@@ -449,7 +449,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("包含")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernField {
                                 id: containsField
@@ -470,7 +470,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("排除")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernField {
                                 id: excludesField
@@ -587,7 +587,7 @@ ColumnLayout {
                 objectName: "filterEstimateLabel"
                 Layout.fillWidth: true
                 text: root.estimateText
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.themeManager.textDisabled
                 elide: Text.ElideRight
             }
@@ -604,7 +604,7 @@ ColumnLayout {
                 Label {
                     objectName: "filterStatusLabel"
                     text: root.statusText + " " + root.percent + "%"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.preferredWidth: 160
                     elide: Text.ElideRight
@@ -630,7 +630,7 @@ ColumnLayout {
             Label {
                 text: qsTr("输出目录")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernField {
                 id: outDirField

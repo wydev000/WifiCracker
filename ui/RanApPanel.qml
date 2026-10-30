@@ -105,12 +105,12 @@ ColumnLayout {
                 Label {
                     text: card.title
                     font.bold: true
-                    font.pixelSize: 14
+                    font.pixelSize: root.themeManager.fontSize(14)
                     color: card.themeManager.textPrimary
                 }
                 Label {
                     text: card.modelObj.count
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     color: card.themeManager.textSecondary
                 }
                 Item { Layout.fillWidth: true }
@@ -121,7 +121,7 @@ ColumnLayout {
                     text: card.autoCheckText
                     checked: card.autoCheckChecked
                     enabled: !card.running
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     onToggled: card.autoCheckToggled(checked)
                     ToolTip.visible: hovered
                     ToolTip.text: card.autoCheckHelp
@@ -130,7 +130,7 @@ ColumnLayout {
                     text: qsTr("刷新")
                     flat: true
                     objectName: card.objectName + "Refresh"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     implicitWidth: 52
                     leftPadding: 6
                     rightPadding: 6
@@ -142,7 +142,7 @@ ColumnLayout {
                     text: qsTr("清空")
                     flat: true
                     objectName: card.objectName + "Clear"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     implicitWidth: 52
                     leftPadding: 6
                     rightPadding: 6
@@ -177,7 +177,7 @@ ColumnLayout {
                         objectName: card.crackedFormat ? "crackedHeaderMac" : ""
                         text: qsTr("MAC")
                         font.bold: true
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: card.themeManager.textSecondary
                         Layout.preferredWidth: card.macColWidth
                         Layout.minimumWidth: card.macColWidth
@@ -225,7 +225,7 @@ ColumnLayout {
                         objectName: card.crackedFormat ? "crackedHeaderEssid" : ""
                         text: qsTr("ESSID")
                         font.bold: true
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: card.themeManager.textSecondary
                         Layout.preferredWidth: card.essidColWidth
                         Layout.minimumWidth: card.essidColWidth
@@ -274,7 +274,7 @@ ColumnLayout {
                         objectName: card.crackedFormat ? "crackedHeaderPassword" : ""
                         text: qsTr("密码")
                         font.bold: true
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: card.themeManager.textSecondary
                         Layout.fillWidth: true
                         Layout.minimumWidth: 110
@@ -380,7 +380,7 @@ ColumnLayout {
                                     text: model.mac
                                     objectName: card.crackedFormat ? "crackedRowMac" : ""
                                     font.family: card.themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: card.themeManager.textPrimary
                                     // 已破解卡：列宽与表头联动；已跑过卡：-1 即「用隐式宽度」
                                     Layout.preferredWidth: card.crackedFormat ? card.macColWidth : -1
@@ -395,7 +395,7 @@ ColumnLayout {
                                     Layout.preferredWidth: card.crackedFormat ? card.essidColWidth : -1
                                     Layout.minimumWidth: card.crackedFormat ? card.essidColWidth : -1
                                     Layout.maximumWidth: card.crackedFormat ? card.essidColWidth : -1
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: card.themeManager.textSecondary
                                 }
                                 Label {
@@ -407,7 +407,7 @@ ColumnLayout {
                                     Layout.fillWidth: card.crackedFormat
                                     Layout.minimumWidth: card.crackedFormat ? 110 : -1
                                     font.family: card.themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: card.themeManager.accent
 
                                     HoverHandler { id: passwordHover }
@@ -427,7 +427,7 @@ ColumnLayout {
                                         flat: true
                                         padding: 0
                                         text: "✕"
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         palette.buttonText: card.themeManager.error
                                         ToolTip.text: qsTr("删除此项")
                                         ToolTip.visible: hovered
@@ -448,7 +448,7 @@ ColumnLayout {
                 text: card.dropHint
                 visible: card.showHint
                 color: card.themeManager.warning
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 font.bold: true
                 Layout.alignment: Qt.AlignHCenter
                 wrapMode: Text.WordWrap
@@ -460,7 +460,7 @@ ColumnLayout {
                       ? qsTr("拖拽 password.txt / hashcat.potfile 到上方区域可追加（不支持 hc22000）")
                       : qsTr("拖拽 .hc22000 文件到上方区域可追加（跑过文件）")
                 color: card.themeManager.textDisabled
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 Layout.alignment: Qt.AlignHCenter
                 wrapMode: Text.WordWrap
                 Layout.maximumWidth: card.width

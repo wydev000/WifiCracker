@@ -35,7 +35,7 @@ Rectangle {
             Label {
                 text: qsTr("显示与过滤")
                 font.bold: true
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 color: root.themeManager.textPrimary
             }
 
@@ -56,7 +56,7 @@ Rectangle {
                 objectName: "hideParentCheck"
                 themeManager: root.themeManager
                 text: qsTr("平铺显示")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 checked: root.targetModel ? root.targetModel.hideParent : AppConfig.hideParent
                 onToggled: {
                     if (root.targetModel)
@@ -77,7 +77,7 @@ Rectangle {
                 objectName: "filterSkippedCheck"
                 themeManager: root.themeManager
                 text: qsTr("过滤跑过的")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 checked: root.targetModel ? root.targetModel.filterSkipped : AppConfig.filterSkipped
                 onToggled: {
                     if (root.targetModel)
@@ -98,7 +98,7 @@ Rectangle {
                 objectName: "hideEmptyCheck"
                 themeManager: root.themeManager
                 text: qsTr("隐藏空包")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 checked: root.targetModel ? root.targetModel.hideEmpty : AppConfig.hideEmpty
                 onToggled: {
                     if (root.targetModel)
@@ -119,7 +119,7 @@ Rectangle {
                 objectName: "hideDuplicatesCheck"
                 themeManager: root.themeManager
                 text: qsTr("隐藏重复项")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 checked: root.targetModel ? root.targetModel.hideDuplicates : AppConfig.hideDuplicates
                 onToggled: {
                     if (root.targetModel)

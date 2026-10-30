@@ -31,16 +31,17 @@ Item {
         implicitWidth: 96
         padding: 0
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: root.themeManager.fontSize(13)
 
         contentItem: Text {
             text: tabBtn.text
             font: tabBtn.font
+
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: {
-                if (tabBtn.checked) return root.themeManager.accent
+                if (tabBtn.checked) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                 if (tabBtn.hovered) return root.themeManager.textPrimary
                 return root.themeManager.textSecondary
             }
@@ -48,7 +49,8 @@ Item {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (tabBtn.down || tabBtn.checked) return root.themeManager.surfaceHover
+                if (tabBtn.checked) return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                if (tabBtn.down) return root.themeManager.surfaceHover
                 if (tabBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                 root.themeManager.textPrimary.g,
                 root.themeManager.textPrimary.b, 0.06)

@@ -39,12 +39,12 @@ ColumnLayout {
         Label {
             text: parent.label + qsTr(": ")
             color: root.themeManager.textSecondary
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
         }
         Label {
             text: parent.val
             color: parent.valueColor
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
             elide: Text.ElideMiddle
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -118,7 +118,7 @@ ColumnLayout {
                     text: root.progressValue.toFixed(1) + "%"
                     anchors.centerIn: parent
                     color: root.themeManager.textPrimary
-                    font.pixelSize: 10
+                    font.pixelSize: root.themeManager.fontSize(10)
                     font.bold: true
                 }
             }

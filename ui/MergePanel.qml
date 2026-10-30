@@ -258,7 +258,7 @@ ColumnLayout {
         Label {
             objectName: "mergeTitleLabel"
             text: qsTr("字典合并")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
@@ -268,7 +268,7 @@ ColumnLayout {
         objectName: "mergeHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: qsTr("字典合并：将多个字典按勾选顺序原样拼接成一个文件（含空行，不去重）。结果行序即各源行序的拼接；输出统一为 LF、末尾恰好一个换行。合并只写输出目录，没有覆盖原文件选项。")
     }
@@ -334,7 +334,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("文件名")
                                 color: root.themeManager.textSecondary
-                                font.pixelSize: 13
+                                font.pixelSize: root.themeManager.fontSize(13)
                             }
                             ModernField {
                                 id: nameField
@@ -446,7 +446,7 @@ ColumnLayout {
                 objectName: "mergeEstimateLabel"
                 Layout.fillWidth: true
                 text: root.estimateText
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.themeManager.textDisabled
                 elide: Text.ElideRight
             }
@@ -463,7 +463,7 @@ ColumnLayout {
                 Label {
                     objectName: "mergeStatusLabel"
                     text: root.statusText + " " + root.percent + "%"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.preferredWidth: 160
                     elide: Text.ElideRight
@@ -488,7 +488,7 @@ ColumnLayout {
             Label {
                 text: qsTr("输出目录")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernField {
                 id: outDirField

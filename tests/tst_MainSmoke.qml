@@ -69,6 +69,12 @@ Item {
         name: "MainSmokeTests"
         when: windowShown
 
+        function cleanup() {
+            AppConfig.uiScale = 1.0
+            AppConfig.fontSizeDelta = 0
+            AppConfig.themeColor = 0
+        }
+
         function test_mainWindowLoadsWithTabBar() {
             let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
@@ -311,17 +317,17 @@ Item {
             verify(!!win, "Main window instantiates")
             const bar = findInWindow(win, "titleBar")
             verify(!!bar, "自绘标题栏存在")
+            const themeSettingsBtn = findInWindow(win, "themeSettingsButton")
             const toggle = findInWindow(win, "themeToggleButton")
             const minBtn = findInWindow(win, "minimizeButton")
             const maxBtn = findInWindow(win, "maximizeButton")
             const closeBtn = findInWindow(win, "closeButton")
+            verify(!!themeSettingsBtn, "主题设置按钮存在")
             verify(!!toggle, "主题切换按钮存在")
-            verify(toggle.x < minBtn.x && minBtn.x < maxBtn.x && maxBtn.x < closeBtn.x,
-                   "主题按钮在三个窗口按钮左侧（toggle=" + toggle.x + " min=" + minBtn.x + "）")
-            compare(toggle.contentItem.text, bar.themeManager.isDark ? "☀" : "☾",
-                    "按钮字形跟随当前主题")
+            verify(themeSettingsBtn.x < toggle.x && toggle.x < minBtn.x && minBtn.x < maxBtn.x && maxBtn.x < closeBtn.x,
+                   "主题与设置按钮在三个窗口按钮左侧")
             const edgeTop = findInWindow(win, "edgeTop")
-            compare(edgeTop.anchors.rightMargin, 160, "顶边缩放热区避开 4 个按钮（160px）")
+            compare(edgeTop.anchors.rightMargin, 200, "顶边缩放热区避开 5 个按钮（200px）")
             win.destroy()
 
             // 隔离信号测试：亮色下点击请求暗色（2），暗色下点击请求亮色（1）
@@ -332,20 +338,28 @@ Item {
                 return Qt.createQmlObject("import WifiTools; ThemeManager { themeMode: " + mode + " }", root)
             }
             let theme = makeTheme(1)
-            let bar2 = barComp.createObject(root, { "themeManager": theme, "window": stubWindow })
+            let bar2 = barComp.createObject(root, { "themeManager": theme, "window": stubWindow, "themeMode": 1 })
             verify(!!bar2, "TitleBar instantiates standalone")
             let requested = -1
             bar2.themeModeRequested.connect((mode) => { requested = mode })
             const toggle2 = findByName(bar2, "themeToggleButton")
             verify(!!toggle2, "隔离标题栏含主题切换按钮")
-            compare(toggle2.contentItem.text, "☾", "亮色主题下显示月亮")
+            compare(toggle2.contentItem.text, "☀", "亮色主题下显示太阳")
             toggle2.clicked()
-            compare(requested, 2, "亮色下点击请求暗色（2）")
+            const followAction = findAction(bar2, "themeFollowMenuAction")
+            const lightAction = findAction(bar2, "themeLightMenuAction")
+            const darkAction = findAction(bar2, "themeDarkMenuAction")
+            verify(!!followAction && !!lightAction && !!darkAction, "下拉菜单三项均存在")
+            darkAction.trigger()
+            compare(requested, 2, "点击暗色菜单项请求暗色（2）")
             theme.themeMode = 2
-            tryVerify(function() { return toggle2.contentItem.text === "☀" }, 1000, "暗色主题下显示太阳")
+            bar2.themeMode = 2
+            tryVerify(function() { return toggle2.contentItem.text === "☾" }, 1000, "暗色主题下显示月亮")
             requested = -1
-            toggle2.clicked()
-            compare(requested, 1, "暗色下点击请求亮色（1）")
+            lightAction.trigger()
+            compare(requested, 1, "点击亮色菜单项请求亮色（1）")
+            followAction.trigger()
+            compare(requested, 0, "点击跟随系统菜单项请求跟随系统（0）")
             bar2.destroy()
             theme.destroy()
             stubWindow.destroy()
@@ -372,7 +386,98 @@ Item {
             // 文档自身的一级标题由对话框头部承担，正文里不该再重复一遍
             verify(!/^# /.test(txt.text.trim()),
                    "正文已裁掉文档的一级标题（开头=" + txt.text.substring(0, 24) + "…）")
+            // 校验更新日志窗口宽高为主窗口的 80%
+            compare(dlg.width, Math.round(win.width * 0.8), "更新日志宽度为主窗口的 80%")
+            compare(dlg.height, Math.round(win.height * 0.8), "更新日志高度为主窗口的 80%")
+            compare(txt.font.pixelSize, 12, "默认字号为 12px")
+
+            // 联动测试：字号增量修改
+            const bar = findInWindow(win, "titleBar")
+            const tm = bar.themeManager
+            tm.fontSizeDelta = 2
+            compare(txt.font.pixelSize, 14, "字号增量 +2px 生效为 14px")
+
+            // 联动测试：整体界面缩放修改（窗口尺寸与字号复合缩放）
+            tm.uiScale = 1.25
+            compare(win.width, 1500, "缩放 125% 时主窗口宽度为 1500")
+            compare(dlg.width, Math.round(win.width * 0.8), "缩放 125% 下宽度依然为主窗口的 80%")
+            compare(dlg.height, Math.round(win.height * 0.8), "缩放 125% 下高度依然为主窗口的 80%")
+            compare(txt.font.pixelSize, Math.round(14 * 1.25), "缩放 125% 下字体为 Math.round(14 * 1.25)")
+
+            // 恢复配置
+            tm.fontSizeDelta = 0
+            tm.uiScale = 1.0
+            AppConfig.fontSizeDelta = 0
+            AppConfig.uiScale = 1.0
             dlg.close()
+            win.destroy()
+        }
+
+        // ── 测试：主题颜色切换、字体大小微调、整体缩放比例及设置弹窗 ──
+        function test_themeColorsAndFontScale() {
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
+            let win = comp.createObject()
+            verify(!!win, "Main window instantiates")
+
+            const bar = findInWindow(win, "titleBar")
+            verify(!!bar, "自绘标题栏存在")
+            const tm = bar.themeManager
+            verify(!!tm, "ThemeManager 实例存在")
+
+            // 1. 验证主题色预设与切换（极光蓝为默认）
+            verify(tm.colorPresets.length >= 7, "至少支持 7 种主题颜色方案")
+            compare(tm.colorPresets[0].name, qsTr("极光蓝"), "默认首位主题色为极光蓝")
+            const initialAccent = String(tm.accent)
+            compare(initialAccent, "#00639b", "默认首位主题色为极光蓝 (#00639B)")
+            AppConfig.themeColor = 1
+            tm.themeColor = 1
+            compare(String(tm.accent), "#6750a4", "切换主题色后变为经典紫 (#6750A4)")
+            AppConfig.themeColor = 0
+            tm.themeColor = 0 // 切回极光蓝
+            compare(String(tm.accent), "#00639b", "切回后恢复极光蓝")
+
+            // 2. 验证字体调整
+            compare(tm.fontSize(12), 12, "默认字号增量为 0 时返回基础字号")
+            tm.fontSizeDelta = 1
+            compare(tm.fontSize(12), 13, "字号增量 +1 时返回 13")
+            tm.fontSizeDelta = -1
+            compare(tm.fontSize(12), 11, "字号增量 -1 时返回 11")
+            tm.fontSizeDelta = 0
+
+            // 3. 验证整体界面缩放及窗口尺寸联动同步
+            compare(tm.uiScale, 1.0, "默认界面缩放比例为 1.0 (100%)")
+            compare(win.width, 1200, "100% 缩放下基准宽度为 1200")
+            compare(win.height, 780, "100% 缩放下基准高度为 780")
+            tm.zoomIn()
+            verify(Math.abs(tm.uiScale - 1.05) < 0.01, "放大一级至 105%")
+            compare(win.width, 1260, "放大至 105% 时窗口宽度同步缩放至 1260")
+            compare(win.height, 819, "放大至 105% 时窗口高度同步缩放至 819")
+            tm.zoomOut()
+            verify(Math.abs(tm.uiScale - 1.0) < 0.01, "缩小一级至 100%")
+            compare(win.width, 1200, "缩小至 100% 时窗口宽度同步恢复 1200")
+            compare(win.height, 780, "缩小至 100% 时窗口高度同步恢复 780")
+            tm.zoomOut()
+            verify(Math.abs(tm.uiScale - 0.95) < 0.01, "缩小一级至 95%")
+            compare(win.width, 1140, "缩小至 95% 时窗口宽度同步缩放至 1140")
+            compare(win.height, 741, "缩小至 95% 时窗口高度同步缩放至 741")
+            tm.resetZoom()
+            compare(tm.uiScale, 1.0, "重置缩放至 100%")
+            compare(win.width, 1200, "重置后窗口宽度恢复 1200")
+            compare(win.height, 780, "重置后窗口高度恢复 780")
+
+            // 4. 验证独立可移动非模态主题设置窗口（支持 toggleFloating 切换开闭）
+            const themeWin = findByName(win, "themeWindow")
+            verify(!!themeWin, "themeWindow 存在")
+            themeWin.showFloating(win)
+            verify(themeWin.visible, "主题调整窗口可正常弹出显示")
+            themeWin.hide()
+            verify(!themeWin.visible, "hide 后窗口隐藏")
+            themeWin.toggleFloating(win)
+            verify(themeWin.visible, "toggleFloating 首次点击正常弹出")
+            themeWin.toggleFloating(win)
+            verify(!themeWin.visible, "toggleFloating 再次点击正常隐藏")
+
             win.destroy()
         }
     }

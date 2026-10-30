@@ -99,7 +99,7 @@ Rectangle {
         Label {
             text: qsTr("参数面板")
             font.bold: true
-            font.pixelSize: 14
+            font.pixelSize: root.themeManager.fontSize(14)
             color: root.themeManager.textPrimary
             padding: 6
             Layout.fillHeight: false
@@ -137,11 +137,11 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("工作目录"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
+                        Label { text: qsTr("工作目录"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
                         Label {
                             text: qsTr("默认 我的文档/WifiTools。修改后 转换/、输出/、跑过/ 等子目录自动跟随")
                             color: root.themeManager.textSecondary
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             opacity: 0.7
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -186,8 +186,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("哈希模式"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("自动根据握手包格式选择 hashcat 内核"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label { text: qsTr("哈希模式"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
+                        Label { text: qsTr("自动根据握手包格式选择 hashcat 内核"); color: root.themeManager.textSecondary; font.pixelSize: root.themeManager.fontSize(10); opacity: 0.7 }
                         ModernCombo {
                             themeManager: root.themeManager
                             objectName: "modeCombo"
@@ -211,8 +211,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("攻击模式"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("字典攻击逐条尝试密码，掩码攻击按规则穷举"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label { text: qsTr("攻击模式"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
+                        Label { text: qsTr("字典攻击逐条尝试密码，掩码攻击按规则穷举"); color: root.themeManager.textSecondary; font.pixelSize: root.themeManager.fontSize(10); opacity: 0.7 }
                         ModernCombo {
                             themeManager: root.themeManager
                             objectName: "attackCombo"
@@ -231,8 +231,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("设备类型"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("选择用于破解的硬件，多设备可并行加速"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label { text: qsTr("设备类型"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
+                        Label { text: qsTr("选择用于破解的硬件，多设备可并行加速"); color: root.themeManager.textSecondary; font.pixelSize: root.themeManager.fontSize(10); opacity: 0.7 }
                         ModernCombo {
                             themeManager: root.themeManager
                             objectName: "deviceCombo"
@@ -251,14 +251,14 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("工作负载"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
+                        Label { text: qsTr("工作负载"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
                         Label {
                             // 说清它对谁生效：-w 是 hashcat 的内核启动档位，对**所有**被选中的
                             // OpenCL/CUDA 设备都生效（含 CPU 后端，实测 Accel 随之变化），
                             // 不是 GPU 专属；别让它和下面的「CPU 线程数」看起来像二选一。
                             text: qsTr("hashcat 内核启动档位，GPU 与 CPU 后端都生效。越高越快但更影响系统响应")
                             color: root.themeManager.textSecondary
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             opacity: 0.7
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -287,7 +287,7 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("CPU 线程数"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
+                        Label { text: qsTr("CPU 线程数"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
                         Label {
                             // 0 = 自动（用满全部逻辑线程）。写成手动输入而不是档位下拉：
                             // 写死过 [-1,2,4,6,8,12,16,0]，32 线程机器选不到 20/24 以上，
@@ -296,7 +296,7 @@ Rectangle {
                                   ? qsTr("CPU占用的核心数。0 = 自动（用满全部逻辑核心线程，本机 %1）。并不是所有情况开了CPU都会快，请自行测试！若速度变慢，请调整上面设备类型禁用CPU！").arg(root.hashcatConfig.logicalCpuCount)
                                   : qsTr("当前设备类型不含 CPU，本项不生效")
                             color: root.themeManager.textSecondary
-                            font.pixelSize: 10
+                            font.pixelSize: root.themeManager.fontSize(10)
                             opacity: 0.7
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -323,8 +323,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("掩码"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("?d=数字 ?l=小写 ?u=大写 ?s=特殊，如 ?d?d?d?d?d?d?d?d = 8位纯数字"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label { text: qsTr("掩码"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
+                        Label { text: qsTr("?d=数字 ?l=小写 ?u=大写 ?s=特殊，如 ?d?d?d?d?d?d?d?d = 8位纯数字"); color: root.themeManager.textSecondary; font.pixelSize: root.themeManager.fontSize(10); opacity: 0.7 }
                         ModernField {
                             themeManager: root.themeManager
                             objectName: "maskField"
@@ -338,8 +338,8 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("附加参数"); color: root.themeManager.textPrimary; font.pixelSize: 12 }
-                        Label { text: qsTr("传递给 hashcat 的额外命令行参数"); color: root.themeManager.textSecondary; font.pixelSize: 10; opacity: 0.7 }
+                        Label { text: qsTr("附加参数"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
+                        Label { text: qsTr("传递给 hashcat 的额外命令行参数"); color: root.themeManager.textSecondary; font.pixelSize: root.themeManager.fontSize(10); opacity: 0.7 }
                         ModernField {
                             themeManager: root.themeManager
                             objectName: "extraArgsField"
@@ -390,7 +390,7 @@ Rectangle {
             spacing: 2
             Label {
                 text: qsTr("命令行预览")
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 color: root.themeManager.textPrimary
                 padding: 4
             }
@@ -411,7 +411,7 @@ Rectangle {
                     text: root.buildPreview()
                     color: root.themeManager.textSecondary
                     font.family: root.themeManager.monoFont
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     wrapMode: Text.Wrap
                     // 超出上限时省略号收尾（clip 只是裁掉，不能让用户以为命令就这么长）。
                     // 行数上限只由**常量**上限与字号决定，绝不能读 height/implicitHeight：

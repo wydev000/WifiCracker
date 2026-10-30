@@ -823,14 +823,14 @@ ColumnLayout {
         Label {
             objectName: "packetFilterTitleLabel"
             text: qsTr("包过滤")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
         Label {
             objectName: "packetFilterFormatLabel"
             text: root.inputSuffix === "" ? qsTr("只接受抓包三件套 pcap/pcapng/cap") : qsTr("当前格式：*.%1").arg(root.inputSuffix)
-            font.pixelSize: 12
+            font.pixelSize: root.themeManager.fontSize(12)
             color: root.themeManager.textSecondary
             elide: Text.ElideRight
             Layout.fillWidth: true
@@ -841,7 +841,7 @@ ColumnLayout {
         objectName: "packetFilterHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: qsTr("全部条件可关，全关=原样拷贝；包序不变。信号只读 radiotap，无信号包遇阈值默认保留。")
     }
@@ -906,7 +906,7 @@ ColumnLayout {
                         Label {
                             text: qsTr("抓包与包表")
                             font.bold: true
-                            font.pixelSize: 13
+                            font.pixelSize: root.themeManager.fontSize(13)
                             color: root.themeManager.textPrimary
                         }
 
@@ -916,7 +916,7 @@ ColumnLayout {
                             text: qsTr("+ 添加抓包 ▾")
                             implicitHeight: 26
                             enabled: !root.running
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             font.bold: true
                             palette.button: root.themeManager.accent
                             palette.buttonText: "#FFFFFF"
@@ -995,7 +995,7 @@ ColumnLayout {
                             property bool allExp: true
                             text: allExp ? qsTr("全部折叠") : qsTr("全部展开")
                             flat: true
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitHeight: 24
                             enabled: !root.running && !root.hideParent && root.totalFileCount > 0
                             ToolTip.text: allExp ? qsTr("折叠全部抓包文件") : qsTr("展开全部抓包文件")
@@ -1021,7 +1021,7 @@ ColumnLayout {
                             objectName: "packetFilterClearButton"
                             text: qsTr("清空")
                             flat: true
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitWidth: 44
                             implicitHeight: 24
                             enabled: !root.running && (root.enabledFileCount > 0 || root.totalFileCount > 0)
@@ -1047,7 +1047,7 @@ ColumnLayout {
                             objectName: "packetFilterApFilterLabel"
                             Layout.fillWidth: true
                             text: root.packetModel ? qsTr("只看 %1（%2 包），点击“全部”清除过滤").arg(root.packetModel.bssidFilter).arg(packetView.count) : ""
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             color: root.themeManager.info
                             elide: Text.ElideRight
                         }
@@ -1055,7 +1055,7 @@ ColumnLayout {
                             objectName: "packetFilterApClearButton"
                             text: qsTr("全部")
                             flat: true
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitHeight: 20
                             ToolTip.text: qsTr("清除 AP 视图过滤")
                             ToolTip.visible: hovered
@@ -1156,7 +1156,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("#")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1189,7 +1189,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("名称")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1223,7 +1223,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("BSSID / 目标")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1257,7 +1257,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("STA / 客户端")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1291,7 +1291,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("帧类型")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1327,7 +1327,7 @@ ColumnLayout {
                                                     horizontalAlignment: Text.AlignRight
                                                     text: qsTr("信号dBm")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1361,7 +1361,7 @@ ColumnLayout {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("频率/信道")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1484,7 +1484,7 @@ ColumnLayout {
                                                 Text {
                                                     anchors.centerIn: parent
                                                     text: model.expanded ? "▼" : "▶"
-                                                    font.pixelSize: 10
+                                                    font.pixelSize: root.themeManager.fontSize(10)
                                                     color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
                                                 }
 
@@ -1520,7 +1520,7 @@ ColumnLayout {
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: "📁"
-                                                    font.pixelSize: 13
+                                                    font.pixelSize: root.themeManager.fontSize(13)
                                                 }
 
                                                 Rectangle {
@@ -1534,7 +1534,7 @@ ColumnLayout {
                                                         id: secBadge
                                                         anchors.centerIn: parent
                                                         text: qsTr("抓包")
-                                                        font.pixelSize: 10
+                                                        font.pixelSize: root.themeManager.fontSize(10)
                                                         font.bold: true
                                                         color: root.themeManager.accent
                                                     }
@@ -1546,7 +1546,7 @@ ColumnLayout {
                                                 objectName: "packetFilterFileNameLabel"
                                                 text: model.fileName || ""
                                                 font.bold: true
-                                                font.pixelSize: 12
+                                                font.pixelSize: root.themeManager.fontSize(12)
                                                 color: root.themeManager.textPrimary
                                                 elide: Text.ElideMiddle
                                                 Layout.fillWidth: true
@@ -1561,7 +1561,7 @@ ColumnLayout {
                                             // 状态 / 规模信息
                                             Label {
                                                 text: model.status || qsTr("就绪")
-                                                font.pixelSize: 11
+                                                font.pixelSize: root.themeManager.fontSize(11)
                                                 color: root.themeManager.textSecondary
                                                 Layout.preferredWidth: 160
                                                 elide: Text.ElideRight
@@ -1572,7 +1572,7 @@ ColumnLayout {
                                             Label {
                                                 visible: model.isPlaceholder
                                                 text: root._currentInspectIndex === model.fileIndex ? qsTr("加载中…") : qsTr("等待加载…")
-                                                font.pixelSize: 11
+                                                font.pixelSize: root.themeManager.fontSize(11)
                                                 color: root.themeManager.accent
                                                 Layout.preferredWidth: 64
                                                 horizontalAlignment: Text.AlignRight
@@ -1590,7 +1590,7 @@ ColumnLayout {
                                                     flat: true
                                                     padding: 0
                                                     text: "✕"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     palette.buttonText: root.themeManager.error
                                                     onClicked: {
                                                         let idx = model.fileIndex;
@@ -1656,7 +1656,7 @@ ColumnLayout {
                                                     Label {
                                                         objectName: "packetIndexCell"
                                                         text: model.pktIndex
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.themeManager.fontSize(11)
                                                         font.family: root.themeManager.monoFont
                                                         color: root.themeManager.textSecondary
                                                         Layout.fillWidth: true
@@ -1680,7 +1680,7 @@ ColumnLayout {
                                                     anchors.rightMargin: 6
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: model.name || model.essid || ""
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.bold: !!(model.name || model.essid)
                                                     color: (model.name || model.essid) ? root.themeManager.textPrimary : root.themeManager.textSecondary
                                                     elide: Text.ElideRight
@@ -1707,7 +1707,7 @@ ColumnLayout {
                                                     anchors.rightMargin: 6
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: model.bssid || "—"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.family: root.themeManager.monoFont
                                                     color: root.themeManager.textPrimary
                                                     elide: Text.ElideRight
@@ -1743,7 +1743,7 @@ ColumnLayout {
                                                     anchors.rightMargin: 6
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: model.sta || "—"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.family: root.themeManager.monoFont
                                                     color: root.themeManager.textPrimary
                                                     elide: Text.ElideRight
@@ -1764,7 +1764,7 @@ ColumnLayout {
                                                     anchors.rightMargin: 6
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: model.frameType || "Unknown"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textPrimary
                                                     elide: Text.ElideRight
                                                 }
@@ -1786,7 +1786,7 @@ ColumnLayout {
                                                     verticalAlignment: Text.AlignVCenter
                                                     horizontalAlignment: Text.AlignRight
                                                     text: model.hasSignal ? model.rssi : "—"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.family: root.themeManager.monoFont
                                                     color: !model.hasSignal ? root.themeManager.textDisabled : model.rssi >= -50 ? root.themeManager.success : model.rssi >= -70 ? root.themeManager.textPrimary : root.themeManager.warning
                                                 }
@@ -1806,7 +1806,7 @@ ColumnLayout {
                                                     anchors.rightMargin: 6
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: (model.freqMhz > 0 && model.channel > 0) ? (model.freqMhz + " / " + model.channel) : (model.freqMhz > 0 ? String(model.freqMhz) : (model.channel > 0 ? String(model.channel) : "—"))
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
                                                     elide: Text.ElideRight
                                                 }
@@ -1837,14 +1837,14 @@ ColumnLayout {
 
                                             Text {
                                                 text: "📁"
-                                                font.pixelSize: 15
+                                                font.pixelSize: root.themeManager.fontSize(15)
                                             }
 
                                             Label {
                                                 objectName: "packetFilterFileNameLabel"
                                                 text: root.getFileNameAt(root.activePreviewIndex) || qsTr("抓包文件")
                                                 font.bold: true
-                                                font.pixelSize: 12
+                                                font.pixelSize: root.themeManager.fontSize(12)
                                                 color: root.themeManager.textPrimary
                                             }
                                         }
@@ -1859,7 +1859,7 @@ ColumnLayout {
                                                 return "";
                                             }
                                             color: root.themeManager.textDisabled
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                         }
 
                                         Button {
@@ -1868,7 +1868,7 @@ ColumnLayout {
                                             text: qsTr("重新加载包表")
                                             palette.button: root.themeManager.accent
                                             palette.buttonText: "#FFFFFF"
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             font.bold: true
                                             implicitHeight: 26
                                             enabled: !root.running
@@ -1888,7 +1888,7 @@ ColumnLayout {
                                     const n = m ? m[1] : "";
                                     return qsTr("仅预览前 %1 包，完整结果以运行输出为准").arg(n);
                                 }
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.themeManager.warning
                                 elide: Text.ElideRight
                             }
@@ -1915,7 +1915,7 @@ ColumnLayout {
                         objectName: "packetFilterEstimateLabel"
                         Layout.fillWidth: true
                         text: root.estimateText
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: root.themeManager.textDisabled
                         elide: Text.ElideRight
                     }
@@ -1932,7 +1932,7 @@ ColumnLayout {
                         Label {
                             objectName: "packetFilterStatusLabel"
                             text: root.statusText + " " + root.percent + "%"
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             color: root.themeManager.textSecondary
                             Layout.preferredWidth: 170
                             elide: Text.ElideRight
@@ -1958,7 +1958,7 @@ ColumnLayout {
                     Label {
                         text: qsTr("输出目录")
                         color: root.themeManager.textSecondary
-                        font.pixelSize: 13
+                        font.pixelSize: root.themeManager.fontSize(13)
                     }
                     ModernField {
                         id: outDirField
@@ -2159,16 +2159,17 @@ ColumnLayout {
 
                                                 Label {
                                                     text: qsTr("快捷:")
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
                                                 }
 
                                                 Repeater {
                                                     model: ["Beacon", "EAPOL", "Probe", "Data"]
                                                     delegate: Button {
+                                                        required property string modelData
                                                         text: modelData
                                                         flat: true
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.themeManager.fontSize(11)
                                                         implicitHeight: 20
                                                         padding: 4
                                                         enabled: !root.running
@@ -2197,7 +2198,7 @@ ColumnLayout {
                                                     text: qsTr("清除")
                                                     visible: frameTypeField.text.length > 0
                                                     flat: true
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     implicitHeight: 20
                                                     padding: 4
                                                     palette.buttonText: root.themeManager.textSecondary
@@ -2234,16 +2235,17 @@ ColumnLayout {
 
                                                 Label {
                                                     text: qsTr("常用信道:")
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
                                                 }
 
                                                 Repeater {
                                                     model: ["1", "6", "11", "36", "149"]
                                                     delegate: Button {
+                                                        required property string modelData
                                                         text: modelData
                                                         flat: true
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.themeManager.fontSize(11)
                                                         implicitHeight: 20
                                                         padding: 4
                                                         enabled: !root.running
@@ -2272,7 +2274,7 @@ ColumnLayout {
                                                     text: qsTr("清除")
                                                     visible: channelField.text.length > 0
                                                     flat: true
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     implicitHeight: 20
                                                     padding: 4
                                                     palette.buttonText: root.themeManager.textSecondary
@@ -2320,7 +2322,7 @@ ColumnLayout {
                                             Label {
                                                 text: qsTr("dBm")
                                                 color: root.themeManager.textSecondary
-                                                font.pixelSize: 12
+                                                font.pixelSize: root.themeManager.fontSize(12)
                                             }
                                         }
                                     }
@@ -2391,7 +2393,7 @@ ColumnLayout {
                                     Label {
                                         text: qsTr("预览")
                                         color: root.themeManager.textSecondary
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.themeManager.fontSize(12)
                                     }
                                     ModernSpinBox {
                                         id: previewSpin
@@ -2426,7 +2428,7 @@ ColumnLayout {
                         Label {
                             text: qsTr("结果（源文件 → 输出文件）")
                             font.bold: true
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             color: root.themeManager.textSecondary
                         }
                         Item {
@@ -2464,7 +2466,7 @@ ColumnLayout {
                                             text: root.baseName(modelData.sourcePath) + " → " + root.baseName(modelData.outputPath)
                                             Layout.fillWidth: true
                                             elide: Text.ElideMiddle
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.themeManager.textPrimary
                                             ToolTip.text: (modelData.sourcePath || "") + " → " + (modelData.outputPath || "") + "\n" + qsTr("共 %1 包 / 保留 %2 包 / 有信号 %3 包").arg(Number(modelData.total || 0)).arg(Number(modelData.kept || 0)).arg(Number(modelData.withSignal || 0)) + ((modelData.note || "") !== "" ? "\n" + modelData.note : "")
                                             ToolTip.visible: filtResHover.hovered
@@ -2475,7 +2477,7 @@ ColumnLayout {
                                         }
                                         Label {
                                             text: modelData.status || ""
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.statusColor(modelData.status)
                                             Layout.preferredWidth: 48
                                             horizontalAlignment: Text.AlignRight
@@ -2486,7 +2488,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无结果")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: filtResultView.count === 0
                                 }
                             }
@@ -2496,7 +2498,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             visible: root.resultsTotal !== ""
                             text: root.resultsTotal
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             font.bold: true
                             color: root.themeManager.textSecondary
                             horizontalAlignment: Text.AlignRight
@@ -2512,7 +2514,7 @@ ColumnLayout {
                         Label {
                             text: qsTr("过滤日志")
                             font.bold: true
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             color: root.themeManager.textSecondary
                         }
                         Item {
@@ -2547,7 +2549,7 @@ ColumnLayout {
                                     required property var model
                                     width: ListView.view.width
                                     text: (model.time ? model.time + " " : "") + (model.text || "")
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.family: root.themeManager.monoFont
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     color: {
@@ -2564,7 +2566,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无日志")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: filtLogView.count === 0
                                 }
                             }
@@ -2581,17 +2583,18 @@ ColumnLayout {
         implicitWidth: 96
         padding: 0
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: root.themeManager.fontSize(13)
 
         contentItem: Text {
             text: tabBtn.text
             font: tabBtn.font
+
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: {
                 if (tabBtn.checked)
-                    return root.themeManager.accent;
+                    return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent;
                 if (tabBtn.hovered)
                     return root.themeManager.textPrimary;
                 return root.themeManager.textSecondary;
@@ -2600,7 +2603,10 @@ ColumnLayout {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (tabBtn.down || tabBtn.checked)
+                if (tabBtn.checked)
+                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                if (tabBtn.down)
                     return root.themeManager.surfaceHover;
                 if (tabBtn.hovered)
                     return Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06);

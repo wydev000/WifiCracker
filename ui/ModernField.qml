@@ -12,7 +12,7 @@ TextField {
     implicitHeight: 26
     leftPadding: 10
     rightPadding: 10
-    font.pixelSize: 13
+    font.pixelSize: control.themeManager.fontSize(13)
     verticalAlignment: TextInput.AlignVCenter
 
     color: themeManager.textPrimary

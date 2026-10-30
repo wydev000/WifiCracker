@@ -38,6 +38,9 @@ private slots:
         config.setHashcatTool("C:/tools/hashcat.exe");
         config.setFilterSkipped(false);
         config.setThemeMode(2);
+        config.setThemeColor(3);
+        config.setFontSizeDelta(1);
+        config.setUiScale(1.25);
         config.setHistoryFile("C:/test/work/ran.hc22000");
         config.setCrackedFile("C:/test/work/cracked.txt");
         config.setAutoAppendRan(false);
@@ -52,6 +55,9 @@ private slots:
         QCOMPARE(config.hashcatTool(), QString("C:/tools/hashcat.exe"));
         QCOMPARE(config.filterSkipped(), false);
         QCOMPARE(config.themeMode(), 2);
+        QCOMPARE(config.themeColor(), 3);
+        QCOMPARE(config.fontSizeDelta(), 1);
+        QCOMPARE(config.uiScale(), 1.25);
         QCOMPARE(config.historyFile(), QString("C:/test/work/ran.hc22000"));
         QCOMPARE(config.crackedFile(), QString("C:/test/work/cracked.txt"));
         QCOMPARE(config.autoAppendRan(), false);
@@ -96,6 +102,9 @@ private slots:
         config.setWorkDir("C:/test/work");
         config.setFilterSkipped(true);
         config.setThemeMode(1);
+        config.setThemeColor(4);
+        config.setFontSizeDelta(-1);
+        config.setUiScale(0.9);
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
         config.setSideRailCollapsed(true);
@@ -136,6 +145,9 @@ private slots:
         QCOMPARE(loaded.workDir(), QString("C:/test/work"));
         QCOMPARE(loaded.filterSkipped(), true);
         QCOMPARE(loaded.themeMode(), 1);
+        QCOMPARE(loaded.themeColor(), 4);
+        QCOMPARE(loaded.fontSizeDelta(), -1);
+        QCOMPARE(loaded.uiScale(), 0.9);
         QCOMPARE(loaded.autoAppendRan(), false);
         QCOMPARE(loaded.autoExportCracked(), false);
         QCOMPARE(loaded.sideRailCollapsed(), true);

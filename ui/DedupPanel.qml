@@ -382,12 +382,12 @@ ColumnLayout {
     }
     component SectionTitle: Label {
         font.bold: true
-        font.pixelSize: 14
+        font.pixelSize: root.themeManager.fontSize(14)
         color: root.themeManager.textPrimary
     }
     component SectionSubTitle: Label {
         font.bold: true
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
     }
     // 选项页分组容器：无标题，纯背景区分（surfaceHover 加半透明，在 surfaceAlt 卡底上只深一点）。
@@ -418,7 +418,7 @@ ColumnLayout {
         Label {
             objectName: "dedupTitleLabel"
             text: qsTr("字典去重工具")
-            font.pixelSize: 16
+            font.pixelSize: root.themeManager.fontSize(16)
             font.bold: true
             color: root.themeManager.textPrimary
         }
@@ -428,7 +428,7 @@ ColumnLayout {
             Label {
                 text: qsTr("模式")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             OptionRow {
                 help: qsTr("将指定字典去重，支持多文件或目录，同一密码在所有文件中只保留第一次出现的；结果顺序与原字典保持一致（结果是原文件的子序列）")
@@ -458,7 +458,7 @@ ColumnLayout {
             Label {
                 text: qsTr("处理策略")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernCombo {
                 objectName: "strategyCombo"
@@ -482,7 +482,7 @@ ColumnLayout {
         objectName: "functionHelpLabel"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
+        font.pixelSize: root.themeManager.fontSize(12)
         color: root.themeManager.textSecondary
         text: root.mode === 0
             ? (root.writeTarget === 1
@@ -625,16 +625,17 @@ ColumnLayout {
                         implicitWidth: 96
                         padding: 0
                         hoverEnabled: true
-                        font.pixelSize: 13
+                        font.pixelSize: root.themeManager.fontSize(13)
 
                         contentItem: Text {
                             text: parent.text
                             font: parent.font
+
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                             color: {
-                                if (parent.checked) return root.themeManager.accent
+                                if (parent.checked) return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent
                                 if (parent.hovered) return root.themeManager.textPrimary
                                 return root.themeManager.textSecondary
                             }
@@ -642,7 +643,8 @@ ColumnLayout {
                         background: Rectangle {
                             radius: root.themeManager.radiusMedium
                             color: {
-                                if (parent.down || parent.checked) return root.themeManager.surfaceHover
+                                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                                if (parent.down) return root.themeManager.surfaceHover
                                 if (parent.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                 root.themeManager.textPrimary.g,
                                 root.themeManager.textPrimary.b, 0.06)
@@ -781,7 +783,7 @@ ColumnLayout {
                                             objectName: "mergeNameLabel"
                                             text: qsTr("文件名")
                                             color: root.themeManager.textSecondary
-                                            font.pixelSize: 13
+                                            font.pixelSize: root.themeManager.fontSize(13)
                                         }
                                         ModernField {
                                             id: mergeNameField
@@ -939,7 +941,7 @@ ColumnLayout {
                                             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                             text: qsTr("文件")
                                             font.bold: false
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             font.weight: Font.Medium
                                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                         }
@@ -974,7 +976,7 @@ ColumnLayout {
                                             horizontalAlignment: Text.AlignRight
                                             text: qsTr("总行/保留/剔除")
                                             font.bold: false
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             font.weight: Font.Medium
                                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                             ToolTip.text: qsTr("总行数 / 去重后保留 / 被剔除的重复行")
@@ -1013,7 +1015,7 @@ ColumnLayout {
                                             horizontalAlignment: Text.AlignRight
                                             text: qsTr("状态")
                                             font.bold: false
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             font.weight: Font.Medium
                                             color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                         }
@@ -1058,7 +1060,7 @@ ColumnLayout {
                                             : ""
                                             Layout.fillWidth: true
                                             elide: Text.ElideMiddle
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.themeManager.textPrimary
                                             ToolTip.text: (modelData.sourcePath || "") + " → " + (modelData.outputPath || "")
                                             // Tooltip 挂在文件名 Label 自己的 HoverHandler 上：
@@ -1069,7 +1071,7 @@ ColumnLayout {
                                         }
                                         Label {
                                             text: qsTr("%1/%2/%3").arg(modelData.total || 0).arg(modelData.kept || 0).arg(modelData.removed || 0)
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.themeManager.textSecondary
                                             Layout.preferredWidth: root.colWidthCounts
                                             Layout.minimumWidth: root.colWidthCounts
@@ -1083,7 +1085,7 @@ ColumnLayout {
                                         }
                                         Label {
                                             text: modelData.status || ""
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: root.statusColor(modelData.status)
                                             Layout.preferredWidth: root.colWidthStatus
                                             Layout.minimumWidth: root.colWidthStatus
@@ -1101,7 +1103,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无结果")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     // ListView.count 有 NOTIFY，root.results.length 是 JS 数组长度，
                                     // 注入后绑定不刷新，空提示关不掉。
                                     visible: resultView.count === 0
@@ -1181,7 +1183,7 @@ ColumnLayout {
                                     required property var model
                                     width: ListView.view.width
                                     text: (model.time ? model.time + " " : "") + (model.text || "")
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.family: root.themeManager.monoFont
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                     color: {
@@ -1197,7 +1199,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: qsTr("暂无日志")
                                     color: root.themeManager.textDisabled
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     visible: dedupLogView.count === 0
                                 }
                             }
@@ -1226,7 +1228,7 @@ ColumnLayout {
                 objectName: "estimateLabel"
                 Layout.fillWidth: true
                 text: root.estimateText
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 color: root.themeManager.textDisabled
                 elide: Text.ElideRight
             }
@@ -1243,7 +1245,7 @@ ColumnLayout {
                 Label {
                     objectName: "statusLabel"
                     text: root.statusText + " " + root.percent + "%"
-                    font.pixelSize: 11
+                    font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                     Layout.preferredWidth: 160
                     elide: Text.ElideRight
@@ -1269,7 +1271,7 @@ ColumnLayout {
             Label {
                 text: qsTr("输出目录")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
             }
             ModernField {
                 id: outDirField

@@ -39,7 +39,7 @@ Rectangle {
         Label {
             text: qsTr("快捷操作")
             font.bold: true
-            font.pixelSize: 13
+            font.pixelSize: root.themeManager.fontSize(13)
             color: root.themeManager.textPrimary
         }
 
@@ -50,7 +50,7 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 30
             enabled: !root.running
-            font.pixelSize: 12
+            font.pixelSize: root.themeManager.fontSize(12)
             palette.button: root.themeManager.surface
             palette.buttonText: (root.targetModel && root.targetModel.crackedCount > 0) ? root.themeManager.success : root.themeManager.textSecondary
 
@@ -61,7 +61,7 @@ Rectangle {
                 }
                 Label {
                     text: qsTr("📤 导出已破解")
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     color: exportButton.palette.buttonText
                 }
                 Rectangle {
@@ -75,7 +75,7 @@ Rectangle {
                         id: badgeText
                         anchors.centerIn: parent
                         text: (root.targetModel ? root.targetModel.crackedCount : 0)
-                        font.pixelSize: 10
+                        font.pixelSize: root.themeManager.fontSize(10)
                         font.bold: true
                         color: "#FFFFFF"
                     }
@@ -97,7 +97,7 @@ Rectangle {
             objectName: "openOutputButton"
             Layout.fillWidth: true
             implicitHeight: 30
-            font.pixelSize: 12
+            font.pixelSize: root.themeManager.fontSize(12)
             palette.button: root.themeManager.surface
             palette.buttonText: root.themeManager.textPrimary
             text: qsTr("📂 打开工作目录")
@@ -118,7 +118,7 @@ Rectangle {
                 objectName: "startStopButton"
                 Layout.fillWidth: true
                 implicitHeight: 34
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 font.bold: true
                 text: root.running ? qsTr("⏹ 停止跑包") : qsTr("▶ 开始跑包")
                 palette.button: root.running ? root.themeManager.error : root.themeManager.accent
@@ -138,7 +138,7 @@ Rectangle {
                 visible: root.running
                 Layout.fillWidth: true
                 implicitHeight: 28
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 text: root.paused ? qsTr("▶ 恢复") : qsTr("⏸ 暂停")
                 palette.buttonText: root.themeManager.textPrimary
                 onClicked: root.pauseToggleRequested()
@@ -150,7 +150,7 @@ Rectangle {
                 visible: root.running
                 Layout.fillWidth: true
                 implicitHeight: 28
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 text: qsTr("✅ 完成")
                 palette.buttonText: root.themeManager.textSecondary
                 onClicked: root.finishRequested()

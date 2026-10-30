@@ -562,7 +562,7 @@ Item {
                 Layout.fillWidth: true
                 text: qsTr("在线猜很慢（约数条/分钟），优先离线跑包；一个弱密码先横扫全部勾选 WiFi 再换下一个。")
                 color: root.themeManager.textSecondary
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 wrapMode: Text.WordWrap
             }
             Rectangle {
@@ -577,7 +577,7 @@ Item {
                     anchors.centerIn: parent
                     text: qsTr("非管理员：连接可能失败")
                     color: root.themeManager.warning
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     ToolTip.text: qsTr("扫描可用，但连接可能失败；需管理员权限才稳")
                     ToolTip.visible: adminBadgeHover.hovered
                     ToolTip.delay: 600
@@ -638,7 +638,7 @@ Item {
                                 Label {
                                     text: qsTr("WIFI 列表")
                                     font.bold: true
-                                    font.pixelSize: 14
+                                    font.pixelSize: root.themeManager.fontSize(14)
                                     color: root.themeManager.textPrimary
                                 }
                                 Item {
@@ -650,7 +650,7 @@ Item {
                                     Layout.preferredWidth: 140
                                     implicitWidth: 140
                                     implicitHeight: 24
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     leftPadding: 8
                                     rightPadding: 8
                                     placeholderText: qsTr("过滤 SSID…")
@@ -745,7 +745,7 @@ Item {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("WIFI 名称 (SSID)")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -756,7 +756,7 @@ Item {
                                                     implicitHeight: 20
                                                     padding: 0
                                                     text: root.maskNames ? "🙈" : "👁"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     ToolTip.visible: hovered
                                                     ToolTip.text: root.maskNames ? qsTr("点击显示完整名称") : qsTr("点击掩码隐藏后半部分防截屏泄露")
                                                     onClicked: root.maskNames = !root.maskNames
@@ -795,7 +795,7 @@ Item {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("密码")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -806,7 +806,7 @@ Item {
                                                     implicitHeight: 20
                                                     padding: 0
                                                     text: root.maskPasswords ? "🙈" : "👁"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     ToolTip.visible: hovered
                                                     ToolTip.text: root.maskPasswords ? qsTr("点击显示明文密码") : qsTr("点击掩码打码防泄露")
                                                     onClicked: root.maskPasswords = !root.maskPasswords
@@ -845,7 +845,7 @@ Item {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("路由器 MAC")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -856,7 +856,7 @@ Item {
                                                     implicitHeight: 20
                                                     padding: 0
                                                     text: root.maskMacs ? "🙈" : "👁"
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     ToolTip.visible: hovered
                                                     ToolTip.text: root.maskMacs ? qsTr("点击显示完整 MAC 地址") : qsTr("点击掩码打码防截屏泄露")
                                                     onClicked: root.maskMacs = !root.maskMacs
@@ -895,7 +895,7 @@ Item {
                                                     horizontalAlignment: Text.AlignHCenter
                                                     text: qsTr("信号强度")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -929,7 +929,7 @@ Item {
                                                     horizontalAlignment: Text.AlignHCenter
                                                     text: qsTr("信道/频率")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -962,7 +962,7 @@ Item {
                                                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                                     text: qsTr("加密方式")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -996,7 +996,7 @@ Item {
                                                     horizontalAlignment: Text.AlignHCenter
                                                     text: qsTr("状态")
                                                     font.bold: false
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: Font.Medium
                                                     color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                                                 }
@@ -1148,7 +1148,7 @@ Item {
                                                     anchors.rightMargin: 6
                                                     text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
                                                     elide: Text.ElideRight
-                                                    font.pixelSize: 12
+                                                    font.pixelSize: root.themeManager.fontSize(12)
                                                     font.weight: model.cracked ? Font.DemiBold : Font.Normal
                                                     color: model.cracked ? root.themeManager.success : root.themeManager.textPrimary
                                                     ToolTip.text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
@@ -1184,7 +1184,7 @@ Item {
                                                             return "-";
                                                         }
                                                         elide: Text.ElideRight
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.themeManager.fontSize(11)
                                                         font.family: root.themeManager.monoFont
                                                         color: model.cracked ? root.themeManager.success : root.themeManager.textDisabled
                                                         ToolTip.text: (model.cracked && !root.maskPasswords) ? model.password : ""
@@ -1202,7 +1202,7 @@ Item {
                                                         implicitHeight: 20
                                                         padding: 0
                                                         text: "📋"
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.themeManager.fontSize(11)
                                                         ToolTip.text: qsTr("复制密码")
                                                         ToolTip.visible: hovered
                                                         ToolTip.delay: 400
@@ -1230,7 +1230,7 @@ Item {
                                                     anchors.rightMargin: 6
                                                     text: root.maskMacs ? root.maskedMac(model.bssid) : (model.bssid === "-" ? qsTr("无 BSSID") : model.bssid)
                                                     elide: Text.ElideRight
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.family: root.themeManager.monoFont
                                                     color: root.themeManager.textSecondary
                                                     ToolTip.text: root.maskMacs ? root.maskedMac(model.bssid) : text
@@ -1262,7 +1262,7 @@ Item {
                                                             return val + "%";
                                                         return "-";
                                                     }
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.family: root.themeManager.monoFont
                                                     color: root.themeManager.textSecondary
                                                     elide: Text.ElideRight
@@ -1305,7 +1305,7 @@ Item {
                                                             return f;
                                                         return "-";
                                                     }
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
                                                     elide: Text.ElideRight
                                                 }
@@ -1326,7 +1326,7 @@ Item {
                                                     anchors.leftMargin: 6
                                                     anchors.rightMargin: 6
                                                     text: root.formatAuth(model.authentication, model.encryption)
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
                                                     elide: Text.ElideRight
                                                     ToolTip.text: {
@@ -1371,7 +1371,7 @@ Item {
                                                             return model.status + " (" + model.tried + "/" + model.total + ")";
                                                         return model.status;
                                                     }
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.themeManager.fontSize(11)
                                                     font.weight: model.cracked ? Font.DemiBold : Font.Normal
                                                     color: {
                                                         if (model.cracked)
@@ -1405,7 +1405,7 @@ Item {
                                         anchors.centerIn: parent
                                         text: scanBridge.scanning ? qsTr("正在扫描周围 WiFi…") : qsTr("暂无 WiFi（请先勾选网卡后点击“扫描”）")
                                         color: root.themeManager.textDisabled
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         visible: wifiView.count === 0
                                     }
                                 }
@@ -1419,7 +1419,7 @@ Item {
                         Label {
                             objectName: "onlineAttemptedLabel"
                             text: root.progressInfo + qsTr(" · ") + root.resultInfo
-                            font.pixelSize: 12
+                            font.pixelSize: root.themeManager.fontSize(12)
                             color: root.themeManager.textSecondary
                             ToolTip.text: qsTr("进度=已遍历的候选数（按每个 WiFi 各自的游标累计）；已猜中=已猜中.txt 里的条数")
                             ToolTip.visible: attemptedHover.hovered
@@ -1525,7 +1525,7 @@ Item {
                                 Label {
                                     text: qsTr("网卡")
                                     font.bold: true
-                                    font.pixelSize: 14
+                                    font.pixelSize: root.themeManager.fontSize(14)
                                     color: root.themeManager.textPrimary
                                 }
                                 Item {
@@ -1544,7 +1544,7 @@ Item {
                                     contentItem: Text {
                                         id: selectAllIfaceContent
                                         text: qsTr("全选")
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         color: !selectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (selectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
@@ -1578,7 +1578,7 @@ Item {
                                     contentItem: Text {
                                         id: deselectAllIfaceContent
                                         text: qsTr("全不选")
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         color: !deselectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (deselectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
@@ -1613,7 +1613,7 @@ Item {
                                     contentItem: Text {
                                         id: refreshIfaceContent
                                         text: qsTr("刷新")
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         color: !refreshIfaceBtn.enabled ? root.themeManager.textDisabled : (refreshIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
@@ -1662,12 +1662,12 @@ Item {
                                         text: model.label
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.themeManager.fontSize(12)
                                         color: root.themeManager.textPrimary
                                     }
                                     Label {
                                         text: model.state
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         color: root.themeManager.textSecondary
                                     }
                                 }
@@ -1691,7 +1691,7 @@ Item {
                             Label {
                                 text: qsTr("猜测选项")
                                 font.bold: true
-                                font.pixelSize: 14
+                                font.pixelSize: root.themeManager.fontSize(14)
                                 color: root.themeManager.textPrimary
                             }
                             RowLayout {
@@ -1725,7 +1725,7 @@ Item {
                                 spacing: 8
                                 Label {
                                     text: qsTr("工作方式")
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: root.themeManager.textSecondary
                                     Layout.preferredWidth: 56
                                 }
@@ -1745,7 +1745,7 @@ Item {
                                 spacing: 8
                                 Label {
                                     text: qsTr("连接超时")
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: root.themeManager.textSecondary
                                     Layout.preferredWidth: 56
                                 }
@@ -1767,7 +1767,7 @@ Item {
                                 spacing: 8
                                 Label {
                                     text: qsTr("断开超时")
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: root.themeManager.textSecondary
                                     Layout.preferredWidth: 56
                                 }
@@ -1789,7 +1789,7 @@ Item {
                                 spacing: 8
                                 Label {
                                     text: qsTr("尝试间隔")
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: root.themeManager.textSecondary
                                     Layout.preferredWidth: 56
                                 }
@@ -1811,7 +1811,7 @@ Item {
                                 spacing: 8
                                 Label {
                                     text: qsTr("重试次数")
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     color: root.themeManager.textSecondary
                                     Layout.preferredWidth: 56
                                 }
@@ -1968,14 +1968,14 @@ Item {
             Text {
                 text: toastPopup.isSuccess ? "✓" : "ℹ"
                 font.bold: true
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 color: toastPopup.isSuccess ? root.themeManager.success : root.themeManager.warning
                 Layout.alignment: Qt.AlignVCenter
             }
 
             Label {
                 text: toastPopup.messageText
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 font.bold: true
                 color: root.themeManager.textPrimary
                 Layout.alignment: Qt.AlignVCenter
@@ -2035,17 +2035,18 @@ Item {
         implicitWidth: 96
         padding: 0
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: root.themeManager.fontSize(13)
 
         contentItem: Text {
             text: tabBtn.text
             font: tabBtn.font
+
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: {
                 if (tabBtn.checked)
-                    return root.themeManager.accent;
+                    return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent;
                 if (tabBtn.hovered)
                     return root.themeManager.textPrimary;
                 return root.themeManager.textSecondary;
@@ -2054,7 +2055,10 @@ Item {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (tabBtn.down || tabBtn.checked)
+                if (tabBtn.checked)
+                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                if (tabBtn.down)
                     return root.themeManager.surfaceHover;
                 if (tabBtn.hovered)
                     return Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06);

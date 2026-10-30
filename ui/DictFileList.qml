@@ -116,7 +116,7 @@ ColumnLayout {
         Label {
             text: root.title
             font.bold: true
-            font.pixelSize: 14
+            font.pixelSize: root.themeManager.fontSize(14)
             color: root.themeManager.textPrimary
             elide: Text.ElideRight
             visible: root.title !== ""
@@ -126,7 +126,7 @@ ColumnLayout {
             objectName: root.namePrefix + "AddFileButton"
             text: qsTr("+ 文件")
             flat: true
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
             implicitWidth: 44
             implicitHeight: 20
             leftPadding: 2
@@ -142,7 +142,7 @@ ColumnLayout {
             objectName: root.namePrefix + "AddDirButton"
             text: qsTr("+ 目录")
             flat: true
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
             implicitWidth: 44
             implicitHeight: 20
             leftPadding: 2
@@ -158,7 +158,7 @@ ColumnLayout {
             objectName: root.namePrefix + "ClearButton"
             text: qsTr("清空")
             flat: true
-            font.pixelSize: 11
+            font.pixelSize: root.themeManager.fontSize(11)
             implicitWidth: 40
             implicitHeight: 20
             leftPadding: 2
@@ -227,7 +227,7 @@ ColumnLayout {
                         Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                         text: qsTr("文件")
                         font.bold: false
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         font.weight: Font.Medium
                         color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                     }
@@ -264,7 +264,7 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignRight
                         text: qsTr("大小")
                         font.bold: false
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         font.weight: Font.Medium
                         color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                     }
@@ -348,7 +348,7 @@ ColumnLayout {
                         text: model.isDir ? "📁 " + model.fileName : model.fileName
                         Layout.fillWidth: true
                         elide: Text.ElideMiddle
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: model.state === "ok" ? root.themeManager.textPrimary
                                                    : fileRow.badColor
                         ToolTip.text: model.filePath + (model.state !== "ok" && model.reason
@@ -374,7 +374,7 @@ ColumnLayout {
                         Layout.minimumWidth: root.colWidthSize
                         Layout.maximumWidth: root.colWidthSize
                         horizontalAlignment: Text.AlignRight
-                        font.pixelSize: 11
+                        font.pixelSize: root.themeManager.fontSize(11)
                         color: model.state === "ok" ? root.themeManager.textSecondary
                                                    : fileRow.badColor
                     }
@@ -393,7 +393,7 @@ ColumnLayout {
                             flat: true
                             padding: 0
                             text: "✕"
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             palette.buttonText: root.themeManager.error
                             ToolTip.text: qsTr("删除此项")
                             ToolTip.visible: hovered
@@ -408,7 +408,7 @@ ColumnLayout {
                 anchors.centerIn: parent
                 text: root.emptyHint
                 color: root.themeManager.textDisabled
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 // 同清空按钮：用 ListView.count 而非 rowCount() 调用（无通知不刷新）；
                 // 空列表时悬浮在视图中央，被 delegate 盖住前一直可见。
                 visible: listView.count === 0

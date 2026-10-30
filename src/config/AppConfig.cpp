@@ -264,6 +264,30 @@ void AppConfig::setThemeMode(int v)
     emit themeModeChanged();
 }
 
+void AppConfig::setThemeColor(int v)
+{
+    if (m_themeColor == v)
+        return;
+    m_themeColor = v;
+    emit themeColorChanged();
+}
+
+void AppConfig::setFontSizeDelta(int v)
+{
+    if (m_fontSizeDelta == v)
+        return;
+    m_fontSizeDelta = v;
+    emit fontSizeDeltaChanged();
+}
+
+void AppConfig::setUiScale(double v)
+{
+    if (qFuzzyCompare(m_uiScale, v))
+        return;
+    m_uiScale = v;
+    emit uiScaleChanged();
+}
+
 void AppConfig::setSideRailCollapsed(bool v)
 {
     if (m_sideRailCollapsed == v)
@@ -374,6 +398,10 @@ void AppConfig::resetDefaults()
     setHideDuplicates(true);
     setAutoAppendRan(false);
     setAutoExportCracked(true);
+    setThemeMode(0);
+    setThemeColor(0);
+    setFontSizeDelta(0);
+    setUiScale(1.0);
     setRestTimerEnabled(false);
     setRestWorkMinutes(30);
     setRestRestMinutes(5);
@@ -475,6 +503,12 @@ bool AppConfig::load(const QString& jsonFile)
         setAutoExportCracked(obj[QStringLiteral("autoExportCracked")].toBool(true));
     if (obj.contains(QStringLiteral("themeMode")))
         setThemeMode(obj[QStringLiteral("themeMode")].toInt(0));
+    if (obj.contains(QStringLiteral("themeColor")))
+        setThemeColor(obj[QStringLiteral("themeColor")].toInt(0));
+    if (obj.contains(QStringLiteral("fontSizeDelta")))
+        setFontSizeDelta(obj[QStringLiteral("fontSizeDelta")].toInt(0));
+    if (obj.contains(QStringLiteral("uiScale")))
+        setUiScale(obj[QStringLiteral("uiScale")].toDouble(1.0));
     if (obj.contains(QStringLiteral("sideRailCollapsed")))
         setSideRailCollapsed(obj[QStringLiteral("sideRailCollapsed")].toBool(false));
     if (obj.contains(QStringLiteral("hashcatParams"))) {
@@ -561,6 +595,9 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("autoAppendRan")] = m_autoAppendRan;
     obj[QStringLiteral("autoExportCracked")] = m_autoExportCracked;
     obj[QStringLiteral("themeMode")]     = m_themeMode;
+    obj[QStringLiteral("themeColor")]    = m_themeColor;
+    obj[QStringLiteral("fontSizeDelta")] = m_fontSizeDelta;
+    obj[QStringLiteral("uiScale")]       = m_uiScale;
     obj[QStringLiteral("sideRailCollapsed")] = m_sideRailCollapsed;
     obj[QStringLiteral("hashcatParams")] = QJsonObject::fromVariantMap(m_hashcatParams);
     obj[QStringLiteral("lastDialogDirs")] = QJsonObject::fromVariantMap(m_lastDialogDirs);

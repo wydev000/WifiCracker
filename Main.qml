@@ -8,10 +8,11 @@ import WifiTools
 ApplicationWindow {
     id: root
     visible: true
-    width: 1200
-    height: 780
-    minimumWidth: 1160
-    minimumHeight: 620
+    // 窗口尺寸使用纯 QML 声明式响应式绑定：随缩放比例自动等比缩放
+    width: Math.round(1200 * themeManager.uiScale)
+    height: Math.round(780 * themeManager.uiScale)
+    minimumWidth: Math.round(1160 * themeManager.uiScale)
+    minimumHeight: Math.round(620 * themeManager.uiScale)
     // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放
     // 走 startSystemMove/startSystemResize（原生系统行为，不断帧、不丢阴影逻辑）。
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
@@ -45,6 +46,65 @@ ApplicationWindow {
     ThemeManager {
         id: themeManager
         themeMode: AppConfig.themeMode
+        themeColor: AppConfig.themeColor
+        fontSizeDelta: AppConfig.fontSizeDelta
+        uiScale: AppConfig.uiScale
+        onUiScaleChanged: {
+            if (AppConfig.uiScale !== uiScale) {
+                AppConfig.uiScale = uiScale;
+                AppConfig.saveDefault();
+            }
+        }
+    }
+
+    Connections {
+        target: AppConfig
+        function onUiScaleChanged() {
+            if (themeManager.uiScale !== AppConfig.uiScale) {
+                themeManager.uiScale = AppConfig.uiScale;
+            }
+        }
+    }
+
+    // 独立可移动非模态主题设置窗口（不遮挡主窗口）
+    ThemeWindow {
+        id: themeWindow
+        themeManager: themeManager
+        mainWindow: root
+    }
+
+    // 全局缩放快捷键：Ctrl++ 放大，Ctrl+- 缩小，Ctrl+0 重置
+    Shortcut {
+        sequence: "Ctrl+="
+        onActivated: {
+            themeManager.zoomIn();
+            AppConfig.uiScale = themeManager.uiScale;
+            AppConfig.saveDefault();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl++"
+        onActivated: {
+            themeManager.zoomIn();
+            AppConfig.uiScale = themeManager.uiScale;
+            AppConfig.saveDefault();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+-"
+        onActivated: {
+            themeManager.zoomOut();
+            AppConfig.uiScale = themeManager.uiScale;
+            AppConfig.saveDefault();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+0"
+        onActivated: {
+            themeManager.resetZoom();
+            AppConfig.uiScale = themeManager.uiScale;
+            AppConfig.saveDefault();
+        }
     }
 
     // ── 数据模型 ──
@@ -327,11 +387,22 @@ ApplicationWindow {
             shadowScale: 1.0
         }
 
-        ColumnLayout {
+        Item {
+            id: contentWrapper
             anchors.fill: parent
-            spacing: 0
 
-            TitleBar {
+            Item {
+                id: scaledContent
+                width: parent.width / themeManager.uiScale
+                height: parent.height / themeManager.uiScale
+                scale: themeManager.uiScale
+                transformOrigin: Item.TopLeft
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    TitleBar {
                 id: titleBar
                 objectName: "titleBar"
                 Layout.fillWidth: true
@@ -341,6 +412,9 @@ ApplicationWindow {
                 windowTitle: root.title
                 running: root.running
                 themeMode: AppConfig.themeMode
+                themeColor: AppConfig.themeColor
+                fontSizeDelta: AppConfig.fontSizeDelta
+                uiScale: AppConfig.uiScale
                 onAddHandshakeRequested: addHandshakeDialog.openAtSaved()
                 onAddHandshakeFolderRequested: addHandshakeFolderDialog.openAtSaved()
                 onAddDictRequested: addDictDialog.openAtSaved()
@@ -353,6 +427,19 @@ ApplicationWindow {
                     AppConfig.themeMode = mode;
                     AppConfig.saveDefault();
                 }
+                onThemeColorRequested: colorIdx => {
+                    AppConfig.themeColor = colorIdx;
+                    AppConfig.saveDefault();
+                }
+                onFontSizeDeltaRequested: delta => {
+                    AppConfig.fontSizeDelta = delta;
+                    AppConfig.saveDefault();
+                }
+                onUiScaleRequested: scale => {
+                    AppConfig.uiScale = scale;
+                    AppConfig.saveDefault();
+                }
+                onOpenThemeSettingsRequested: themeWindow.toggleFloating(root)
                 onOpenChangelogRequested: changelogDialog.open()
                 onOpenAboutRequested: aboutDialog.open()
             }
@@ -471,9 +558,12 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }
+
                 }
             } // RowLayout（主内容）
-        } // ColumnLayout（标题栏 + 主内容）
+                } // ColumnLayout（标题栏 + 主内容）
+            } // scaledContent
+        } // contentWrapper
 
         EdgeZone {
             objectName: "edgeLeft"
@@ -491,11 +581,11 @@ ApplicationWindow {
             width: 5
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: titleBar.height
+            anchors.topMargin: titleBar.height * themeManager.uiScale
             anchors.bottom: parent.bottom
             visible: root.visibility !== Window.Maximized
         }
-        // 顶边沿：右端在窗口按钮区（右起 4×40=160px）前截断，避免盖住按钮点击
+        // 顶边沿：右端在窗口按钮区前截断，避免盖住按钮点击
         EdgeZone {
             objectName: "edgeTop"
             edge: Qt.TopEdge
@@ -503,7 +593,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.rightMargin: 160
+            anchors.rightMargin: 200 * themeManager.uiScale
             visible: root.visibility !== Window.Maximized
         }
         EdgeZone {
@@ -531,7 +621,7 @@ ApplicationWindow {
             height: 14
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: titleBar.height
+            anchors.topMargin: titleBar.height * themeManager.uiScale
             visible: root.visibility !== Window.Maximized
         }
         EdgeZone {
@@ -733,13 +823,13 @@ ApplicationWindow {
     // 圆角胶囊按钮（primary = 品牌色实底，否则透明 + hover 填充）
     component ModernDialogButton: Button {
         property bool primary: false
-        implicitWidth: 84
-        implicitHeight: 32
+        implicitWidth: Math.round(84 * themeManager.uiScale)
+        implicitHeight: Math.round(32 * themeManager.uiScale)
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: Math.round(themeManager.fontSize(13) * themeManager.uiScale)
         font.bold: primary
         background: Rectangle {
-            radius: themeManager.radiusMedium
+            radius: Math.round(themeManager.radiusMedium * themeManager.uiScale)
             color: {
                 if (parent.down)
                     return primary ? Qt.darker(themeManager.accent, 1.35) : themeManager.surfaceHover;
@@ -759,29 +849,29 @@ ApplicationWindow {
 
     // 对话框头部：语义色圆角徽标 + 加粗标题（左右留白 16 与内容区对齐）
     component DialogHeader: Item {
-        implicitHeight: 52
+        implicitHeight: Math.round(52 * themeManager.uiScale)
         property string title: ""
         property color badgeColor: themeManager.accent
         property string glyph: "!"
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            spacing: 10
+            anchors.leftMargin: Math.round(16 * themeManager.uiScale)
+            anchors.rightMargin: Math.round(16 * themeManager.uiScale)
+            spacing: Math.round(10 * themeManager.uiScale)
 
             Rectangle {
-                width: 26
-                height: 26
+                width: Math.round(26 * themeManager.uiScale)
+                height: Math.round(26 * themeManager.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
-                radius: themeManager.radiusSmall
+                radius: Math.round(themeManager.radiusSmall * themeManager.uiScale)
                 color: badgeColor
                 Text {
                     anchors.centerIn: parent
                     text: glyph
                     color: "#FFFFFF"
                     font.bold: true
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(themeManager.fontSize(13) * themeManager.uiScale)
                 }
             }
             Label {
@@ -789,7 +879,7 @@ ApplicationWindow {
                 text: title
                 color: themeManager.textPrimary
                 font.bold: true
-                font.pixelSize: 15
+                font.pixelSize: Math.round(themeManager.fontSize(15) * themeManager.uiScale)
             }
         }
     }
@@ -797,14 +887,14 @@ ApplicationWindow {
     // 对话框底部按钮条：右对齐一排按钮（default property 让调用者直接把按钮写进来）
     component DialogFooterBar: Item {
         default property alias content: btnRow.data
-        implicitHeight: 60
+        implicitHeight: Math.round(60 * themeManager.uiScale)
 
         RowLayout {
             id: btnRow
             anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            spacing: 10
+            anchors.leftMargin: Math.round(16 * themeManager.uiScale)
+            anchors.rightMargin: Math.round(16 * themeManager.uiScale)
+            spacing: Math.round(10 * themeManager.uiScale)
 
             Item {
                 Layout.fillWidth: true
@@ -938,13 +1028,13 @@ ApplicationWindow {
                                     wrapMode: TextEdit.NoWrap
                                     color: themeManager.textPrimary
                                     font.family: themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: themeManager.fontSize(11)
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.reason
                                     color: modelData.state === "unreadable" ? themeManager.warning : themeManager.error
-                                    font.pixelSize: 11
+                                    font.pixelSize: themeManager.fontSize(11)
                                     wrapMode: Text.WordWrap
                                 }
                             }
@@ -957,7 +1047,7 @@ ApplicationWindow {
                     visible: errorDialog.badPathTotal > errorDialog.badPaths.length
                     text: qsTr("…共 %1 条，此处仅显示前 %2 条；完整列表见「字典」页").arg(errorDialog.badPathTotal).arg(errorDialog.badPaths.length)
                     color: themeManager.textSecondary
-                    font.pixelSize: 11
+                    font.pixelSize: themeManager.fontSize(11)
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                 }
@@ -997,11 +1087,11 @@ ApplicationWindow {
         id: aboutDialog
         title: qsTr("关于")
         modal: true
-        padding: 16
+        padding: Math.round(16 * themeManager.uiScale)
         x: Math.max(0, (parent.width - width) / 2)
         y: Math.max(0, (parent.height - height) / 2)
         background: Rectangle {
-            radius: themeManager.radiusLarge
+            radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
         }
         header: DialogHeader {
@@ -1010,27 +1100,29 @@ ApplicationWindow {
             glyph: "i"
         }
         contentItem: Item {
-            implicitWidth: 420
+            implicitWidth: Math.round(420 * themeManager.uiScale)
             implicitHeight: aboutCol.implicitHeight
             Column {
                 id: aboutCol
                 width: parent.width
-                spacing: 6
+                spacing: Math.round(6 * themeManager.uiScale)
                 Label {
                     text: qsTr("WifiTools v%1").arg(root.appVersion)
                     width: parent.width
                     font.bold: true
-                    font.pixelSize: 16
+                    font.pixelSize: Math.round(themeManager.fontSize(16) * themeManager.uiScale)
                     color: themeManager.textPrimary
                 }
                 Label {
                     text: qsTr("Qt 6.11 + C++23 + QML")
                     width: parent.width
+                    font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
                     color: themeManager.textSecondary
                 }
                 Label {
                     text: qsTr("WiFi 握手包批量破解工具（hashcat 前端）")
                     width: parent.width
+                    font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
                     color: themeManager.textPrimary
                 }
                 Label {
@@ -1038,6 +1130,7 @@ ApplicationWindow {
                     width: parent.width
                     color: themeManager.error
                     font.bold: true
+                    font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
                 }
             }
         }
@@ -1052,21 +1145,18 @@ ApplicationWindow {
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // 更新日志（帮助 → 更新日志）
-    // 正文直接渲染随程序打包的 CHANGELOG.md（资源 :/CHANGELOG.md，
-    // 经 AppInfo.changelogMarkdown 读出并裁掉文档自身的一级标题），
-    // 与仓库里的文档是同一份，不存在「程序里的说明与文档不同步」。
-    // ═══════════════════════════════════════════════════════════════════
     Dialog {
         id: changelogDialog
         objectName: "changelogDialog"
         title: qsTr("更新日志")
         modal: true
-        padding: 16
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        width: Math.round(root.width * 0.8)
+        height: Math.round(root.height * 0.8)
+        x: Math.round((root.width - width) / 2)
+        y: Math.round((root.height - height) / 2)
+        padding: Math.round(16 * themeManager.uiScale)
         background: Rectangle {
-            radius: themeManager.radiusLarge
+            radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
         }
         header: DialogHeader {
@@ -1076,9 +1166,6 @@ ApplicationWindow {
         }
         contentItem: ScrollView {
             id: changelogScroll
-            implicitWidth: 860
-            // 高度 + 头尾（52 + 60）与内边距要小于主窗口 700，否则底部被挤出窗口
-            implicitHeight: 480
             clip: true
             Text {
                 id: changelogText
@@ -1090,7 +1177,7 @@ ApplicationWindow {
                 textFormat: Text.MarkdownText
                 wrapMode: Text.WordWrap
                 color: themeManager.textPrimary
-                font.pixelSize: 12
+                font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
                 lineHeight: 1.35
                 onLinkActivated: link => Qt.openUrlExternally(link)
             }
@@ -1101,6 +1188,35 @@ ApplicationWindow {
                 text: qsTr("关闭")
                 primary: true
                 onClicked: changelogDialog.close()
+            }
+        }
+
+        onAboutToShow: {
+            width = Math.round(root.width * 0.8);
+            height = Math.round(root.height * 0.8);
+            x = Math.round((root.width - width) / 2);
+            y = Math.round((root.height - height) / 2);
+        }
+
+        Connections {
+            target: themeManager
+            function onUiScaleChanged() {
+                changelogDialog.width = Math.round(root.width * 0.8);
+                changelogDialog.height = Math.round(root.height * 0.8);
+                changelogDialog.x = Math.round((root.width - changelogDialog.width) / 2);
+                changelogDialog.y = Math.round((root.height - changelogDialog.height) / 2);
+            }
+        }
+
+        Connections {
+            target: root
+            function onWidthChanged() {
+                changelogDialog.width = Math.round(root.width * 0.8);
+                changelogDialog.x = Math.round((root.width - changelogDialog.width) / 2);
+            }
+            function onHeightChanged() {
+                changelogDialog.height = Math.round(root.height * 0.8);
+                changelogDialog.y = Math.round((root.height - changelogDialog.height) / 2);
             }
         }
     }

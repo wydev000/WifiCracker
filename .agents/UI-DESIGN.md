@@ -518,6 +518,7 @@ Qt.openUrlExternally(Qt.resolvedUrl("file:///" + appConfig.outFile))
 | 面板折叠 | 左侧面板支持折叠（点击标题栏），给日志更多空间 |
 | 日志导出 | 日志面板提供"导出日志"按钮，保存为 UTF-8 文本文件 |
 | 窗口状态 | 窗口大小/位置保存到 `app_config.json`，下次启动恢复 |
+| 整体缩放与窗口大小联动 | 窗口尺寸与最小尺寸直接绑定至缩放比例（width: Math.round(1200 * themeManager.uiScale)、height: Math.round(780 * themeManager.uiScale)），优先使用 QML 原生声明式属性绑定自动联动，严禁编写冗余过程式 resize 逻辑 |
 
 ### 3.16 左侧「字典工具」版块（2026-10-03 去重，2026-10-05 补过滤 / 合并 / 拆分）
 

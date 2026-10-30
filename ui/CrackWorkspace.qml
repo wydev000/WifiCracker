@@ -110,17 +110,19 @@ Item {
         implicitWidth: 96
         padding: 0
         hoverEnabled: true
-        font.pixelSize: 13
+        font.pixelSize: root.themeManager.fontSize(13)
 
         contentItem: Text {
             text: parent.text
             font: parent.font
+
+
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: {
                 if (parent.checked)
-                    return root.themeManager.accent;
+                    return root.themeManager.isDark ? Qt.lighter(root.themeManager.accent, 1.25) : root.themeManager.accent;
                 if (parent.hovered)
                     return root.themeManager.textPrimary;
                 return root.themeManager.textSecondary;
@@ -129,7 +131,10 @@ Item {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (parent.down || parent.checked)
+                if (parent.checked)
+                    return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                if (parent.down)
                     return root.themeManager.surfaceHover;
                 if (parent.hovered)
                     return Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06);

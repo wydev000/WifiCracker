@@ -133,7 +133,7 @@ ColumnLayout {
                     text: root.addHandshakeFolderDialog ? qsTr("+ 添加握手包 ▾") : qsTr("+ 添加握手包")
                     implicitHeight: 28
                     enabled: !root.running
-                    font.pixelSize: 12
+                    font.pixelSize: root.themeManager.fontSize(12)
                     font.bold: true
                     palette.button: root.themeManager.accent
                     palette.buttonText: "#FFFFFF"
@@ -236,7 +236,7 @@ ColumnLayout {
                         contentItem: Text {
                             id: addAllToRanContent
                             text: qsTr("全部记到跑过")
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             color: !addAllToRanButton.enabled ? root.themeManager.textDisabled : (addAllToRanButton.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
@@ -271,7 +271,7 @@ ColumnLayout {
                         contentItem: Text {
                             id: collapseContent
                             text: toggleCollapseButton.allFolded ? qsTr("全部展开") : qsTr("全部折叠")
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             color: toggleCollapseButton.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
@@ -313,7 +313,7 @@ ColumnLayout {
                         contentItem: Text {
                             id: clearContent
                             text: qsTr("清空")
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             color: !clearAllButton.enabled ? root.themeManager.textDisabled : (clearAllButton.hovered ? root.themeManager.error : root.themeManager.textSecondary)
@@ -359,7 +359,7 @@ ColumnLayout {
                         Text {
                             anchors.centerIn: parent
                             text: "🔍"
-                            font.pixelSize: 11
+                            font.pixelSize: root.themeManager.fontSize(11)
                             color: (searchInput.text.length > 0 || searchPopup.opened || searchBtnHover.hovered) ? root.themeManager.accent : root.themeManager.textSecondary
                         }
 
@@ -419,7 +419,7 @@ ColumnLayout {
 
                             Text {
                                 text: "🔍"
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 Layout.alignment: Qt.AlignVCenter
                                 color: root.themeManager.accent
                             }
@@ -429,7 +429,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 verticalAlignment: TextInput.AlignVCenter
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 color: root.themeManager.textPrimary
                                 selectByMouse: true
                                 onTextChanged: root.targetModel.searchKeyword = text
@@ -442,7 +442,7 @@ ColumnLayout {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("输入 WIFI名称 / MAC 过滤显示…")
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     elide: Text.ElideRight
                                     color: root.themeManager.textDisabled
                                     visible: !searchInput.text
@@ -456,7 +456,7 @@ ColumnLayout {
                                 implicitHeight: 14
                                 padding: 0
                                 text: "✕"
-                                font.pixelSize: 10
+                                font.pixelSize: root.themeManager.fontSize(10)
                                 palette.buttonText: root.themeManager.textSecondary
                                 onClicked: {
                                     searchInput.text = "";
@@ -514,7 +514,7 @@ ColumnLayout {
                                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                                 text: qsTr("文件/WIFI 名称")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -525,7 +525,7 @@ ColumnLayout {
                                 implicitHeight: 20
                                 padding: 0
                                 text: root.maskNames ? "🙈" : "👁"
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 ToolTip.visible: hovered
                                 ToolTip.text: root.maskNames ? qsTr("点击显示完整名称") : qsTr("点击掩码隐藏后半部分防截屏泄露")
                                 onClicked: root.maskNames = !root.maskNames
@@ -570,7 +570,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("密码")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -580,7 +580,7 @@ ColumnLayout {
                                 implicitHeight: 20
                                 padding: 0
                                 text: root.maskPasswords ? "🙈" : "👁"
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 ToolTip.visible: hovered
                                 ToolTip.text: root.maskPasswords ? qsTr("点击显示明文密码") : qsTr("点击掩码打码防泄露")
                                 onClicked: root.maskPasswords = !root.maskPasswords
@@ -617,7 +617,7 @@ ColumnLayout {
                             Label {
                                 text: qsTr("路由器 MAC")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -628,7 +628,7 @@ ColumnLayout {
                                 implicitHeight: 20
                                 padding: 0
                                 text: root.maskMacs ? "🙈" : "👁"
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 ToolTip.visible: hovered
                                 ToolTip.text: root.maskMacs ? qsTr("点击显示完整 MAC 地址") : qsTr("点击掩码打码防截屏泄露")
                                 onClicked: root.maskMacs = !root.maskMacs
@@ -669,7 +669,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: qsTr("信号强度dBm")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -704,7 +704,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignLeft
                                 text: qsTr("频率/信道")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -737,7 +737,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: qsTr("状态")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -770,7 +770,7 @@ ColumnLayout {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: qsTr("操作")
                                 font.bold: false
-                                font.pixelSize: 11
+                                font.pixelSize: root.themeManager.fontSize(11)
                                 font.weight: Font.Medium
                                 color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
                             }
@@ -982,7 +982,7 @@ ColumnLayout {
                                         Text {
                                             anchors.centerIn: parent
                                             text: model.expanded ? "▼" : "▶"
-                                            font.pixelSize: 10
+                                            font.pixelSize: root.themeManager.fontSize(10)
                                             color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
                                         }
                                     }
@@ -1010,7 +1010,7 @@ ColumnLayout {
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: "📁"
-                                            font.pixelSize: 14
+                                            font.pixelSize: root.themeManager.fontSize(14)
                                         }
 
                                         Rectangle {
@@ -1024,7 +1024,7 @@ ColumnLayout {
                                                 id: fileBadgeText
                                                 anchors.centerIn: parent
                                                 text: model.isDir ? qsTr("目录") : qsTr("握手包")
-                                                font.pixelSize: 10
+                                                font.pixelSize: root.themeManager.fontSize(10)
                                                 font.bold: true
                                                 color: root.themeManager.accent
                                             }
@@ -1036,7 +1036,7 @@ ColumnLayout {
                                         Layout.fillWidth: true
                                         text: root.maskNames ? root.maskedFileName(model.fileName) : model.fileName
                                         font.bold: true
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.themeManager.fontSize(12)
                                         elide: Text.ElideRight
                                         color: root.themeManager.textPrimary
                                         ToolTip.visible: fileHover.hovered
@@ -1147,7 +1147,7 @@ ColumnLayout {
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: "📶"
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.themeManager.fontSize(11)
                                             color: model.cracked ? root.themeManager.success : root.themeManager.textSecondary
                                             opacity: model.duplicate ? 0.6 : 1.0
                                         }
@@ -1156,7 +1156,7 @@ ColumnLayout {
                                     // SSID 名称
                                     Label {
                                         text: root.maskNames ? root.maskedName(model.essid) : model.essid
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.themeManager.fontSize(12)
                                         font.bold: model.statusCode === 1
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
@@ -1185,7 +1185,7 @@ ColumnLayout {
                                             id: handshakeTypeText
                                             anchors.centerIn: parent
                                             text: "PMKID"
-                                            font.pixelSize: 10
+                                            font.pixelSize: root.themeManager.fontSize(10)
                                             font.bold: true
                                             color: root.themeManager.accent
                                         }
@@ -1203,7 +1203,7 @@ ColumnLayout {
                                             id: dupTagText
                                             anchors.centerIn: parent
                                             text: qsTr("重复")
-                                            font.pixelSize: 9
+                                            font.pixelSize: root.themeManager.fontSize(9)
                                             color: root.themeManager.textDisabled
                                         }
                                     }
@@ -1229,7 +1229,7 @@ ColumnLayout {
                                     Label {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.themeManager.fontSize(12)
                                         font.bold: model.cracked
                                         elide: Text.ElideRight
                                         text: {
@@ -1250,7 +1250,7 @@ ColumnLayout {
                                         implicitHeight: 20
                                         padding: 0
                                         text: "📋"
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         ToolTip.visible: hovered
                                         ToolTip.text: qsTr("复制密码")
                                         onClicked: {
@@ -1280,7 +1280,7 @@ ColumnLayout {
                                     visible: !isFile
                                     text: root.maskMacs ? root.maskedMac(model.macFormatted) : model.macFormatted
                                     font.family: root.themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     elide: Text.ElideRight
                                     color: {
                                         if (model.cracked)
@@ -1306,7 +1306,7 @@ ColumnLayout {
                                     visible: !isFile
                                     text: model.rssiText !== undefined ? model.rssiText : "—"
                                     font.family: root.themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     font.bold: model.hasSignal && model.rssi >= -65
                                     color: {
                                         if (!model.hasSignal)
@@ -1336,7 +1336,7 @@ ColumnLayout {
                                     visible: !isFile
                                     text: model.channelText !== undefined ? model.channelText : "—"
                                     font.family: root.themeManager.monoFont
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.themeManager.fontSize(11)
                                     color: {
                                         if (!model.channel || model.channel <= 0)
                                             return root.themeManager.textDisabled;
@@ -1392,7 +1392,7 @@ ColumnLayout {
                                         id: statusTextItem
                                         anchors.centerIn: parent
                                         text: model.status
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.themeManager.fontSize(11)
                                         font.bold: model.statusCode === 1 || model.statusCode === 2
                                         elide: Text.ElideRight
                                         width: Math.min(parent.width - 4, implicitWidth)
@@ -1447,7 +1447,7 @@ ColumnLayout {
                                     implicitWidth: 22
                                     implicitHeight: 22
                                     text: "✕"
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     palette.buttonText: root.themeManager.error
                                     ToolTip.text: qsTr("删除此抓包文件")
                                     ToolTip.visible: hovered
@@ -1466,7 +1466,7 @@ ColumnLayout {
                                     readonly property bool inCracked: model.cracked && model.skipped
                                     readonly property bool removeMode: inRan || inCracked
                                     text: removeMode ? "－" : "＋"
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.themeManager.fontSize(12)
                                     palette.buttonText: removeMode ? root.themeManager.error : root.themeManager.textPrimary
                                     ToolTip.visible: hovered
                                     ToolTip.text: inCracked ? qsTr("从「已破解」中移除") : (inRan ? qsTr("从「已跑过」中移除") : (model.cracked ? qsTr("记录到「已破解」") : qsTr("记录到「已跑过」")))
@@ -1497,7 +1497,7 @@ ColumnLayout {
             Label {
                 text: qsTr("拖拽握手包文件或文件夹到视图中即可自动解析与质量优选")
                 color: root.themeManager.textDisabled
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 Layout.alignment: Qt.AlignHCenter
             }
         }
@@ -1513,7 +1513,7 @@ ColumnLayout {
         implicitHeight: 26
         checkable: true
         checked: root.targetModel.filterChip === chipKey
-        font.pixelSize: 11
+        font.pixelSize: root.themeManager.fontSize(11)
         hoverEnabled: true
 
         contentItem: RowLayout {
@@ -1527,7 +1527,7 @@ ColumnLayout {
             }
             Text {
                 text: chipBtn.chipText + " " + chipBtn.chipCount
-                font.pixelSize: 11
+                font.pixelSize: root.themeManager.fontSize(11)
                 font.bold: chipBtn.checked
                 color: chipBtn.checked ? "#FFFFFF" : (chipBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
             }
@@ -1640,14 +1640,14 @@ ColumnLayout {
             Text {
                 text: toastPopup.isSuccess ? "✓" : "ℹ"
                 font.bold: true
-                font.pixelSize: 13
+                font.pixelSize: root.themeManager.fontSize(13)
                 color: toastPopup.isSuccess ? root.themeManager.success : root.themeManager.warning
                 Layout.alignment: Qt.AlignVCenter
             }
 
             Label {
                 text: toastPopup.messageText
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 font.bold: true
                 color: root.themeManager.textPrimary
                 Layout.alignment: Qt.AlignVCenter

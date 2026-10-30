@@ -532,3 +532,7 @@ hashcat 22000 模块**只接受**两种形态（`hashcat --example-hashes -m 220
 - 不因兼容旧编译器/旧 Qt 版本而写繁琐的旧写法；本项目不要求降级兼容。
 - 添加新特性前先确认该特性在当前工具链（MinGW 13 / Clang 22）与 Qt 6.11.2 中可用。
 - ⚠️ `FlexLayout` 在 Qt 6.11 只有 private 头、未导出为 QML 类型，**不可用**（需 "固定格宽 + 自动换行" 用 `Flow` + 固定 `Layout.preferredWidth` 实现）。
+- **优先使用 QML 原生声明式绑定（Declarative Property Binding）**：
+  - 属性联动（例如窗口尺寸随缩放比例变化 `width: Math.round(1200 * themeManager.uiScale)`、坐标对齐、动态显隐、自适应布局等），**必须优先使用 QML 响应式属性绑定表达式**；
+  - **严禁舍本逐末编写过程式命令代码**（如手动维护 resize 函数、事件监听器、标志位防重入、手动计算后过程式赋值等）；
+  - 充分发挥 QML 响应式数据流天然高效、无状态泄漏、代码极简明了的优势。

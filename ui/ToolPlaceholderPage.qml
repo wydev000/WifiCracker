@@ -28,7 +28,7 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignHCenter
                 text: root.toolTitle
                 font.bold: true
-                font.pixelSize: 15
+                font.pixelSize: root.themeManager.fontSize(15)
                 color: root.themeManager.textPrimary
             }
             Label {
@@ -36,7 +36,7 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: root.toolHint
-                font.pixelSize: 12
+                font.pixelSize: root.themeManager.fontSize(12)
                 color: root.themeManager.textSecondary
             }
         }
