@@ -450,17 +450,19 @@ Window {
                                     Repeater {
                                         model: winRoot.themeManager.fontSizeOptions.length
                                         Item {
+                                            required property int index
                                             property real tickRatio: index / (winRoot.themeManager.fontSizeOptions.length - 1)
                                             property real tickX: tickRatio * fontRulerBar.width
                                             property bool isStandard: (index === 3) // 0px 是标准主刻度
-                                            x: tickX - (isStandard ? 1.5 : 0.5)
-                                            y: isStandard ? 0 : 4
-                                            width: isStandard ? 3 : 1
-                                            height: isStandard ? 14 : 9
+                                            property bool isMajor: (index === 0 || index === 3 || index === 6 || index === 9)
+                                            x: tickX - (isStandard ? 1.5 : (isMajor ? 1.0 : 0.5))
+                                            y: isStandard ? 0 : (isMajor ? 2 : 4)
+                                            width: isStandard ? 3 : (isMajor ? 2 : 1)
+                                            height: isStandard ? 14 : (isMajor ? 11 : 8)
 
                                             Rectangle {
                                                 anchors.fill: parent
-                                                radius: 1
+                                                radius: 0.5
                                                 color: isStandard ? winRoot.themeManager.accent
                                                                   : (index <= fontSlider.value ? winRoot.themeManager.accent : winRoot.themeManager.border)
                                             }
@@ -471,6 +473,7 @@ Window {
                                 // 滑块
                                 Slider {
                                     id: fontSlider
+                                    objectName: "fontSlider"
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.top: fontRulerBar.bottom
@@ -529,29 +532,43 @@ Window {
                                     }
                                 }
 
-                                // 刻度数值标签（对齐每个刻度竖线）
+                                // 主刻度数值文字标签
                                 Item {
+                                    id: fontScaleLabels
+                                    objectName: "fontScaleLabels"
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     height: 16
 
                                     Repeater {
-                                        model: winRoot.themeManager.fontSizeOptions.length
+                                        model: [
+                                            { index: 0, text: "-3px" },
+                                            { index: 1, text: "-2px" },
+                                            { index: 2, text: "-1px" },
+                                            { index: 3, text: "0px (默认)" },
+                                            { index: 4, text: "+1px" },
+                                            { index: 5, text: "+2px" },
+                                            { index: 6, text: "+3px" },
+                                            { index: 7, text: "+4px" },
+                                            { index: 8, text: "+5px" },
+                                            { index: 9, text: "+6px" }
+                                        ]
                                         Item {
-                                            property real tickRatio: index / (winRoot.themeManager.fontSizeOptions.length - 1)
+                                            required property var modelData
+                                            property real tickRatio: modelData.index / (winRoot.themeManager.fontSizeOptions.length - 1)
                                             property real tickX: tickRatio * parent.width
                                             x: tickX - width / 2
-                                            width: 44
+                                            width: modelData.index === 3 ? 64 : 36
                                             height: parent.height
 
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: winRoot.themeManager.fontSizeOptions[index].name
+                                                text: modelData.text
                                                 font.pixelSize: winRoot.themeManager.fontSize(10)
-                                                font.bold: fontSlider.value === index || index === 3
-                                                color: fontSlider.value === index ? winRoot.themeManager.accent
-                                                                                  : (index === 3 ? winRoot.themeManager.textPrimary : winRoot.themeManager.textSecondary)
+                                                font.bold: fontSlider.value === modelData.index || modelData.index === 3
+                                                color: fontSlider.value === modelData.index ? winRoot.themeManager.accent
+                                                                                            : (modelData.index === 3 ? winRoot.themeManager.textPrimary : winRoot.themeManager.textSecondary)
                                                 horizontalAlignment: Text.AlignHCenter
                                             }
 
@@ -559,8 +576,8 @@ Window {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
-                                                    fontSlider.value = index;
-                                                    AppConfig.fontSizeDelta = winRoot.themeManager.fontSizeOptions[index].delta;
+                                                    fontSlider.value = modelData.index;
+                                                    AppConfig.fontSizeDelta = winRoot.themeManager.fontSizeOptions[modelData.index].delta;
                                                     AppConfig.saveDefault();
                                                 }
                                             }
@@ -656,6 +673,7 @@ Window {
                                     Repeater {
                                         model: winRoot.themeManager.uiScaleOptions.length
                                         Item {
+                                            required property int index
                                             property real tickRatio: index / (winRoot.themeManager.uiScaleOptions.length - 1)
                                             property real tickX: tickRatio * scaleRulerBar.width
                                             // 主刻度：75%(0), 100%(5), 125%(10), 150%(15), 175%(20), 200%(25)
@@ -680,6 +698,7 @@ Window {
                                 // 滑块
                                 Slider {
                                     id: scaleSlider
+                                    objectName: "scaleSlider"
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.top: scaleRulerBar.bottom
@@ -745,6 +764,8 @@ Window {
 
                                 // 主刻度数值文字标签
                                 Item {
+                                    id: uiScaleLabels
+                                    objectName: "uiScaleLabels"
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom

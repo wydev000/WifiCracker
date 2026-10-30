@@ -479,6 +479,19 @@ Item {
             verify(!!themeWin, "themeWindow 存在")
             themeWin.showFloating(win)
             verify(themeWin.visible, "主题调整窗口可正常弹出显示")
+
+            // 验证字体大小与缩放调节滑块及下方刻度显示容器
+            const fontSlider = findByName(themeWin, "fontSlider")
+            verify(!!fontSlider, "字体大小调节滑块存在")
+            const fontLabels = findByName(themeWin, "fontScaleLabels")
+            verify(!!fontLabels, "字体大小刻度数值标签容器存在")
+            compare(fontSlider.to - fontSlider.from + 1, 10, "字体滑块共 10 档")
+
+            const scaleSlider = findByName(themeWin, "scaleSlider")
+            verify(!!scaleSlider, "界面缩放调节滑块存在")
+            const scaleLabels = findByName(themeWin, "uiScaleLabels")
+            verify(!!scaleLabels, "界面缩放刻度数值标签容器存在")
+
             themeWin.hide()
             verify(!themeWin.visible, "hide 后窗口隐藏")
             themeWin.toggleFloating(win)
