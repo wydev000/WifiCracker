@@ -926,6 +926,32 @@ Item {
             ctx.runner.destroy();
         }
 
+        function test_addButtonWithFolderDialog() {
+            let theme = root.makeTheme();
+            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let dialog = root.makeFakeDialog();
+            let folderDialog = root.makeFakeDialog();
+            let runner = Qt.createQmlObject('import WifiTools; PipelineRunner {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/HandshakePanel.qml", {
+                handshakeModel: model,
+                themeManager: theme,
+                addHandshakeDialog: dialog,
+                addHandshakeFolderDialog: folderDialog,
+                runner: runner,
+                running: false
+            });
+            verify(!!panel, "HandshakePanel loads with folder dialog");
+            let btn = root.findByName(panel, "addHandshakeButton");
+            verify(!!btn, "addHandshakeButton exists");
+            compare(btn.text, "+ 添加 ▾", "button text with folder dialog");
+            panel.destroy();
+            theme.destroy();
+            model.destroy();
+            dialog.destroy();
+            folderDialog.destroy();
+            runner.destroy();
+        }
+
         function test_deleteButtonRemovesSelected() {
             let ctx = makePanel();
             verify(!!ctx.panel, "HandshakePanel loads");
@@ -3675,7 +3701,7 @@ Item {
         // 面板 validate/门禁需要"有文件"时用此 fake 承载路径串。
         // enabledCount 兼容两种形态：属性形态（真模型 Q_PROPERTY）与函数形态（历史 fake）。
         function makeFakePacketFiles(paths) {
-            let o = Qt.createQmlObject('import QtQuick; QtObject { property var paths: []; property int enabledCount: 0; signal selectionChanged(); function refreshCount() { enabledCount = paths.length } function addFiles(p) { for (var i = 0; i < p.length; i++) { if (paths.indexOf(p[i]) < 0) paths.push(p[i]) } refreshCount() } function allFiles() { return paths } function enabledFiles() { return paths } function suffixKey() { if (paths.length === 0) return ""; var s = String(paths[0]); var i = s.lastIndexOf("."); return i < 0 ? "" : s.slice(i + 1).toLowerCase() } }', root);
+            let o = Qt.createQmlObject('import QtQuick; QtObject { property var paths: []; property int enabledCount: 0; signal selectionChanged(); function refreshCount() { enabledCount = paths.length } function addFiles(p) { for (var i = 0; i < p.length; i++) { if (paths.indexOf(p[i]) < 0) paths.push(p[i]) } refreshCount() } property var expandDirectories: function(p) { return p; }; function allFiles() { return paths } function enabledFiles() { return paths } function suffixKey() { if (paths.length === 0) return ""; var s = String(paths[0]); var i = s.lastIndexOf("."); return i < 0 ? "" : s.slice(i + 1).toLowerCase() } }', root);
             o.paths = paths || [];
             o.refreshCount();
             return o;
@@ -3820,6 +3846,32 @@ Item {
             verify(ctx.panel.errorText.indexOf("一次只能加入同一种格式") >= 0, "mixed message");
             compare(ctx.runner.convertCalls, 0, "runner not triggered on mixed batch");
             closePacketError(ctx.panel, "packetConvertErrorDialog");
+            destroyPacketCtx(ctx);
+        }
+
+        function test_02b_convertAddDirAndFolderExpansion() {
+            let ctx = makeConvert();
+            verify(!!ctx.panel, "PacketConvertPanel loads");
+            let addDirBtn = root.findByNameDeep(ctx.panel, "packetConvertAddDirButton");
+            verify(!!addDirBtn, "packetConvertAddDirButton exists");
+            compare(ctx.panel.folderOpenRequests, 0, "initial folderOpenRequests is 0");
+            mouseClick(addDirBtn);
+            compare(ctx.panel.folderOpenRequests, 1, "openFolderDialog called");
+
+            // 模拟目录展开添加多文件
+            ctx.files.expandDirectories = function(paths) {
+                return ["C:/packets/dir1/a.pcap", "C:/packets/dir1/b.pcap"];
+            };
+            ctx.panel.addPathsWithGate(["C:/packets/dir1"]);
+            compare(ctx.files.allFiles().length, 2, "2 files expanded from folder");
+            destroyPacketCtx(ctx);
+        }
+
+        function test_02c_filterAddDirButton() {
+            let ctx = makeFilter();
+            verify(!!ctx.panel, "PacketFilterPanel loads");
+            let filterAddDirBtn = root.findByNameDeep(ctx.panel, "packetFilterAddDirButton");
+            verify(!!filterAddDirBtn, "packetFilterAddDirButton exists");
             destroyPacketCtx(ctx);
         }
 

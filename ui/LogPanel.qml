@@ -87,12 +87,10 @@ Rectangle {
                 id: logView
                 objectName: "logListView"
                 anchors.fill: parent
+                anchors.rightMargin: 12
                 clip: true
                 spacing: 0
                 model: root.logModel
-                // 垂直条：官方 attached + parent 重挂载到容器（AsNeeded 暂态自动
-                // 隐藏，随内容溢出/滚动出现）；logView 外侧有 12px 面板边距，滚动条
-                // 落在该缝隙内，不遮挡文本
                 ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
                 ScrollBar.vertical: ScrollBar {
                     id: logVerticalScrollBar
@@ -101,7 +99,27 @@ Rectangle {
                     anchors.top: logView.top
                     anchors.bottom: logView.bottom
                     anchors.left: logView.right
-                    width: 8
+                    anchors.leftMargin: 1
+                    width: 12
+                    contentItem: Rectangle {
+                        implicitWidth: 10
+                        radius: 5
+                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                        opacity: {
+                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                            return 0.0;
+                            if (parent.pressed)
+                            return 0.9;
+                            if (parent.hovered)
+                            return 0.75;
+                            if (parent.active)
+                            return 0.6;
+                            return 0.0;
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    }
                     policy: ScrollBar.AsNeeded
                 }
 

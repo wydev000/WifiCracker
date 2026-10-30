@@ -114,6 +114,7 @@ Rectangle {
             Flickable {
                 id: paramScroll
                 anchors.fill: parent
+                anchors.rightMargin: 12
                 contentHeight: paramColumn.implicitHeight
                 clip: true
                 ScrollBar.vertical: ScrollBar {
@@ -122,7 +123,27 @@ Rectangle {
                     anchors.top: paramScroll.top
                     anchors.bottom: paramScroll.bottom
                     anchors.left: paramScroll.right
-                    width: 8
+                    anchors.leftMargin: 1
+                    width: 12
+                    contentItem: Rectangle {
+                        implicitWidth: 10
+                        radius: 5
+                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                        opacity: {
+                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                            return 0.0;
+                            if (parent.pressed)
+                            return 0.9;
+                            if (parent.hovered)
+                            return 0.75;
+                            if (parent.active)
+                            return 0.6;
+                            return 0.0;
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    }
                     policy: ScrollBar.AsNeeded
                 }
 

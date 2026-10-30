@@ -268,15 +268,21 @@ ColumnLayout {
         text: qsTr("字典拆分：把大字典切成多片。支持一次选多个文件批量拆分（每个文件独立成一套分片，单选即拆一个大文件）。片名形如 big_part001.txt；输出统一为 LF。")
     }
 
-    RowLayout {
+    SplitView {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 8
+        orientation: Qt.Horizontal
+        spacing: 0
+
+        handle: Item {
+            implicitWidth: 8
+        }
 
         SectionCard {
             objectName: "splitListCard"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 320
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -299,9 +305,10 @@ ColumnLayout {
         }
 
         SectionCard {
-            Layout.preferredWidth: 330
-            Layout.maximumWidth: 330
-            Layout.fillHeight: true
+            SplitView.preferredWidth: 330
+            SplitView.minimumWidth: 280
+            SplitView.maximumWidth: 650
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -428,7 +435,7 @@ ColumnLayout {
                         objectName: "splitProcGroup"
                         Layout.fillWidth: true
                         OptionRow {
-                            help: qsTr("目录递归：勾选则处理子目录；仅常见扩展名：勾选则只收录顶层文件的常见字典扩展名")
+                            help: qsTr("目录递归：勾选则遍历处理添加目录下的所有子目录文件；关闭则只处理顶层文件")
                             Layout.fillWidth: true
                             ModernCheck {
                                 objectName: "splitRecursiveCheck"
@@ -442,6 +449,10 @@ ColumnLayout {
                                     root.requestEstimateSoon()
                                 }
                             }
+                        }
+                        OptionRow {
+                            help: qsTr("仅常见扩展名：只处理 .txt, .dic, .dict, .wordlist 等常见字典格式；关闭则处理全部扩展名文件")
+                            Layout.fillWidth: true
                             ModernCheck {
                                 objectName: "splitExtFilterCheck"
                                 themeManager: root.themeManager

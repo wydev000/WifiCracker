@@ -141,7 +141,9 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
         case QualityScoreRole:     return 0;
         case PasswordRole:         return QString();
         case StatusRole: {
-            if (file.status == tr("待转换") || file.status.startsWith(tr("转换中")) || file.status == tr("失败"))
+            if (m_loading && (file.status.isEmpty() || file.status == tr("待转换") || file.status == tr("加载中")))
+                return tr("加载中");
+            if (file.status == tr("待转换") || file.status == tr("加载中") || file.status.startsWith(tr("转换中")) || file.status.startsWith(tr("加载中")) || file.status == tr("失败"))
                 return file.status;
             if (file.status == tr("无握手包"))
                 return file.status;
@@ -156,7 +158,11 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
                 return tr("无握手包");
             return tr("0 个有效包");
         }
-        case StatusCodeRole:       return -1;
+        case StatusCodeRole: {
+            if (m_loading && (file.status.isEmpty() || file.status == tr("待转换") || file.status == tr("加载中")))
+                return 6; // Loading
+            return -1;
+        }
         case EnabledRole:          return file.enabled;
         case PartiallyCheckedRole: return file.partiallyChecked;
         case ExpandedRole:         return file.expanded;
@@ -210,6 +216,8 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
             return tr("已破解");
         if (isRunningTarget)
             return tr("正在跑");
+        if (m_loading)
+            return tr("加载中");
         if (wifi.duplicate)
             return tr("重复");
         if (wifi.skipped)
@@ -223,6 +231,8 @@ QVariant CrackTargetTreeModel::data(const QModelIndex& index, int role) const
             return 2; // Cracked
         if (isRunningTarget)
             return 1; // Running
+        if (m_loading)
+            return 6; // Loading
         if (wifi.duplicate)
             return 4; // Duplicate
         if (wifi.skipped)
@@ -1460,6 +1470,19 @@ void CrackTargetTreeModel::setRunning(bool r)
     emit runningChanged();
     emit runningCountChanged();
     emit pendingCountChanged();
+}
+
+void CrackTargetTreeModel::setLoading(bool l)
+{
+    if (m_loading == l)
+        return;
+    m_loading = l;
+    rebuildVisibleRows();
+    emit loadingChanged();
+    if (!m_visibleRows.isEmpty()) {
+        emit dataChanged(index(0, 0), index(m_visibleRows.size() - 1, 0),
+                         {StatusRole, StatusCodeRole});
+    }
 }
 
 void CrackTargetTreeModel::setFilterChip(const QString& chip)

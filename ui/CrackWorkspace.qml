@@ -132,8 +132,8 @@ Item {
             radius: root.themeManager.radiusMedium
             color: {
                 if (parent.checked)
-                    return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
-                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                    return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF");
                 if (parent.down)
                     return root.themeManager.surfaceHover;
                 if (parent.hovered)
@@ -167,6 +167,26 @@ Item {
                 contentHeight: Math.max(parent.height, optionCardsColumn.implicitHeight)
                 clip: true
                 ScrollBar.vertical: ScrollBar {
+                    width: 12
+                    contentItem: Rectangle {
+                        implicitWidth: 10
+                        radius: 5
+                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                        opacity: {
+                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                            return 0.0;
+                            if (parent.pressed)
+                            return 0.9;
+                            if (parent.hovered)
+                            return 0.75;
+                            if (parent.active)
+                            return 0.6;
+                            return 0.0;
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    }
                     policy: ScrollBar.AsNeeded
                 }
 
@@ -239,7 +259,7 @@ Item {
             }
         }
 
-        // 分隔手柄
+        // 分隔手柄（视觉线隐藏，保留拖拽交互）
         Item {
             id: splitHandle
             anchors.right: rightOptionPane.left
@@ -247,15 +267,6 @@ Item {
             anchors.bottom: parent.bottom
             width: 8
             visible: rightOptionPane.visible
-
-            Rectangle {
-                width: 3
-                radius: 1.5
-                height: parent.height * 0.25
-                anchors.centerIn: parent
-                color: root.themeManager.textDisabled
-                opacity: dragArea.containsMouse ? 0.9 : 0.4
-            }
 
             MouseArea {
                 id: dragArea
@@ -313,7 +324,11 @@ Item {
                     addHandshakeDialog: root.addHandshakeDialog
                     addHandshakeFolderDialog: root.addHandshakeFolderDialog
                     running: root.running
-                    onConvertMergeRequested: files => root.convertMergeRequested(files)
+                    onConvertMergeRequested: files => {
+                        if (root.handshakeModel)
+                            root.handshakeModel.addFiles(files);
+                        root.convertMergeRequested(files);
+                    }
                     onAddToRanRequested: line => root.addToRanRequested(line)
                     onAddToCrackedRequested: line => root.addToCrackedRequested(line)
                     onRemoveFromRanRequested: (mac, essid) => root.removeFromRanRequested(mac, essid)

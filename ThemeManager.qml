@@ -99,7 +99,7 @@ QtObject {
 
     // ---- 语义色 ----
     readonly property color success: isDark ? "#81C995" : "#2E7D32"
-    readonly property color warning: isDark ? "#FDD663" : "#F9A825"
+    readonly property color warning: isDark ? "#FDD663" : "#B26A00"
     readonly property color error:   isDark ? "#F28B82" : "#C62828"
     readonly property color info:    isDark ? "#8AB4F8" : "#1565C0"
 

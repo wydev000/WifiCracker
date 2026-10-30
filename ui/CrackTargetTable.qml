@@ -794,6 +794,7 @@ ColumnLayout {
                     id: targetListView
                     objectName: "crackTargetListView"
                     anchors.fill: parent
+                    anchors.rightMargin: 12
                     model: root.targetModel
                     clip: true
                     spacing: 2
@@ -847,7 +848,27 @@ ColumnLayout {
                         anchors.top: targetListView.top
                         anchors.bottom: targetListView.bottom
                         anchors.left: targetListView.right
-                        width: 8
+                        anchors.leftMargin: 1
+                        width: 12
+                        contentItem: Rectangle {
+                            implicitWidth: 10
+                            radius: 5
+                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                            opacity: {
+                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                return 0.0;
+                                if (parent.pressed)
+                                return 0.9;
+                                if (parent.hovered)
+                                return 0.75;
+                                if (parent.active)
+                                return 0.6;
+                                return 0.0;
+                        }
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        }
                         policy: ScrollBar.AsNeeded
                     }
 
@@ -1137,6 +1158,8 @@ ColumnLayout {
                                                     return root.themeManager.success;
                                                 if (model.statusCode === 1)
                                                     return root.themeManager.accent; // 正在跑
+                                                if (model.statusCode === 6)
+                                                    return root.themeManager.info;   // 加载中
                                                 if (model.duplicate)
                                                     return root.themeManager.textDisabled;
                                                 return root.themeManager.border;
@@ -1367,7 +1390,7 @@ ColumnLayout {
                                         if (isFile) {
                                             if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
                                                 return Qt.rgba(root.themeManager.success.r, root.themeManager.success.g, root.themeManager.success.b, 0.15);
-                                            if (model.status && model.status.includes(qsTr("去重")))
+                                            if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
                                                 return Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.15);
                                             if (model.status === qsTr("无握手包"))
                                                 return Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.15);
@@ -1381,6 +1404,8 @@ ColumnLayout {
                                             return Qt.rgba(root.themeManager.success.r, root.themeManager.success.g, root.themeManager.success.b, 0.18);
                                         case 1: // 正在跑
                                             return Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.18);
+                                        case 6: // 加载中
+                                            return Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.15);
                                         case 4: // 重复
                                         case 3: // 已跑过
                                         default:
@@ -1401,7 +1426,7 @@ ColumnLayout {
                                             if (isFile) {
                                                 if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
                                                     return root.themeManager.success;
-                                                if (model.status && model.status.includes(qsTr("去重")))
+                                                if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
                                                     return root.themeManager.info;
                                                 if (model.status === qsTr("无握手包"))
                                                     return root.themeManager.warning;
@@ -1414,6 +1439,8 @@ ColumnLayout {
                                                 return root.themeManager.success;   // 🟢已破解
                                             case 1:
                                                 return root.themeManager.accent;    // 🔵正在跑
+                                            case 6:
+                                                return root.themeManager.info;      // 🔵加载中
                                             case 4:
                                                 return root.themeManager.textDisabled; // ⚪重复
                                             case 3:

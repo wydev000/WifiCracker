@@ -492,14 +492,20 @@ ColumnLayout {
     }
 
     // ── 中部：左列列表 + 右列选项 ──
-    RowLayout {
+    SplitView {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 8
+        orientation: Qt.Horizontal
+        spacing: 0
+
+        handle: Item {
+            implicitWidth: 8
+        }
 
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 320
+            SplitView.fillHeight: true
             spacing: 8
 
             // 模式A：字典列表
@@ -591,9 +597,10 @@ ColumnLayout {
         // 堆叠 + 整卡 Flickable（选项+结果+日志总高溢出，曾把“日志”小标题
         // 挤出压住底栏进度条）。各页独立滚动，互不挤占。
         SectionCard {
-            Layout.preferredWidth: 330
-            Layout.maximumWidth: 330
-            Layout.fillHeight: true
+            SplitView.preferredWidth: 330
+            SplitView.minimumWidth: 280
+            SplitView.maximumWidth: 650
+            SplitView.fillHeight: true
             // 不在卡片上 clip：滚动条挂在视口右缘外侧 8px，卡片裁剪会把它吃掉；
             // 内容裁剪由各页自己的 Flickable/ListView clip 负责。
             ColumnLayout {
@@ -643,7 +650,7 @@ ColumnLayout {
                         background: Rectangle {
                             radius: root.themeManager.radiusMedium
                             color: {
-                                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF")
                                 if (parent.down) return root.themeManager.surfaceHover
                                 if (parent.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                 root.themeManager.textPrimary.g,
@@ -675,6 +682,7 @@ ColumnLayout {
                         Flickable {
                             id: optScroll
                             anchors.fill: parent
+                            anchors.rightMargin: 12
                             contentHeight: optColumn.implicitHeight
                             contentWidth: width
                             clip: true
@@ -683,7 +691,27 @@ ColumnLayout {
                                 anchors.top: optScroll.top
                                 anchors.bottom: optScroll.bottom
                                 anchors.left: optScroll.right
-                                width: 8
+                                anchors.leftMargin: 1
+                                width: 12
+                                contentItem: Rectangle {
+                                    implicitWidth: 10
+                                    radius: 5
+                                    color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                    : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                    opacity: {
+                                        if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                        return 0.0;
+                                        if (parent.pressed)
+                                        return 0.9;
+                                        if (parent.hovered)
+                                        return 0.75;
+                                        if (parent.active)
+                                        return 0.6;
+                                        return 0.0;
+                                }
+                                Behavior on opacity { NumberAnimation { duration: 150 } }
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                                }
                                 policy: ScrollBar.AsNeeded
                             }
                             ColumnLayout {
@@ -1031,6 +1059,7 @@ ColumnLayout {
                                 id: resultView
                                 objectName: "resultListView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.results
                                 spacing: 2
@@ -1039,7 +1068,27 @@ ColumnLayout {
                                     anchors.top: resultView.top
                                     anchors.bottom: resultView.bottom
                                     anchors.left: resultView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 delegate: Rectangle {
@@ -1131,6 +1180,7 @@ ColumnLayout {
                                 id: dedupLogView
                                 objectName: "dedupLogView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.logModel
                                 spacing: 0
@@ -1139,7 +1189,27 @@ ColumnLayout {
                                     anchors.top: dedupLogView.top
                                     anchors.bottom: dedupLogView.bottom
                                     anchors.left: dedupLogView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 // 新内容到达自动钉底（对照 LogPanel.scheduleFollow：rowsInserted

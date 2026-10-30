@@ -120,7 +120,8 @@ Rectangle {
                 implicitHeight: 34
                 font.pixelSize: root.themeManager.fontSize(13)
                 font.bold: true
-                text: root.running ? qsTr("⏹ 停止跑包") : qsTr("▶ 开始跑包")
+                text: root.running ? qsTr("⏹ 停止跑包") : ((root.targetModel && root.targetModel.loading) ? qsTr("⏳ 加载中…") : qsTr("▶ 开始跑包"))
+                enabled: !root.running && (!root.targetModel || !root.targetModel.loading)
                 palette.button: root.running ? root.themeManager.error : root.themeManager.accent
                 palette.buttonText: "#FFFFFF"
                 onClicked: {

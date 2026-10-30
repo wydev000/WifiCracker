@@ -289,6 +289,7 @@ ColumnLayout {
             objectName: root.namePrefix + "ListView"
             anchors.fill: parent
             anchors.margins: 1
+            anchors.rightMargin: 12
             model: root.model
             clip: true
             spacing: 2
@@ -297,7 +298,27 @@ ColumnLayout {
                 anchors.top: listView.top
                 anchors.bottom: listView.bottom
                 anchors.left: listView.right
-                width: 8
+                anchors.leftMargin: 1
+                width: 12
+                contentItem: Rectangle {
+                    implicitWidth: 10
+                    radius: 5
+                    color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                    : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                    opacity: {
+                        if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                        return 0.0;
+                        if (parent.pressed)
+                        return 0.9;
+                        if (parent.hovered)
+                        return 0.75;
+                        if (parent.active)
+                        return 0.6;
+                        return 0.0;
+                }
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on color { ColorAnimation { duration: 150 } }
+                }
                 policy: ScrollBar.AsNeeded
             }
 

@@ -510,6 +510,43 @@ private slots:
         QCOMPARE(model.data(guestIdx, CrackTargetTreeModel::RssiTextRole).toString(), QStringLiteral("—"));
         QCOMPARE(model.data(guestIdx, CrackTargetTreeModel::ChannelTextRole).toString(), QStringLiteral("—"));
     }
+
+    void testLoadingStatus() {
+        CrackTargetTreeModel model;
+        model.addFiles({QStringLiteral("C:/caps/test.pcap")});
+        const QString line = makePmkidLine(QStringLiteral("001122334455"), QStringLiteral("57696669"));
+        model.addRecord(QStringLiteral("001122334455"), QStringLiteral("WiFi"), QStringLiteral("C:/caps/test.pcap"), line);
+
+        QCOMPARE(model.rowCount(), 2);
+        QModelIndex fileIdx = model.index(0, 0);
+        QModelIndex wifiIdx = model.index(1, 0);
+
+        // 默认刚添加未转换：父项待转换，子项待跑
+        QCOMPARE(model.data(fileIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("待转换"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("待跑"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusCodeRole).toInt(), 0);
+
+        // 设置 loading = true（模拟加载/转换抓包中）
+        model.setLoading(true);
+        QCOMPARE(model.loading(), true);
+        QCOMPARE(model.data(fileIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("加载中"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("加载中"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusCodeRole).toInt(), 6);
+
+        // 模拟转换完成，清空单文件显式状态让其展示有效包数
+        model.setFileStatus(0, QString());
+        // 结束 loading
+        model.setLoading(false);
+        QCOMPARE(model.loading(), false);
+        QCOMPARE(model.data(fileIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("1 个有效包"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("待跑"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusCodeRole).toInt(), 0);
+
+        // 真正跑包：running = true
+        model.setRunning(true);
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusRole).toString(), QStringLiteral("正在跑"));
+        QCOMPARE(model.data(wifiIdx, CrackTargetTreeModel::StatusCodeRole).toInt(), 1);
+    }
 };
 
 QTEST_MAIN(TestCrackTargetTreeModel)

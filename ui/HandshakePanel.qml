@@ -9,6 +9,7 @@ ColumnLayout {
     required property var handshakeModel
     required property var themeManager
     required property var addHandshakeDialog
+    property var addHandshakeFolderDialog: null
     required property var runner
     property bool running: false
 
@@ -46,14 +47,41 @@ ColumnLayout {
                     onClicked: root.handshakeModel.selectAll(!root.handshakeModel.allEnabled)
                 }
                 Button {
-                    text: qsTr("+ 添加")
+                    id: addHandshakeButton
+                    text: root.addHandshakeFolderDialog ? qsTr("+ 添加 ▾") : qsTr("+ 添加")
                     flat: true
-                    Layout.preferredWidth: 56
+                    Layout.preferredWidth: root.addHandshakeFolderDialog ? 68 : 56
                     padding: 2
                     palette.highlight: root.themeManager.accent
                     objectName: "addHandshakeButton"
                     enabled: !root.running
-                    onClicked: root.addHandshakeDialog.openAtSaved()
+                    onClicked: {
+                        if (root.addHandshakeFolderDialog) {
+                            addHandshakeMenu.open();
+                        } else if (root.addHandshakeDialog) {
+                            root.addHandshakeDialog.openAtSaved();
+                        }
+                    }
+
+                    Menu {
+                        id: addHandshakeMenu
+                        y: parent.height + 4
+
+                        MenuItem {
+                            text: qsTr("📄 添加文件…")
+                            onTriggered: {
+                                if (root.addHandshakeDialog)
+                                    root.addHandshakeDialog.openAtSaved();
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("📁 添加文件夹…")
+                            onTriggered: {
+                                if (root.addHandshakeFolderDialog)
+                                    root.addHandshakeFolderDialog.openAtSaved();
+                            }
+                        }
+                    }
                 }
                 Button {
                     text: qsTr("清空")
@@ -80,6 +108,7 @@ ColumnLayout {
                         id: handshakeView
                         objectName: "handshakeListView"
                         anchors.fill: parent
+                        anchors.rightMargin: 12
                         model: root.handshakeModel
                         clip: true
                         spacing: 2
@@ -89,7 +118,27 @@ ColumnLayout {
                             anchors.top: handshakeView.top
                             anchors.bottom: handshakeView.bottom
                             anchors.left: handshakeView.right
-                            width: 8
+                            anchors.leftMargin: 1
+                            width: 12
+                            contentItem: Rectangle {
+                                implicitWidth: 10
+                                radius: 5
+                                color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                opacity: {
+                                    if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                    return 0.0;
+                                    if (parent.pressed)
+                                    return 0.9;
+                                    if (parent.hovered)
+                                    return 0.75;
+                                    if (parent.active)
+                                    return 0.6;
+                                    return 0.0;
+                            }
+                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            }
                             policy: ScrollBar.AsNeeded
                         }
 
@@ -100,9 +149,7 @@ ColumnLayout {
                     onDropped: (drop) => {
                         let paths = []
                         for (const url of drop.urls) {
-                            const p = url.toString()
-                            if (p.endsWith(".pcap") || p.endsWith(".pcapng") || p.endsWith(".cap"))
-                                paths.push(p)
+                            paths.push(url.toString())
                         }
                         if (paths.length > 0) {
                             root.handshakeModel.addFiles(paths)
@@ -146,7 +193,7 @@ ColumnLayout {
                                      ? root.themeManager.warning
                                      : model.status === qsTr("失败")
                                        ? root.themeManager.error
-                                       : model.status.includes(qsTr("去重"))
+                                       : (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中")))
                                          ? root.themeManager.info
                                          : root.themeManager.textSecondary
                             font.pixelSize: root.themeManager.fontSize(11)
@@ -179,7 +226,7 @@ ColumnLayout {
             }
 
             Label {
-                text: qsTr("拖拽 .pcap/.pcapng/.cap 文件到上方区域")
+                text: qsTr("拖拽握手包文件或文件夹到上方区域")
                 color: root.themeManager.textDisabled
                 font.pixelSize: root.themeManager.fontSize(11)
                 Layout.alignment: Qt.AlignHCenter

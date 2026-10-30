@@ -273,15 +273,21 @@ ColumnLayout {
         text: qsTr("字典合并：将多个字典按勾选顺序原样拼接成一个文件（含空行，不去重）。结果行序即各源行序的拼接；输出统一为 LF、末尾恰好一个换行。合并只写输出目录，没有覆盖原文件选项。")
     }
 
-    RowLayout {
+    SplitView {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 8
+        orientation: Qt.Horizontal
+        spacing: 0
+
+        handle: Item {
+            implicitWidth: 8
+        }
 
         SectionCard {
             objectName: "mergeListCard"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 320
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -304,9 +310,10 @@ ColumnLayout {
         }
 
         SectionCard {
-            Layout.preferredWidth: 330
-            Layout.maximumWidth: 330
-            Layout.fillHeight: true
+            SplitView.preferredWidth: 330
+            SplitView.minimumWidth: 280
+            SplitView.maximumWidth: 650
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -380,7 +387,7 @@ ColumnLayout {
                         objectName: "mergeProcGroup"
                         Layout.fillWidth: true
                         OptionRow {
-                            help: qsTr("目录递归：勾选则处理子目录；仅常见扩展名：勾选则只收录顶层文件的常见字典扩展名")
+                            help: qsTr("目录递归：勾选则遍历处理添加目录下的所有子目录文件；关闭则只处理顶层文件")
                             Layout.fillWidth: true
                             ModernCheck {
                                 objectName: "mergeRecursiveCheck"
@@ -394,6 +401,10 @@ ColumnLayout {
                                     root.requestEstimateSoon()
                                 }
                             }
+                        }
+                        OptionRow {
+                            help: qsTr("仅常见扩展名：只处理 .txt, .dic, .dict, .wordlist 等常见字典格式；关闭则处理全部扩展名文件")
+                            Layout.fillWidth: true
                             ModernCheck {
                                 objectName: "mergeExtFilterCheck"
                                 themeManager: root.themeManager

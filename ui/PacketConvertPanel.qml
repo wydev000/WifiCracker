@@ -112,6 +112,7 @@ ColumnLayout {
 
     property string errorText: ""
     property int fileOpenRequests: 0
+    property int folderOpenRequests: 0
     property int outFolderOpenRequests: 0
     // 已勾选文件数（Start 门禁锚点：只看勾选，不看列表总数，经 selectionChanged 刷新）
     property int enabledFileCount: 0
@@ -334,7 +335,17 @@ ColumnLayout {
     function addPathsWithGate(paths) {
         if (!paths || paths.length === 0)
             return
-        const g = root.gatePaths(paths)
+        let exp = paths
+        try {
+            if (root.fileModel && typeof root.fileModel.expandDirectories === "function") {
+                exp = root.fileModel.expandDirectories(paths)
+            }
+        } catch (e) {}
+        if (!exp || exp.length === 0) {
+            root.showError(qsTr("未找到有效的抓包或哈希文件 (.pcap/.cap/.pcapng/.hccapx/.hc22000)"))
+            return
+        }
+        const g = root.gatePaths(exp)
         if (g.ok.length > 0 && root.fileModel && root.fileModel.addFiles) {
             try { root.fileModel.addFiles(g.ok) } catch (e) {}
         }
@@ -370,6 +381,13 @@ ColumnLayout {
         if (last !== "")
             fileDialog.currentFolder = last
         fileDialog.open()
+    }
+    function openFolderDialog() {
+        root.folderOpenRequests++
+        const last = root.savedDialogFolder()
+        if (last !== "")
+            folderDialog.currentFolder = last
+        folderDialog.open()
     }
     function openOutFolderDialog() {
         root.outFolderOpenRequests++
@@ -478,15 +496,21 @@ ColumnLayout {
     }
 
     // ── 中部：左列输入列表 + 右列输出选项/结果/日志 ──
-    RowLayout {
+    SplitView {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 8
+        orientation: Qt.Horizontal
+        spacing: 0
+
+        handle: Item {
+            implicitWidth: 8
+        }
 
         SectionCard {
             objectName: "packetConvertListCard"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 320
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -520,6 +544,22 @@ ColumnLayout {
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
                         onClicked: root.openFileDialog()
+                    }
+                    Button {
+                        objectName: "packetConvertAddDirButton"
+                        text: qsTr("+ 目录")
+                        flat: true
+                        font.pixelSize: root.themeManager.fontSize(11)
+                        implicitWidth: 44
+                        implicitHeight: 20
+                        leftPadding: 2
+                        rightPadding: 2
+                        Layout.fillHeight: true
+                        enabled: !root.running
+                        ToolTip.text: qsTr("添加包含抓包/哈希文件的目录")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        onClicked: root.openFolderDialog()
                     }
                     Button {
                         objectName: "packetConvertClearButton"
@@ -646,6 +686,7 @@ ColumnLayout {
                         objectName: "packetConvertListView"
                         anchors.fill: parent
                         anchors.margins: 1
+                        anchors.rightMargin: 12
                         clip: true
                         spacing: 2
                         model: root.fileModel
@@ -654,7 +695,27 @@ ColumnLayout {
                             anchors.top: convertListView.top
                             anchors.bottom: convertListView.bottom
                             anchors.left: convertListView.right
-                            width: 8
+                            anchors.leftMargin: 1
+                            width: 12
+                            contentItem: Rectangle {
+                                implicitWidth: 10
+                                radius: 5
+                                color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                opacity: {
+                                    if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                    return 0.0;
+                                    if (parent.pressed)
+                                    return 0.9;
+                                    if (parent.hovered)
+                                    return 0.75;
+                                    if (parent.active)
+                                    return 0.6;
+                                    return 0.0;
+                            }
+                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            }
                             policy: ScrollBar.AsNeeded
                         }
                         DropArea {
@@ -742,7 +803,7 @@ ColumnLayout {
                         }
                         Label {
                             anchors.centerIn: parent
-                            text: qsTr("尚未添加抓包/哈希文件（拖拽或 + 文件）")
+                            text: qsTr("尚未添加抓包/哈希文件（可拖拽文件/目录，或点击 +文件/+目录）")
                             color: root.themeManager.textDisabled
                             font.pixelSize: root.themeManager.fontSize(11)
                             visible: convertListView.count === 0
@@ -753,9 +814,11 @@ ColumnLayout {
         }
 
         SectionCard {
-            Layout.preferredWidth: 360
-            Layout.maximumWidth: 360
-            Layout.fillHeight: true
+            objectName: "packetConvertResultCard"
+            SplitView.preferredWidth: 360
+            SplitView.minimumWidth: 280
+            SplitView.maximumWidth: 650
+            SplitView.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -804,7 +867,7 @@ ColumnLayout {
                         background: Rectangle {
                             radius: root.themeManager.radiusMedium
                             color: {
-                                if (tabBtn.checked) return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                                if (tabBtn.checked) return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF")
                                 if (tabBtn.down) return root.themeManager.surfaceHover
                                 if (tabBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                 root.themeManager.textPrimary.g,
@@ -853,7 +916,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 4
                                         ModernCheck {
                                             objectName: "packetConvertOutPcapCheck"
                                             themeManager: root.themeManager
@@ -867,16 +930,38 @@ ColumnLayout {
                                                 root.requestEstimateSoon()
                                             }
                                         }
-                                        Label {
-                                            objectName: "packetConvertOutPcapNote"
+                                        Rectangle {
+                                            id: noteBoxPcap
                                             visible: root.inputFormat >= 0 && root.targetAllowed(0)
                                                 && root.targetNote(0) !== ""
-                                            text: root.targetNote(0)
-                                            font.pixelSize: root.themeManager.fontSize(11)
-                                            wrapMode: Text.WordWrap
+                                            Layout.leftMargin: 24
                                             Layout.fillWidth: true
-                                            color: root.targetLossy(0) ? root.themeManager.warning
-                                                                       : root.themeManager.textSecondary
+                                            implicitHeight: noteLayoutPcap.implicitHeight + 6
+                                            radius: root.themeManager.radiusSmall
+                                            color: root.targetLossy(0)
+                                                ? Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.10)
+                                                : Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.08)
+
+                                            RowLayout {
+                                                id: noteLayoutPcap
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+                                                Text {
+                                                    text: root.targetLossy(0) ? "⚠" : "ℹ"
+                                                    font.pixelSize: root.themeManager.fontSize(10)
+                                                    color: root.targetLossy(0) ? root.themeManager.warning : root.themeManager.info
+                                                }
+                                                Label {
+                                                    objectName: "packetConvertOutPcapNote"
+                                                    text: root.targetNote(0)
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    color: root.targetLossy(0) ? root.themeManager.warning : root.themeManager.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -886,7 +971,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 4
                                         ModernCheck {
                                             objectName: "packetConvertOutPcapngCheck"
                                             themeManager: root.themeManager
@@ -900,16 +985,38 @@ ColumnLayout {
                                                 root.requestEstimateSoon()
                                             }
                                         }
-                                        Label {
-                                            objectName: "packetConvertOutPcapngNote"
+                                        Rectangle {
+                                            id: noteBoxPcapng
                                             visible: root.inputFormat >= 0 && root.targetAllowed(1)
                                                 && root.targetNote(1) !== ""
-                                            text: root.targetNote(1)
-                                            font.pixelSize: root.themeManager.fontSize(11)
-                                            wrapMode: Text.WordWrap
+                                            Layout.leftMargin: 24
                                             Layout.fillWidth: true
-                                            color: root.targetLossy(1) ? root.themeManager.warning
-                                                                       : root.themeManager.textSecondary
+                                            implicitHeight: noteLayoutPcapng.implicitHeight + 6
+                                            radius: root.themeManager.radiusSmall
+                                            color: root.targetLossy(1)
+                                                ? Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.10)
+                                                : Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.08)
+
+                                            RowLayout {
+                                                id: noteLayoutPcapng
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+                                                Text {
+                                                    text: root.targetLossy(1) ? "⚠" : "ℹ"
+                                                    font.pixelSize: root.themeManager.fontSize(10)
+                                                    color: root.targetLossy(1) ? root.themeManager.warning : root.themeManager.info
+                                                }
+                                                Label {
+                                                    objectName: "packetConvertOutPcapngNote"
+                                                    text: root.targetNote(1)
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    color: root.targetLossy(1) ? root.themeManager.warning : root.themeManager.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -919,7 +1026,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 4
                                         ModernCheck {
                                             objectName: "packetConvertOutCapCheck"
                                             themeManager: root.themeManager
@@ -933,16 +1040,38 @@ ColumnLayout {
                                                 root.requestEstimateSoon()
                                             }
                                         }
-                                        Label {
-                                            objectName: "packetConvertOutCapNote"
+                                        Rectangle {
+                                            id: noteBoxCap
                                             visible: root.inputFormat >= 0 && root.targetAllowed(2)
                                                 && root.targetNote(2) !== ""
-                                            text: root.targetNote(2)
-                                            font.pixelSize: root.themeManager.fontSize(11)
-                                            wrapMode: Text.WordWrap
+                                            Layout.leftMargin: 24
                                             Layout.fillWidth: true
-                                            color: root.targetLossy(2) ? root.themeManager.warning
-                                                                       : root.themeManager.textSecondary
+                                            implicitHeight: noteLayoutCap.implicitHeight + 6
+                                            radius: root.themeManager.radiusSmall
+                                            color: root.targetLossy(2)
+                                                ? Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.10)
+                                                : Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.08)
+
+                                            RowLayout {
+                                                id: noteLayoutCap
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+                                                Text {
+                                                    text: root.targetLossy(2) ? "⚠" : "ℹ"
+                                                    font.pixelSize: root.themeManager.fontSize(10)
+                                                    color: root.targetLossy(2) ? root.themeManager.warning : root.themeManager.info
+                                                }
+                                                Label {
+                                                    objectName: "packetConvertOutCapNote"
+                                                    text: root.targetNote(2)
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    color: root.targetLossy(2) ? root.themeManager.warning : root.themeManager.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -952,7 +1081,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 4
                                         ModernCheck {
                                             objectName: "packetConvertOutHc22000Check"
                                             themeManager: root.themeManager
@@ -966,16 +1095,38 @@ ColumnLayout {
                                                 root.requestEstimateSoon()
                                             }
                                         }
-                                        Label {
-                                            objectName: "packetConvertOutHc22000Note"
+                                        Rectangle {
+                                            id: noteBoxHc22000
                                             visible: root.inputFormat >= 0 && root.targetAllowed(3)
                                                 && root.targetNote(3) !== ""
-                                            text: root.targetNote(3)
-                                            font.pixelSize: root.themeManager.fontSize(11)
-                                            wrapMode: Text.WordWrap
+                                            Layout.leftMargin: 24
                                             Layout.fillWidth: true
-                                            color: root.targetLossy(3) ? root.themeManager.warning
-                                                                       : root.themeManager.textSecondary
+                                            implicitHeight: noteLayoutHc22000.implicitHeight + 6
+                                            radius: root.themeManager.radiusSmall
+                                            color: root.targetLossy(3)
+                                                ? Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.10)
+                                                : Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.08)
+
+                                            RowLayout {
+                                                id: noteLayoutHc22000
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+                                                Text {
+                                                    text: root.targetLossy(3) ? "⚠" : "ℹ"
+                                                    font.pixelSize: root.themeManager.fontSize(10)
+                                                    color: root.targetLossy(3) ? root.themeManager.warning : root.themeManager.info
+                                                }
+                                                Label {
+                                                    objectName: "packetConvertOutHc22000Note"
+                                                    text: root.targetNote(3)
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    color: root.targetLossy(3) ? root.themeManager.warning : root.themeManager.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -985,7 +1136,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 4
                                         ModernCheck {
                                             objectName: "packetConvertOutHccapxCheck"
                                             themeManager: root.themeManager
@@ -999,16 +1150,38 @@ ColumnLayout {
                                                 root.requestEstimateSoon()
                                             }
                                         }
-                                        Label {
-                                            objectName: "packetConvertOutHccapxNote"
+                                        Rectangle {
+                                            id: noteBoxHccapx
                                             visible: root.inputFormat >= 0 && root.targetAllowed(4)
                                                 && root.targetNote(4) !== ""
-                                            text: root.targetNote(4)
-                                            font.pixelSize: root.themeManager.fontSize(11)
-                                            wrapMode: Text.WordWrap
+                                            Layout.leftMargin: 24
                                             Layout.fillWidth: true
-                                            color: root.targetLossy(4) ? root.themeManager.warning
-                                                                       : root.themeManager.textSecondary
+                                            implicitHeight: noteLayoutHccapx.implicitHeight + 6
+                                            radius: root.themeManager.radiusSmall
+                                            color: root.targetLossy(4)
+                                                ? Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.10)
+                                                : Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.08)
+
+                                            RowLayout {
+                                                id: noteLayoutHccapx
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                spacing: 4
+                                                Text {
+                                                    text: root.targetLossy(4) ? "⚠" : "ℹ"
+                                                    font.pixelSize: root.themeManager.fontSize(10)
+                                                    color: root.targetLossy(4) ? root.themeManager.warning : root.themeManager.info
+                                                }
+                                                Label {
+                                                    objectName: "packetConvertOutHccapxNote"
+                                                    text: root.targetNote(4)
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    color: root.targetLossy(4) ? root.themeManager.warning : root.themeManager.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1045,6 +1218,7 @@ ColumnLayout {
                                 id: resultView
                                 objectName: "packetConvertResultListView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.results
                                 spacing: 2
@@ -1053,7 +1227,27 @@ ColumnLayout {
                                     anchors.top: resultView.top
                                     anchors.bottom: resultView.bottom
                                     anchors.left: resultView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 delegate: Rectangle {
@@ -1137,6 +1331,7 @@ ColumnLayout {
                                 id: logView
                                 objectName: "packetConvertLogView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.logModel
                                 spacing: 0
@@ -1145,7 +1340,27 @@ ColumnLayout {
                                     anchors.top: logView.top
                                     anchors.bottom: logView.bottom
                                     anchors.left: logView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 delegate: Label {
@@ -1331,6 +1546,25 @@ ColumnLayout {
             root.addPathsWithGate(paths)
             if (selectedFiles.length > 0) {
                 AppConfig.setLastDialogDir("packet", String(selectedFiles[0]))
+                AppConfig.saveDefault()
+            }
+        }
+    }
+    FolderDialog {
+        id: folderDialog
+        objectName: "packetConvertFolderDialog"
+        title: qsTr("选择包含抓包/哈希文件的文件夹")
+        Component.onCompleted: {
+            const last = root.savedDialogFolder()
+            if (last !== "")
+                currentFolder = last
+        }
+        onAccepted: {
+            let p = String(selectedFolder || "")
+            let paths = [p]
+            root.addPathsWithGate(paths)
+            if (p !== "") {
+                AppConfig.setLastDialogDir("packet", p)
                 AppConfig.saveDefault()
             }
         }

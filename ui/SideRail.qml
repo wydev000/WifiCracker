@@ -99,7 +99,7 @@ Rectangle {
             background: Rectangle {
                 radius: root.themeManager.radiusMedium
                 color: {
-                    if (railBtn.active) return railBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                    if (railBtn.active) return railBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF")
                     if (railBtn.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                                                        root.themeManager.textPrimary.g,
                                                        root.themeManager.textPrimary.b, 0.06)

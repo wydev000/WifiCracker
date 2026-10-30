@@ -278,6 +278,12 @@ ApplicationWindow {
             }
         }
         onFinished: code => {
+            if (root.converting) {
+                root.converting = false;
+                crackTargetModel.loading = false;
+                crackWorkspace.statusBar.statusText = code === 0 ? qsTr("加载完成") : qsTr("加载已取消");
+                return;
+            }
             root.running = false;
             root.paused = false;
             crackTargetModel.running = false;
@@ -292,6 +298,10 @@ ApplicationWindow {
             }
         }
         onErrorOccurred: msg => {
+            if (root.converting) {
+                root.converting = false;
+                crackTargetModel.loading = false;
+            }
             errorDialog.showMessage(msg);
             errorDialog.open();
         }
@@ -340,6 +350,7 @@ ApplicationWindow {
     }
 
     property bool running: false
+    property bool converting: false
     property bool paused: false
 
     // 字典列表加载/保存标志，避免恢复时误触发保存
@@ -997,7 +1008,7 @@ ApplicationWindow {
                         id: errorPathView
                         objectName: "errorPathList"
                         anchors.fill: parent
-                        anchors.rightMargin: 8 // 右侧给滚动条留位
+                        anchors.rightMargin: 12 // 右侧给滚动条留位
                         clip: true
                         spacing: 6
                         model: errorDialog.badPaths
@@ -1007,7 +1018,27 @@ ApplicationWindow {
                             anchors.top: errorPathView.top
                             anchors.bottom: errorPathView.bottom
                             anchors.left: errorPathView.right
-                            width: 8
+                            anchors.leftMargin: 1
+                            width: 12
+                            contentItem: Rectangle {
+                                implicitWidth: 10
+                                radius: 5
+                                color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                opacity: {
+                                    if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                    return 0.0;
+                                    if (parent.pressed)
+                                    return 0.9;
+                                    if (parent.hovered)
+                                    return 0.75;
+                                    if (parent.active)
+                                    return 0.6;
+                                    return 0.0;
+                            }
+                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            }
                             policy: ScrollBar.AsNeeded
                         }
                         delegate: Item {
@@ -1243,13 +1274,14 @@ ApplicationWindow {
             autoExportCracked: AppConfig.autoExportCracked,
             hashcatParams: hashcatConfig.toMap()
         });
-        root.running = true;
+        root.converting = true;
+        crackTargetModel.loading = true;
         runner.startConvertMerge();
     }
 
     function startCrack() {
-        if (root.running)
-            // 正在跑包，忽略重复点击
+        if (root.running || root.converting)
+            // 正在跑包或加载中，忽略重复点击
             return;
         if (AppConfig.hashcatTool.toString().length === 0) {
             errorDialog.showMessage(qsTr("未找到 hashcat.exe，请确认 tools/hashcat/hashcat.exe 已随程序部署"));

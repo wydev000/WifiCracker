@@ -600,15 +600,7 @@ Item {
                 spacing: 8
 
                 handle: Item {
-                    implicitWidth: 10
-                    Rectangle {
-                        width: 3
-                        radius: 1.5
-                        height: parent.height * 0.25
-                        anchors.centerIn: parent
-                        color: root.themeManager.textDisabled
-                        opacity: 0.55
-                    }
+                    implicitWidth: 8
                 }
 
                 // 左：WIFI + 操作栏 + 进度（上下叠放；底部两块收进左半部分）
@@ -1030,6 +1022,8 @@ Item {
                                     id: wifiView
                                     objectName: "onlineWifiListView"
                                     anchors.fill: parent
+                                    anchors.rightMargin: 12
+                                    anchors.bottomMargin: 12
                                     clip: true
                                     spacing: 2
                                     model: wifiModel
@@ -1042,7 +1036,27 @@ Item {
                                         anchors.top: wifiView.top
                                         anchors.bottom: wifiHScroll.visible ? wifiHScroll.top : wifiView.bottom
                                         anchors.left: wifiView.right
-                                        width: 8
+                                        anchors.leftMargin: 1
+                                        width: 12
+                                        contentItem: Rectangle {
+                                            implicitWidth: 10
+                                            radius: 5
+                                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                            opacity: {
+                                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                                return 0.0;
+                                                if (parent.pressed)
+                                                return 0.9;
+                                                if (parent.hovered)
+                                                return 0.75;
+                                                if (parent.active)
+                                                return 0.6;
+                                                return 0.0;
+                                        }
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        }
                                         policy: ScrollBar.AsNeeded
                                     }
 
@@ -1052,7 +1066,27 @@ Item {
                                         anchors.bottom: wifiView.bottom
                                         anchors.left: wifiView.left
                                         anchors.right: wifiView.right
-                                        height: 8
+                                        anchors.topMargin: 1
+                                        height: 12
+                                        contentItem: Rectangle {
+                                            implicitHeight: 10
+                                            radius: 5
+                                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                            opacity: {
+                                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                                return 0.0;
+                                                if (parent.pressed)
+                                                return 0.9;
+                                                if (parent.hovered)
+                                                return 0.75;
+                                                if (parent.active)
+                                                return 0.6;
+                                                return 0.0;
+                                        }
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        }
                                         policy: root.totalWifiTableWidth > wifiView.width ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
                                     }
 
@@ -2056,8 +2090,8 @@ Item {
             radius: root.themeManager.radiusMedium
             color: {
                 if (tabBtn.checked)
-                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
-                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF");
                 if (tabBtn.down)
                     return root.themeManager.surfaceHover;
                 if (tabBtn.hovered)

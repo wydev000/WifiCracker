@@ -117,7 +117,7 @@ ColumnLayout {
         background: Rectangle {
             radius: root.themeManager.radiusMedium
             color: {
-                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF")
+                if (parent.checked) return parent.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA") : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF")
                 if (parent.down) return root.themeManager.surfaceHover
                 if (parent.hovered) return Qt.rgba(root.themeManager.textPrimary.r,
                 root.themeManager.textPrimary.g,
@@ -180,6 +180,7 @@ ColumnLayout {
                 id: optScroll
                 objectName: root.namePrefix + "OptScroll"
                 anchors.fill: parent
+                anchors.rightMargin: 12
                 contentHeight: optColumn.implicitHeight
                 contentWidth: width
                 clip: true
@@ -188,7 +189,27 @@ ColumnLayout {
                     anchors.top: optScroll.top
                     anchors.bottom: optScroll.bottom
                     anchors.left: optScroll.right
-                    width: 8
+                    anchors.leftMargin: 1
+                    width: 12
+                    contentItem: Rectangle {
+                        implicitWidth: 10
+                        radius: 5
+                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                        opacity: {
+                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                            return 0.0;
+                            if (parent.pressed)
+                            return 0.9;
+                            if (parent.hovered)
+                            return 0.75;
+                            if (parent.active)
+                            return 0.6;
+                            return 0.0;
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    }
                     policy: ScrollBar.AsNeeded
                 }
                 ColumnLayout {
@@ -334,6 +355,7 @@ ColumnLayout {
                     id: resultView
                     objectName: root.namePrefix + "ResultListView"
                     anchors.fill: parent
+                    anchors.rightMargin: 12
                     clip: true
                     model: root.results
                     spacing: 2
@@ -342,7 +364,27 @@ ColumnLayout {
                         anchors.top: resultView.top
                         anchors.bottom: resultView.bottom
                         anchors.left: resultView.right
-                        width: 8
+                        anchors.leftMargin: 1
+                        width: 12
+                        contentItem: Rectangle {
+                            implicitWidth: 10
+                            radius: 5
+                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                            opacity: {
+                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                return 0.0;
+                                if (parent.pressed)
+                                return 0.9;
+                                if (parent.hovered)
+                                return 0.75;
+                                if (parent.active)
+                                return 0.6;
+                                return 0.0;
+                        }
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        }
                         policy: ScrollBar.AsNeeded
                     }
                     delegate: Rectangle {
@@ -429,6 +471,7 @@ ColumnLayout {
                     id: logView
                     objectName: root.namePrefix + "LogView"
                     anchors.fill: parent
+                    anchors.rightMargin: 12
                     clip: true
                     model: root.logModel
                     spacing: 0
@@ -437,7 +480,27 @@ ColumnLayout {
                         anchors.top: logView.top
                         anchors.bottom: logView.bottom
                         anchors.left: logView.right
-                        width: 8
+                        anchors.leftMargin: 1
+                        width: 12
+                        contentItem: Rectangle {
+                            implicitWidth: 10
+                            radius: 5
+                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                            opacity: {
+                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                return 0.0;
+                                if (parent.pressed)
+                                return 0.9;
+                                if (parent.hovered)
+                                return 0.75;
+                                if (parent.active)
+                                return 0.6;
+                                return 0.0;
+                        }
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        }
                         policy: ScrollBar.AsNeeded
                     }
                     property bool followingTail: true

@@ -590,8 +590,10 @@ ColumnLayout {
                 exp = root.fileModel.expandDirectories(paths);
             }
         } catch (e) {}
-        if (!exp || exp.length === 0)
+        if (!exp || exp.length === 0) {
+            root.showError(qsTr("未找到有效的抓包文件 (.pcap/.cap/.pcapng)"));
             return;
+        }
         const g = root.gatePaths(exp);
         if (g.badHash.length > 0) {
             root.showError(qsTr("哈希无帧结构，请用转换页"));
@@ -854,20 +856,8 @@ ColumnLayout {
         orientation: Qt.Horizontal
         spacing: 0
 
-        handle: Rectangle {
-            implicitWidth: 10
-            color: "transparent"
-            Rectangle {
-                width: 3
-                radius: 1.5
-                height: 48
-                anchors.centerIn: parent
-                color: handleHover.hovered ? root.themeManager.accent : root.themeManager.border
-                opacity: handleHover.hovered ? 0.9 : 0.5
-            }
-            HoverHandler {
-                id: handleHover
-            }
+        handle: Item {
+            implicitWidth: 8
         }
 
         // ── 左栏 ──
@@ -931,17 +921,23 @@ ColumnLayout {
                                     onTriggered: root.openFileDialog()
                                 }
                                 MenuItem {
+                                    objectName: "packetFilterAddFolderItem"
                                     text: qsTr("📁 添加文件夹…")
                                     onTriggered: root.openFolderDialog()
                                 }
                             }
                         }
 
-                        // 兼容测试寻找 packetFilterAddFileButton
+                        // 兼容测试寻找 packetFilterAddFileButton / packetFilterAddDirButton
                         Button {
                             objectName: "packetFilterAddFileButton"
                             visible: false
                             onClicked: root.openFileDialog()
+                        }
+                        Button {
+                            objectName: "packetFilterAddDirButton"
+                            visible: false
+                            onClicked: root.openFolderDialog()
                         }
 
                         // 弹簧：将视图勾选与操作按钮推至右侧对齐
@@ -1396,6 +1392,8 @@ ColumnLayout {
                                     id: packetView
                                     objectName: "packetFilterPacketView"
                                     anchors.fill: parent
+                                    anchors.rightMargin: 12
+                                    anchors.bottomMargin: 12
                                     clip: true
                                     spacing: 2
                                     model: root.packetModel
@@ -1413,17 +1411,57 @@ ColumnLayout {
                                         anchors.top: packetView.top
                                         anchors.bottom: packetHScroll.visible ? packetHScroll.top : packetView.bottom
                                         anchors.left: packetView.right
-                                        width: 8
+                                        anchors.leftMargin: 1
+                                        width: 12
+                                        contentItem: Rectangle {
+                                            implicitWidth: 10
+                                            radius: 5
+                                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                            opacity: {
+                                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                                return 0.0;
+                                                if (parent.pressed)
+                                                return 0.9;
+                                                if (parent.hovered)
+                                                return 0.75;
+                                                if (parent.active)
+                                                return 0.6;
+                                                return 0.0;
+                                        }
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        }
                                         policy: ScrollBar.AsNeeded
                                     }
 
                                     ScrollBar.horizontal: ScrollBar {
                                         id: packetHScroll
                                         parent: packetView.parent
+                                        anchors.bottom: packetView.bottom
                                         anchors.left: packetView.left
                                         anchors.right: packetView.right
-                                        anchors.bottom: packetView.bottom
-                                        height: 8
+                                        anchors.topMargin: 1
+                                        height: 12
+                                        contentItem: Rectangle {
+                                            implicitHeight: 10
+                                            radius: 5
+                                            color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                            : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                            opacity: {
+                                                if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                                return 0.0;
+                                                if (parent.pressed)
+                                                return 0.9;
+                                                if (parent.hovered)
+                                                return 0.75;
+                                                if (parent.active)
+                                                return 0.6;
+                                                return 0.0;
+                                        }
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        }
                                         policy: root.totalTableWidth > packetView.width ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
                                     }
 
@@ -2075,6 +2113,7 @@ ColumnLayout {
                         Flickable {
                             id: optScroll
                             anchors.fill: parent
+                            anchors.rightMargin: 12
                             contentHeight: condCol.implicitHeight
                             contentWidth: width
                             clip: true
@@ -2083,7 +2122,27 @@ ColumnLayout {
                                 anchors.top: optScroll.top
                                 anchors.bottom: optScroll.bottom
                                 anchors.left: optScroll.right
-                                width: 8
+                                anchors.leftMargin: 1
+                                width: 12
+                                contentItem: Rectangle {
+                                    implicitWidth: 10
+                                    radius: 5
+                                    color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                    : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                    opacity: {
+                                        if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                        return 0.0;
+                                        if (parent.pressed)
+                                        return 0.9;
+                                        if (parent.hovered)
+                                        return 0.75;
+                                        if (parent.active)
+                                        return 0.6;
+                                        return 0.0;
+                                }
+                                Behavior on opacity { NumberAnimation { duration: 150 } }
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                                }
                                 policy: ScrollBar.AsNeeded
                             }
                             ColumnLayout {
@@ -2153,7 +2212,7 @@ ColumnLayout {
                                                 }
                                             }
 
-                                            RowLayout {
+                                            Flow {
                                                 spacing: 4
                                                 Layout.fillWidth: true
 
@@ -2161,6 +2220,8 @@ ColumnLayout {
                                                     text: qsTr("快捷:")
                                                     font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
+                                                    height: 20
+                                                    verticalAlignment: Text.AlignVCenter
                                                 }
 
                                                 Repeater {
@@ -2169,11 +2230,22 @@ ColumnLayout {
                                                         required property string modelData
                                                         text: modelData
                                                         flat: true
-                                                        font.pixelSize: root.themeManager.fontSize(11)
+                                                        font.pixelSize: root.themeManager.fontSize(10)
                                                         implicitHeight: 20
-                                                        padding: 4
+                                                        implicitWidth: contentItem.implicitWidth + 12
+                                                        leftPadding: 4
+                                                        rightPadding: 4
+                                                        topPadding: 1
+                                                        bottomPadding: 1
+                                                        padding: 0
                                                         enabled: !root.running
                                                         palette.buttonText: root.themeManager.accent
+                                                        background: Rectangle {
+                                                            implicitWidth: 0
+                                                            implicitHeight: 0
+                                                            radius: root.themeManager.radiusSmall
+                                                            color: parent.down ? root.themeManager.surfaceHover : (parent.hovered ? Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.08) : "transparent")
+                                                        }
                                                         onClicked: {
                                                             let cur = frameTypeField.text.trim();
                                                             if (cur.length === 0) {
@@ -2190,18 +2262,25 @@ ColumnLayout {
                                                     }
                                                 }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                }
-
                                                 Button {
                                                     text: qsTr("清除")
                                                     visible: frameTypeField.text.length > 0
                                                     flat: true
-                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    font.pixelSize: root.themeManager.fontSize(10)
                                                     implicitHeight: 20
-                                                    padding: 4
+                                                    implicitWidth: contentItem.implicitWidth + 10
+                                                    leftPadding: 4
+                                                    rightPadding: 4
+                                                    topPadding: 1
+                                                    bottomPadding: 1
+                                                    padding: 0
                                                     palette.buttonText: root.themeManager.textSecondary
+                                                    background: Rectangle {
+                                                        implicitWidth: 0
+                                                        implicitHeight: 0
+                                                        radius: root.themeManager.radiusSmall
+                                                        color: parent.down ? root.themeManager.surfaceHover : (parent.hovered ? Qt.rgba(root.themeManager.textSecondary.r, root.themeManager.textSecondary.g, root.themeManager.textSecondary.b, 0.08) : "transparent")
+                                                    }
                                                     onClicked: frameTypeField.text = ""
                                                 }
                                             }
@@ -2229,7 +2308,7 @@ ColumnLayout {
                                                 }
                                             }
 
-                                            RowLayout {
+                                            Flow {
                                                 spacing: 4
                                                 Layout.fillWidth: true
 
@@ -2237,6 +2316,8 @@ ColumnLayout {
                                                     text: qsTr("常用信道:")
                                                     font.pixelSize: root.themeManager.fontSize(11)
                                                     color: root.themeManager.textSecondary
+                                                    height: 20
+                                                    verticalAlignment: Text.AlignVCenter
                                                 }
 
                                                 Repeater {
@@ -2245,11 +2326,22 @@ ColumnLayout {
                                                         required property string modelData
                                                         text: modelData
                                                         flat: true
-                                                        font.pixelSize: root.themeManager.fontSize(11)
+                                                        font.pixelSize: root.themeManager.fontSize(10)
                                                         implicitHeight: 20
-                                                        padding: 4
+                                                        implicitWidth: Math.max(22, contentItem.implicitWidth + 8)
+                                                        leftPadding: 3
+                                                        rightPadding: 3
+                                                        topPadding: 1
+                                                        bottomPadding: 1
+                                                        padding: 0
                                                         enabled: !root.running
                                                         palette.buttonText: root.themeManager.accent
+                                                        background: Rectangle {
+                                                            implicitWidth: 0
+                                                            implicitHeight: 0
+                                                            radius: root.themeManager.radiusSmall
+                                                            color: parent.down ? root.themeManager.surfaceHover : (parent.hovered ? Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.08) : "transparent")
+                                                        }
                                                         onClicked: {
                                                             let cur = channelField.text.trim();
                                                             if (cur.length === 0) {
@@ -2266,18 +2358,25 @@ ColumnLayout {
                                                     }
                                                 }
 
-                                                Item {
-                                                    Layout.fillWidth: true
-                                                }
-
                                                 Button {
                                                     text: qsTr("清除")
                                                     visible: channelField.text.length > 0
                                                     flat: true
-                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    font.pixelSize: root.themeManager.fontSize(10)
                                                     implicitHeight: 20
-                                                    padding: 4
+                                                    implicitWidth: contentItem.implicitWidth + 10
+                                                    leftPadding: 4
+                                                    rightPadding: 4
+                                                    topPadding: 1
+                                                    bottomPadding: 1
+                                                    padding: 0
                                                     palette.buttonText: root.themeManager.textSecondary
+                                                    background: Rectangle {
+                                                        implicitWidth: 0
+                                                        implicitHeight: 0
+                                                        radius: root.themeManager.radiusSmall
+                                                        color: parent.down ? root.themeManager.surfaceHover : (parent.hovered ? Qt.rgba(root.themeManager.textSecondary.r, root.themeManager.textSecondary.g, root.themeManager.textSecondary.b, 0.08) : "transparent")
+                                                    }
                                                     onClicked: channelField.text = ""
                                                 }
                                             }
@@ -2439,6 +2538,7 @@ ColumnLayout {
                                 id: filtResultView
                                 objectName: "packetFilterResultListView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.results
                                 spacing: 2
@@ -2447,7 +2547,27 @@ ColumnLayout {
                                     anchors.top: filtResultView.top
                                     anchors.bottom: filtResultView.bottom
                                     anchors.left: filtResultView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 delegate: Rectangle {
@@ -2525,6 +2645,7 @@ ColumnLayout {
                                 id: filtLogView
                                 objectName: "packetFilterLogView"
                                 anchors.fill: parent
+                                anchors.rightMargin: 12
                                 clip: true
                                 model: root.logModel
                                 spacing: 0
@@ -2533,7 +2654,27 @@ ColumnLayout {
                                     anchors.top: filtLogView.top
                                     anchors.bottom: filtLogView.bottom
                                     anchors.left: filtLogView.right
-                                    width: 8
+                                    anchors.leftMargin: 1
+                                    width: 12
+                                    contentItem: Rectangle {
+                                        implicitWidth: 10
+                                        radius: 5
+                                        color: parent.pressed ? (parent.palette.highlight || "#00639B")
+                                        : (parent.hovered ? parent.palette.text : parent.palette.mid)
+                                        opacity: {
+                                            if (parent.policy === ScrollBar.AlwaysOff || parent.size >= 1.0)
+                                            return 0.0;
+                                            if (parent.pressed)
+                                            return 0.9;
+                                            if (parent.hovered)
+                                            return 0.75;
+                                            if (parent.active)
+                                            return 0.6;
+                                            return 0.0;
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                    }
                                     policy: ScrollBar.AsNeeded
                                 }
                                 Connections {
@@ -2604,8 +2745,8 @@ ColumnLayout {
             radius: root.themeManager.radiusMedium
             color: {
                 if (tabBtn.checked)
-                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.22) : "#EAEAEA")
-                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF");
+                    return tabBtn.down ? (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : "#EAEAEA")
+                                       : (root.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF");
                 if (tabBtn.down)
                     return root.themeManager.surfaceHover;
                 if (tabBtn.hovered)

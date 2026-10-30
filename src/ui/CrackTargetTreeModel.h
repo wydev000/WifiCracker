@@ -88,6 +88,7 @@ class CrackTargetTreeModel : public QAbstractListModel {
     Q_PROPERTY(bool hideEmpty READ hideEmpty WRITE setHideEmpty NOTIFY hideEmptyChanged)
     Q_PROPERTY(bool hideParent READ hideParent WRITE setHideParent NOTIFY hideParentChanged)
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
+    Q_PROPERTY(bool loading READ loading WRITE setLoading NOTIFY loadingChanged)
     Q_PROPERTY(QString filterChip READ filterChip WRITE setFilterChip NOTIFY filterChipChanged)
     Q_PROPERTY(QString searchKeyword READ searchKeyword WRITE setSearchKeyword NOTIFY searchKeywordChanged)
 
@@ -103,7 +104,7 @@ public:
         QualityScoreRole,
         PasswordRole,
         StatusRole,
-        StatusCodeRole, // 0=待跑, 1=正在跑, 2=已破解, 3=已跑过, 4=重复, 5=未勾选
+        StatusCodeRole, // 0=待跑, 1=正在跑, 2=已破解, 3=已跑过, 4=重复, 5=未勾选, 6=加载中
         EnabledRole,
         PartiallyCheckedRole,
         ExpandedRole,
@@ -218,6 +219,9 @@ public:
     bool running() const { return m_running; }
     void setRunning(bool r);
 
+    bool loading() const { return m_loading; }
+    void setLoading(bool l);
+
     QString filterChip() const { return m_filterChip; }
     void setFilterChip(const QString& chip);
 
@@ -246,6 +250,7 @@ signals:
     void hideEmptyChanged();
     void hideParentChanged();
     void runningChanged();
+    void loadingChanged();
     void filterChipChanged();
     void searchKeywordChanged();
 
@@ -264,6 +269,7 @@ private:
     bool m_hideEmpty = true;
     bool m_hideParent = false;
     bool m_running = false;
+    bool m_loading = false;
     QString m_filterChip = QStringLiteral("all"); // "all", "pending", "running", "cracked", "ran", "skipped"
     QString m_searchKeyword;
 
