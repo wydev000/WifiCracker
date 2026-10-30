@@ -337,6 +337,20 @@ Rectangle {
                         checked: Math.abs(root.uiScale - 1.5) < 0.01
                         onTriggered: root.uiScaleRequested(1.5)
                     }
+                    Action {
+                        objectName: "scale175Action"
+                        text: qsTr("175%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 1.75) < 0.01
+                        onTriggered: root.uiScaleRequested(1.75)
+                    }
+                    Action {
+                        objectName: "scale200Action"
+                        text: qsTr("200%")
+                        checkable: true
+                        checked: Math.abs(root.uiScale - 2.0) < 0.01
+                        onTriggered: root.uiScaleRequested(2.0)
+                    }
                     MenuSeparator {}
                     Action {
                         objectName: "zoomInAction"

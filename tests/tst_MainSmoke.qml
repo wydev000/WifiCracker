@@ -448,23 +448,31 @@ Item {
             // 3. 验证整体界面缩放及窗口尺寸联动同步
             compare(tm.uiScale, 1.0, "默认界面缩放比例为 1.0 (100%)")
             compare(win.width, 1200, "100% 缩放下基准宽度为 1200")
-            compare(win.height, 780, "100% 缩放下基准高度为 780")
+            compare(win.height, 790, "100% 缩放下基准高度为 790")
             tm.zoomIn()
             verify(Math.abs(tm.uiScale - 1.05) < 0.01, "放大一级至 105%")
             compare(win.width, 1260, "放大至 105% 时窗口宽度同步缩放至 1260")
-            compare(win.height, 819, "放大至 105% 时窗口高度同步缩放至 819")
+            compare(win.height, 830, "放大至 105% 时窗口高度同步缩放至 830")
             tm.zoomOut()
             verify(Math.abs(tm.uiScale - 1.0) < 0.01, "缩小一级至 100%")
             compare(win.width, 1200, "缩小至 100% 时窗口宽度同步恢复 1200")
-            compare(win.height, 780, "缩小至 100% 时窗口高度同步恢复 780")
+            compare(win.height, 790, "缩小至 100% 时窗口高度同步恢复 790")
             tm.zoomOut()
             verify(Math.abs(tm.uiScale - 0.95) < 0.01, "缩小一级至 95%")
             compare(win.width, 1140, "缩小至 95% 时窗口宽度同步缩放至 1140")
-            compare(win.height, 741, "缩小至 95% 时窗口高度同步缩放至 741")
+            compare(win.height, 751, "缩小至 95% 时窗口高度同步缩放至 751")
             tm.resetZoom()
             compare(tm.uiScale, 1.0, "重置缩放至 100%")
             compare(win.width, 1200, "重置后窗口宽度恢复 1200")
-            compare(win.height, 780, "重置后窗口高度恢复 780")
+            compare(win.height, 790, "重置后窗口高度恢复 790")
+
+            // 验证 200% 缩放上限
+            tm.uiScale = 2.0
+            compare(win.width, 2400, "200% 缩放下主窗口宽度为 2400")
+            compare(win.height, 1580, "200% 缩放下主窗口高度为 1580")
+            tm.zoomIn()
+            verify(Math.abs(tm.uiScale - 2.0) < 0.01, "已达 200% 上限，继续放大不应超出 2.0")
+            tm.resetZoom()
 
             // 4. 验证独立可移动非模态主题设置窗口（支持 toggleFloating 切换开闭）
             const themeWin = findByName(win, "themeWindow")

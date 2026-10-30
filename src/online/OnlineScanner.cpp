@@ -20,7 +20,7 @@ QString OnlineScanner::locationHint()
     // 照抄 NeTools 的 LOCATION_PERMISSION_HINT
     return QStringLiteral("Windows 位置服务未开启，netsh 无法访问 WLAN 信息。"
                           "请按 Win+R，粘贴 ms-settings:privacy-location 回车，"
-                          "打开「位置服务」后重试。");
+                          "打开「定位服务」和「允许应用访问位置」后重试。");
 }
 
 OnlineInterfacesResult OnlineScanner::interfaces()

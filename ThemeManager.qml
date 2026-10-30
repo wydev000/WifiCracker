@@ -21,7 +21,7 @@ import QtQuick
  *   -2 ~ +3 (0 为标准默认)
  *
  * 整体缩放 (uiScale):
- *   0.8 ~ 1.5 (1.0 为 100%)
+ *   0.75 ~ 2.0 (1.0 为 100%)
  */
 QtObject {
     id: manager
@@ -166,7 +166,7 @@ QtObject {
         { delta:  6, name: "+6px" }
     ]
 
-    // ---- 整体缩放控制（步长细化为 5%，范围 75% ~ 150%）----
+    // ---- 整体缩放控制（步长细化为 5%，范围 75% ~ 200%）----
     readonly property var uiScaleOptions: [
         { scale: 0.75, name: "75%" },
         { scale: 0.80, name: "80%" },
@@ -183,11 +183,21 @@ QtObject {
         { scale: 1.35, name: "135%" },
         { scale: 1.40, name: "140%" },
         { scale: 1.45, name: "145%" },
-        { scale: 1.50, name: "150%" }
+        { scale: 1.50, name: "150%" },
+        { scale: 1.55, name: "155%" },
+        { scale: 1.60, name: "160%" },
+        { scale: 1.65, name: "165%" },
+        { scale: 1.70, name: "170%" },
+        { scale: 1.75, name: "175%" },
+        { scale: 1.80, name: "180%" },
+        { scale: 1.85, name: "185%" },
+        { scale: 1.90, name: "190%" },
+        { scale: 1.95, name: "195%" },
+        { scale: 2.00, name: "200%" }
     ]
 
     function zoomIn() {
-        var s = Math.min(1.50, Math.round((uiScale + 0.05) * 100) / 100);
+        var s = Math.min(2.00, Math.round((uiScale + 0.05) * 100) / 100);
         uiScale = s;
     }
 

@@ -10,7 +10,7 @@ ApplicationWindow {
     visible: true
     // 窗口尺寸使用纯 QML 声明式响应式绑定：随缩放比例自动等比缩放
     width: Math.round(1200 * themeManager.uiScale)
-    height: Math.round(780 * themeManager.uiScale)
+    height: Math.round(790 * themeManager.uiScale)
     minimumWidth: Math.round(1160 * themeManager.uiScale)
     minimumHeight: Math.round(620 * themeManager.uiScale)
     // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放

@@ -22,6 +22,7 @@ Item {
     property bool running: false
     property bool paused: false
     property bool isAdmin: true
+    property bool needLocationPermission: false
     property string progressInfo: qsTr("进度 0/0")
     property string resultInfo: qsTr("已猜中 0 个")
 
@@ -222,8 +223,9 @@ Item {
     OnlineScanBridge {
         id: scanBridge
         onInterfacesReady: (maps, errorText, locationPermission) => {
+            root.needLocationPermission = locationPermission;
             if (locationPermission)
-                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2);
+                root.appendLog(qsTr("[警告] 系统位置权限受限，需开启「定位服务」和「允许应用访问位置」，请前往 ms-settings:privacy-location 开启"), 2);
             if (errorText !== "") {
                 root.appendLog(qsTr("[错误] 网卡刷新失败：") + errorText, 3);
                 return;
@@ -246,7 +248,9 @@ Item {
         }
         onNetworksReady: (maps, errorText, locationPermission) => {
             if (locationPermission)
-                root.appendLog(qsTr("[警告] 系统位置服务关闭，扫描可能无结果，请前往 ms-settings:privacy-location 开启"), 2);
+                root.needLocationPermission = true;
+            if (locationPermission)
+                root.appendLog(qsTr("[警告] 系统位置权限受限，需开启「定位服务」和「允许应用访问位置」，请前往 ms-settings:privacy-location 开启"), 2);
             if (errorText !== "") {
                 root.appendLog(qsTr("[错误] WiFi 扫描失败：") + errorText, 3);
                 return;
@@ -552,8 +556,8 @@ Item {
             }
         }
 
-        // 提示行：灰色说明 + 右侧非管理员徽标（只在 WiFi 页显示；
-        // 非管理员徽标仅警告不拦截，只占行尾一小块）
+        // 提示行：灰色说明 + 右侧位置服务提示徽标（只在 WiFi 页显示；
+        // 检测到未开启位置服务时显示黄色警告徽标，点击可直接打开系统设置）
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
@@ -566,23 +570,42 @@ Item {
                 wrapMode: Text.WordWrap
             }
             Rectangle {
-                visible: !root.isAdmin
-                Layout.preferredHeight: 24
-                Layout.preferredWidth: adminBadgeLabel.implicitWidth + 20
+                id: locationBadge
+                visible: root.needLocationPermission
+                Layout.preferredHeight: locationBadgeCol.implicitHeight + 10
+                Layout.preferredWidth: locationBadgeCol.implicitWidth + 20
                 Layout.alignment: Qt.AlignVCenter
                 radius: root.themeManager.radiusSmall
                 color: Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.14)
-                Label {
-                    id: adminBadgeLabel
+                border.width: 1
+                border.color: Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.35)
+
+                ColumnLayout {
+                    id: locationBadgeCol
                     anchors.centerIn: parent
-                    text: qsTr("非管理员：连接可能失败")
-                    color: root.themeManager.warning
-                    font.pixelSize: root.themeManager.fontSize(12)
-                    ToolTip.text: qsTr("扫描可用，但连接可能失败；需管理员权限才稳")
-                    ToolTip.visible: adminBadgeHover.hovered
-                    ToolTip.delay: 600
-                    HoverHandler {
-                        id: adminBadgeHover
+                    spacing: 2
+
+                    Label {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: qsTr("需开启「定位服务」和「允许应用访问位置」")
+                        color: root.themeManager.warning
+                        font.pixelSize: root.themeManager.fontSize(11)
+                        font.bold: true
+                    }
+                }
+
+                ToolTip.text: qsTr("Windows 要求同时开启「定位服务」和「允许应用访问位置」才能获取无线网卡与 Wi-Fi 列表；点击直接打开系统位置设置")
+                ToolTip.visible: locationBadgeHover.hovered
+                ToolTip.delay: 400
+
+                HoverHandler {
+                    id: locationBadgeHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    onTapped: {
+                        Qt.openUrlExternally("ms-settings:privacy-location");
                     }
                 }
             }

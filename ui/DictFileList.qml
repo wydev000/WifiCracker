@@ -127,10 +127,10 @@ ColumnLayout {
             text: qsTr("+ 文件")
             flat: true
             font.pixelSize: root.themeManager.fontSize(11)
-            implicitWidth: 44
-            implicitHeight: 20
-            leftPadding: 2
-            rightPadding: 2
+            leftPadding: 6
+            rightPadding: 6
+            topPadding: 2
+            bottomPadding: 2
             Layout.fillHeight: true
             enabled: !root.running
             ToolTip.text: qsTr("添加字典文件")
@@ -143,10 +143,10 @@ ColumnLayout {
             text: qsTr("+ 目录")
             flat: true
             font.pixelSize: root.themeManager.fontSize(11)
-            implicitWidth: 44
-            implicitHeight: 20
-            leftPadding: 2
-            rightPadding: 2
+            leftPadding: 6
+            rightPadding: 6
+            topPadding: 2
+            bottomPadding: 2
             Layout.fillHeight: true
             enabled: !root.running
             ToolTip.text: qsTr("添加整个目录（按选项递归与扩展名过滤）")
@@ -159,10 +159,10 @@ ColumnLayout {
             text: qsTr("清空")
             flat: true
             font.pixelSize: root.themeManager.fontSize(11)
-            implicitWidth: 40
-            implicitHeight: 20
-            leftPadding: 2
-            rightPadding: 2
+            leftPadding: 6
+            rightPadding: 6
+            topPadding: 2
+            bottomPadding: 2
             Layout.fillHeight: true
             // 用 ListView.count（NOTIFY 属性）而非 model.rowCount() 函数调用：
             // 后者无变更通知，绑定只求值一次，增删行后按钮状态永远不刷新。

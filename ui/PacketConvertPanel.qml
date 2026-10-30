@@ -534,10 +534,10 @@ ColumnLayout {
                         text: qsTr("+ 文件")
                         flat: true
                         font.pixelSize: root.themeManager.fontSize(11)
-                        implicitWidth: 44
-                        implicitHeight: 20
-                        leftPadding: 2
-                        rightPadding: 2
+                        leftPadding: 6
+                        rightPadding: 6
+                        topPadding: 2
+                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running
                         ToolTip.text: qsTr("添加抓包/哈希文件")
@@ -550,10 +550,10 @@ ColumnLayout {
                         text: qsTr("+ 目录")
                         flat: true
                         font.pixelSize: root.themeManager.fontSize(11)
-                        implicitWidth: 44
-                        implicitHeight: 20
-                        leftPadding: 2
-                        rightPadding: 2
+                        leftPadding: 6
+                        rightPadding: 6
+                        topPadding: 2
+                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running
                         ToolTip.text: qsTr("添加包含抓包/哈希文件的目录")
@@ -566,10 +566,10 @@ ColumnLayout {
                         text: qsTr("清空")
                         flat: true
                         font.pixelSize: root.themeManager.fontSize(11)
-                        implicitWidth: 40
-                        implicitHeight: 20
-                        leftPadding: 2
-                        rightPadding: 2
+                        leftPadding: 6
+                        rightPadding: 6
+                        topPadding: 2
+                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running && convertListView.count > 0
                         ToolTip.text: qsTr("清空本列表")

@@ -132,9 +132,11 @@ Rectangle {
                 Button {
                     text: root.dictionaryModel.allEnabled ? qsTr("全不选") : qsTr("全选")
                     flat: true
-                    implicitWidth: 60
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.highlight: root.themeManager.accent
                     objectName: "selectAllDictButton"
                     Layout.fillHeight: true
@@ -146,7 +148,7 @@ Rectangle {
                 }
 
                 ToolSeparator {
-                    implicitHeight: 22
+                    implicitHeight: 20
                     Layout.fillHeight: true
                 }
 
@@ -154,9 +156,11 @@ Rectangle {
                 Button {
                     text: qsTr("+ 文件")
                     flat: true
-                    implicitWidth: 56
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.highlight: root.themeManager.accent
                     objectName: "addDictButton"
                     Layout.fillHeight: true
@@ -169,9 +173,11 @@ Rectangle {
                 Button {
                     text: qsTr("+ 目录")
                     flat: true
-                    implicitWidth: 56
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.highlight: root.themeManager.accent
                     objectName: "addDictFolderButton"
                     Layout.fillHeight: true
@@ -190,9 +196,11 @@ Rectangle {
                 Button {
                     text: qsTr("+ 内置")
                     flat: true
-                    implicitWidth: 56
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.highlight: root.themeManager.accent
                     objectName: "addDefaultDictButton"
                     Layout.fillHeight: true
@@ -205,9 +213,11 @@ Rectangle {
                 Button {
                     text: qsTr("清空")
                     flat: true
-                    implicitWidth: 52
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.buttonText: root.themeManager.textSecondary
                     objectName: "clearDictButton"
                     Layout.fillHeight: true
@@ -222,9 +232,11 @@ Rectangle {
                 Button {
                     text: qsTr("⟳ 刷新")
                     flat: true
-                    implicitWidth: 66
-                    implicitHeight: 22
-                    padding: 4
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
                     palette.buttonText: root.themeManager.textSecondary
                     objectName: "refreshDictButton"
                     Layout.fillHeight: true
@@ -236,7 +248,7 @@ Rectangle {
                 }
 
                 ToolSeparator {
-                    implicitHeight: 22
+                    implicitHeight: 20
                     Layout.fillHeight: true
                 }
 
@@ -244,9 +256,11 @@ Rectangle {
                 Button {
                     text: qsTr("▲")
                     flat: true
-                    implicitWidth: 24
-                    implicitHeight: 22
-                    padding: 3
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 4
+                    rightPadding: 4
+                    topPadding: 2
+                    bottomPadding: 2
                     objectName: "moveUpDictButton"
                     enabled: !root.running && dictView.currentIndex > 0
                     ToolTip.text: qsTr("上移所选字典（调整破解顺序）")
@@ -257,9 +271,11 @@ Rectangle {
                 Button {
                     text: qsTr("▼")
                     flat: true
-                    implicitWidth: 24
-                    implicitHeight: 22
-                    padding: 3
+                    font.pixelSize: root.themeManager.fontSize(11)
+                    leftPadding: 4
+                    rightPadding: 4
+                    topPadding: 2
+                    bottomPadding: 2
                     objectName: "moveDownDictButton"
                     enabled: !root.running && dictView.currentIndex >= 0 && dictView.currentIndex < root.dictionaryModel.rowCount() - 1
                     ToolTip.text: qsTr("下移所选字典（调整破解顺序）")

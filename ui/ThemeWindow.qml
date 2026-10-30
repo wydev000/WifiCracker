@@ -12,7 +12,7 @@ import WifiTools
  * 1. 窗口居中弹出于主窗口正中央，完全非模态，不阻塞主窗口操作，边调边看即时反馈
  * 2. 现代无边框圆角设计，鼠标按住窗口任意空白区域均可平滑拖动到桌面任意位置
  * 3. 适度加宽至 620px，所有设置一屏完整展开，无任何滚动条偏移或内容裁切
- * 4. 显式工程标尺刻度：字体大小（-3px ~ +6px 共 10 档）、缩放（75% ~ 150%，5% 细粒度）
+ * 4. 显式工程标尺刻度：字体大小（-3px ~ +6px 共 10 档）、缩放（75% ~ 200%，5% 细粒度）
  */
 Window {
     id: winRoot
@@ -658,8 +658,8 @@ Window {
                                         Item {
                                             property real tickRatio: index / (winRoot.themeManager.uiScaleOptions.length - 1)
                                             property real tickX: tickRatio * scaleRulerBar.width
-                                            // 主刻度：75%(0), 100%(5), 125%(10), 150%(15)
-                                            property bool isMajor: (index === 0 || index === 5 || index === 10 || index === 15)
+                                            // 主刻度：75%(0), 100%(5), 125%(10), 150%(15), 175%(20), 200%(25)
+                                            property bool isMajor: (index % 5 === 0)
                                             // 十刻度
                                             property bool isMedium: (!isMajor && index % 2 === 1)
                                             x: tickX - (isMajor ? 1.5 : 0.5)
@@ -755,9 +755,12 @@ Window {
                                             { index: 0, text: "75%" },
                                             { index: 5, text: "100% (默认)" },
                                             { index: 10, text: "125%" },
-                                            { index: 15, text: "150%" }
+                                            { index: 15, text: "150%" },
+                                            { index: 20, text: "175%" },
+                                            { index: 25, text: "200%" }
                                         ]
                                         Item {
+                                            required property var modelData
                                             property real tickRatio: modelData.index / (winRoot.themeManager.uiScaleOptions.length - 1)
                                             property real tickX: tickRatio * parent.width
                                             x: tickX - width / 2
