@@ -20,6 +20,18 @@ Button {
     property string variant: "secondary"
     property int customRadius: themeManager.radiusSmall
 
+    // 核心实心操作色：既然前景在亮暗模式下均为 #FFFFFF，背景在亮暗模式下亦保持完全一致
+    readonly property color solidDangerColor: "#C62828"
+    readonly property color solidDangerHover: "#D32F2F"
+    readonly property color solidDangerDown: "#B71C1C"
+
+    readonly property color solidPrimaryColor: {
+        let idx = Math.max(0, Math.min(control.themeManager.themeColor, control.themeManager.colorPresets.length - 1));
+        return control.themeManager.colorPresets[idx].light;
+    }
+    readonly property color solidPrimaryHover: Qt.lighter(solidPrimaryColor, 1.15)
+    readonly property color solidPrimaryDown: Qt.darker(solidPrimaryColor, 1.20)
+
     implicitHeight: (variant === "primary" || variant === "start" || variant === "scan" ||
                      variant === "danger" || variant === "stop" || variant === "cancel") ? 26 : 24
     leftPadding: (variant === "outline" || variant === "tool" || variant === "clear") ? 8 : 10
@@ -31,32 +43,32 @@ Button {
                      variant === "danger" || variant === "stop")
                     ? control.themeManager.fontSize(12)
                     : control.themeManager.fontSize(11)
-    font.weight: (variant === "primary" || variant === "start" || variant === "scan" ||
-                  variant === "danger" || variant === "stop")
-                 ? Font.Bold
-                 : Font.Medium
+    font.weight: Font.DemiBold
 
     contentItem: Text {
         text: control.text
         font: control.font
-        opacity: control.enabled ? 1.0 : 0.40
+        // 保持 1.0 不透明度，依赖明确的高对比度色值呈现禁用态，避免文字过淡看不清
+        opacity: 1.0
         color: {
-            if (!control.enabled)
-                return control.themeManager.textDisabled;
+            if (!control.enabled) {
+                // 优化禁用文本的高对比度可读性：亮色模式下使用加深灰 #666666，暗色模式下使用明灰 #A0A0A0
+                return control.themeManager.isDark ? "#A0A0A0" : "#666666";
+            }
             if (control.variant === "primary" || control.variant === "start" || control.variant === "scan" ||
                 control.variant === "danger" || control.variant === "stop" || control.variant === "cancel") {
                 return "#FFFFFF";
             }
             if (control.variant === "clear") {
-                return control.hovered ? control.themeManager.error : control.themeManager.textPrimary;
+                return control.hovered ? control.themeManager.error : (control.themeManager.isDark ? "#E6E1E5" : "#1C1B1F");
             }
             if (control.variant === "warning" || control.variant === "pause") {
-                return control.hovered ? control.themeManager.warning : control.themeManager.textPrimary;
+                return control.hovered ? control.themeManager.warning : (control.themeManager.isDark ? "#E6E1E5" : "#1C1B1F");
             }
             if (control.variant === "outline" || control.variant === "tool" || control.variant === "secondary") {
-                return control.hovered ? control.themeManager.accent : control.themeManager.textPrimary;
+                return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? "#E6E1E5" : "#1C1B1F");
             }
-            return control.hovered ? control.themeManager.accent : control.themeManager.textPrimary;
+            return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? "#E6E1E5" : "#1C1B1F");
         }
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -64,54 +76,57 @@ Button {
     }
 
     background: Rectangle {
-        implicitWidth: 40
+        implicitWidth: 44
         radius: control.customRadius
-        opacity: control.enabled ? 1.0 : 0.55
 
         color: {
+            if (!control.enabled) {
+                // 禁用状态一律不应用彩色背景，采用清晰中性灰底保持轮廓可见
+                if (control.variant === "ghost")
+                    return "transparent";
+                return control.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06);
+            }
             if (control.variant === "primary" || control.variant === "start" || control.variant === "scan") {
                 if (control.down)
-                    return control.themeManager.isDark ? Qt.darker(control.themeManager.accent, 1.25)
-                                                       : Qt.lighter(control.themeManager.accent, 1.15);
+                    return control.solidPrimaryDown;
                 if (control.hovered)
-                    return control.themeManager.isDark ? Qt.lighter(control.themeManager.accent, 1.18)
-                                                       : Qt.darker(control.themeManager.accent, 1.08);
-                return control.themeManager.accent;
+                    return control.solidPrimaryHover;
+                return control.solidPrimaryColor;
             }
             if (control.variant === "danger" || control.variant === "stop" || control.variant === "cancel") {
                 if (control.down)
-                    return Qt.darker(control.themeManager.error, 1.25);
+                    return control.solidDangerDown;
                 if (control.hovered)
-                    return Qt.lighter(control.themeManager.error, 1.18);
-                return control.themeManager.error;
+                    return control.solidDangerHover;
+                return control.solidDangerColor;
             }
             if (control.variant === "warning" || control.variant === "pause") {
                 if (control.down)
                     return control.themeManager.surfaceHover;
                 if (control.hovered)
-                    return control.themeManager.isDark ? Qt.rgba(control.themeManager.warning.r, control.themeManager.warning.g, control.themeManager.warning.b, 0.15)
-                                                       : Qt.rgba(control.themeManager.warning.r, control.themeManager.warning.g, control.themeManager.warning.b, 0.12);
+                    return control.themeManager.isDark ? Qt.rgba(control.themeManager.warning.r, control.themeManager.warning.g, control.themeManager.warning.b, 0.18)
+                                                       : Qt.rgba(control.themeManager.warning.r, control.themeManager.warning.g, control.themeManager.warning.b, 0.15);
                 return control.themeManager.surface;
             }
             if (control.variant === "clear") {
                 if (control.down)
                     return control.themeManager.surfaceHover;
                 if (control.hovered)
-                    return Qt.rgba(control.themeManager.error.r, control.themeManager.error.g, control.themeManager.error.b, 0.08);
+                    return Qt.rgba(control.themeManager.error.r, control.themeManager.error.g, control.themeManager.error.b, 0.10);
                 return control.themeManager.surface;
             }
             if (control.variant === "outline" || control.variant === "tool") {
                 if (control.down)
                     return control.themeManager.surfaceHover;
                 if (control.hovered)
-                    return Qt.rgba(control.themeManager.accent.r, control.themeManager.accent.g, control.themeManager.accent.b, control.themeManager.isDark ? 0.15 : 0.08);
+                    return Qt.rgba(control.themeManager.accent.r, control.themeManager.accent.g, control.themeManager.accent.b, control.themeManager.isDark ? 0.20 : 0.10);
                 return control.themeManager.surface;
             }
             if (control.variant === "ghost") {
                 if (control.down)
                     return control.themeManager.surfaceHover;
                 if (control.hovered)
-                    return Qt.rgba(control.themeManager.textPrimary.r, control.themeManager.textPrimary.g, control.themeManager.textPrimary.b, 0.06);
+                    return Qt.rgba(control.themeManager.textPrimary.r, control.themeManager.textPrimary.g, control.themeManager.textPrimary.b, 0.08);
                 return "transparent";
             }
             // default: "secondary"
@@ -123,21 +138,26 @@ Button {
         }
 
         border.width: {
+            if (control.variant === "ghost")
+                return 0;
+            if (!control.enabled)
+                return 1;
             if (control.variant === "primary" || control.variant === "start" || control.variant === "scan" ||
-                control.variant === "danger" || control.variant === "stop" || control.variant === "cancel" ||
-                control.variant === "ghost")
+                control.variant === "danger" || control.variant === "stop" || control.variant === "cancel")
                 return 0;
             return 1;
         }
 
         border.color: {
+            if (!control.enabled)
+                return control.themeManager.isDark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.12);
             if (control.variant === "clear")
-                return control.hovered ? control.themeManager.error : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.05));
+                return control.hovered ? control.themeManager.error : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.15));
             if (control.variant === "outline" || control.variant === "tool")
-                return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.05));
+                return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.15));
             if (control.variant === "warning" || control.variant === "pause")
                 return control.hovered ? control.themeManager.warning : control.themeManager.border;
-            return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.05));
+            return control.hovered ? control.themeManager.accent : (control.themeManager.isDark ? control.themeManager.border : Qt.darker(control.themeManager.border, 1.15));
         }
     }
 }

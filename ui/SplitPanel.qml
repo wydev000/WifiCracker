@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 字典拆分面板（PLAN-DICT-TOOLS-PHASE2 §4.5）。
 // 按份数 / 按每份大小两种方式（visible 切换）；多文件批量时每个文件独立成套分片。
@@ -672,8 +672,9 @@ ColumnLayout {
         objectName: "splitErrorDialog"
         title: qsTr("拆分参数有误")
         modal: true
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 420
         standardButtons: Dialog.Ok
         contentItem: Loader {

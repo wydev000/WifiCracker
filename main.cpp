@@ -62,8 +62,8 @@ static void enableDwmWindowShadow(QWindow* window)
 
 using namespace wifitools;
 
-#ifndef WIFITOOLS_VERSION
-#define WIFITOOLS_VERSION "0.0.0-dev"
+#ifndef WIFICRACKER_VERSION
+#define WIFICRACKER_VERSION "0.0.0-dev"
 #endif
 
 int main(int argc, char* argv[])
@@ -72,10 +72,11 @@ int main(int argc, char* argv[])
     qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
 
     QGuiApplication app(argc, argv);
-    app.setOrganizationName(QStringLiteral("WifiTools"));
-    app.setApplicationName(QStringLiteral("WifiTools"));
+    app.setOrganizationName(QStringLiteral("WifiCracker"));
+    app.setApplicationName(QStringLiteral("WifiCracker"));
+    app.setApplicationDisplayName(QStringLiteral("Wifi 破解者"));
     // 版本号来自 CMake 的 project(VERSION)（唯一真源）；QML 侧读 Qt.application.version
-    app.setApplicationVersion(QString::fromLatin1(WIFITOOLS_VERSION));
+    app.setApplicationVersion(QString::fromLatin1(WIFICRACKER_VERSION));
     // 资源路径 :/app.ico 由 CMake 的 qt_add_resources(BASE assets) 固定（见根
     // CMakeLists.txt 注释）——别只改成 ":/assets/app.ico" 对齐现状，那样下次再挪
     // 源文件又会静默失配；tests/test_resources.cpp 会盯着这个路径。
@@ -84,7 +85,7 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
 
     // 获取 AppConfig 单例（由 QML 引擎构造并拥有）
-    auto* appConfig = engine.singletonInstance<AppConfig*>("WifiTools", "AppConfig");
+    auto* appConfig = engine.singletonInstance<AppConfig*>("WifiCracker", "AppConfig");
 
     // 加载应用配置
     const auto configPath =
@@ -101,7 +102,7 @@ int main(int argc, char* argv[])
     HcxHash2Cap::setToolPath(hcxDir / "hcxhash2cap.exe");
     HashcatRunner::setToolPath(PathUtils::toPath(appConfig->hashcatTool()));
 
-    engine.loadFromModule("WifiTools", "Main");
+    engine.loadFromModule("WifiCracker", "Main");
 
 #ifdef Q_OS_WINDOWS
     // 主窗口创建后再挂 DWM 阴影：winId 在窗口创建前无效。

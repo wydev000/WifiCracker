@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # 版本号唯一真源：main.cpp 用它设置 QCoreApplication::applicationVersion，
 # QML 侧经 Qt.application.version 读取（主窗口标题、关于对话框、更新日志对话框），
 # dev_tools/build-package.ps1 也从这里解析后传给 makensis（installer.nsi 的 VERSION）。
-project(WifiTools
+project(WifiCracker
     VERSION 0.8
     LANGUAGES CXX RC
 )
@@ -18,7 +18,7 @@ qt_standard_project_setup(REQUIRES 6.11)
 # ---------------------------------------------------------------------------
 # 源码列表
 # ---------------------------------------------------------------------------
-set(WIFITOOLS_LIB_SOURCES
+set(WIFICRACKER_LIB_SOURCES
     # Phase 1: 基础层
     src/crypto/CryptoUtils.cpp
     src/model/Hc22000Record.cpp
@@ -80,15 +80,15 @@ set(WIFITOOLS_LIB_SOURCES
 )
 
 # 核心库（供主程序与测试共用）
-qt_add_library(wifitools_lib STATIC)
-target_link_libraries(wifitools_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
-target_compile_definitions(wifitools_lib PUBLIC WIFITOOLS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+qt_add_library(wificracker_lib STATIC)
+target_link_libraries(wificracker_lib PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+target_compile_definitions(wificracker_lib PUBLIC WIFICRACKER_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # QML 模块（静态库共享，测试二进制也能链接）
 # SOURCES 必须列出所有含 QML_ELEMENT 宏的 C++ 源文件（含头文件），
 # 这样 CMake 才能生成正确的类型注册代码（含必要的头文件 include）
-qt_add_qml_module(wifitools_lib
-    URI WifiTools
+qt_add_qml_module(wificracker_lib
+    URI WifiCracker
     QML_FILES
         Main.qml
         ThemeManager.qml
@@ -133,7 +133,7 @@ qt_add_qml_module(wifitools_lib
         ui/ThemeWindow.qml
     SOURCES
 
-        ${WIFITOOLS_LIB_SOURCES}
+        ${WIFICRACKER_LIB_SOURCES}
         src/config/AppConfig.h
         src/pipeline/PipelineRunner.h
         src/pipeline/RestTimerController.h
@@ -189,7 +189,7 @@ qt_add_qml_module(wifitools_lib
 )
 
 # 让生成的 QML 类型注册代码能通过 __has_include(<Xxx.h>) 找到头文件
-target_include_directories(wifitools_lib PUBLIC
+target_include_directories(wificracker_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/config
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pipeline
@@ -201,11 +201,11 @@ target_include_directories(wifitools_lib PUBLIC
 )
 
 
-target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
+target_link_libraries(wificracker_lib PUBLIC Qt6::Quick)
 
 # 更新日志：随程序打包，"帮助 → 更新日志"对话框直接渲染这份 md。
 #
-# 资源要注册进**每个**可执行文件，不能挂在 wifitools_lib 上：资源初始化靠的是目标内
+# 资源要注册进**每个**可执行文件，不能挂在 wificracker_lib 上：资源初始化靠的是目标内
 # 的全局构造函数，静态库里的资源不会自动被链接进最终 exe（实测主程序与 QML 测试
 # 进程都读不到 :/CHANGELOG.md）。所以主程序（此处）与测试程序（tests/CMakeLists.txt）
 # 各自注册一次，BASE 相同 → 两边都是 :/CHANGELOG.md，QML 侧无需区分。
@@ -214,38 +214,40 @@ target_link_libraries(wifitools_lib PUBLIC Qt6::Quick)
 #      QT_RESOURCE_ALIAS），所以 tests/ 下那份写的是 ../CHANGELOG.md。
 #   2. 别用 ALIAS：ALIAS 只替换**文件名**，源目录层级仍会保留。想让路径与源目录无关要用 BASE。
 #   3. 输出名要区分：Qt 按输出名生成 qrc_<name>.cpp，同名会撞同一条生成路径。
-set(WIFITOOLS_CHANGELOG_RES PREFIX "/" BASE "${CMAKE_SOURCE_DIR}")
+set(WIFICRACKER_CHANGELOG_RES PREFIX "/" BASE "${CMAKE_SOURCE_DIR}")
 
-qt_add_executable(WifiTools main.cpp assets/app.rc)
-qt_add_resources(WifiTools "wifitools_changelog_app"
-    ${WIFITOOLS_CHANGELOG_RES}
+
+qt_add_executable(WifiCracker main.cpp assets/app.rc)
+qt_add_resources(WifiCracker "wificracker_changelog_app"
+    ${WIFICRACKER_CHANGELOG_RES}
     FILES CHANGELOG.md
 )
-target_link_libraries(WifiTools PRIVATE wifitools_lib wifitools_libplugin)
-target_compile_definitions(WifiTools PRIVATE WIFITOOLS_VERSION="${PROJECT_VERSION}")
+target_link_libraries(WifiCracker PRIVATE wificracker_lib wificracker_libplugin)
+target_compile_definitions(WifiCracker PRIVATE WIFICRACKER_VERSION="${PROJECT_VERSION}")
 
 # 无边框窗口 DWM 系统阴影（main.cpp 的 enableDwmWindowShadow）：dwmapi + Win32 缺一不可
 if(WIN32)
-    target_link_libraries(WifiTools PRIVATE dwmapi)
+    target_link_libraries(WifiCracker PRIVATE dwmapi)
 endif()
 
 # 强制 GUI 子系统（无控制台黑窗口）
-set_target_properties(WifiTools PROPERTIES WIN32_EXECUTABLE TRUE)
+set_target_properties(WifiCracker PROPERTIES WIN32_EXECUTABLE TRUE)
 
 # 应用图标（窗口/资源；exe 自带的 PE 图标由 assets/app.rc 提供）
 # 用 BASE 把资源路径钉成 :/app.ico（main.cpp 里写的就是这个），不随源文件挪动而变。
 # 别用 ALIAS —— 它只替换文件名，`FILES assets/app.ico` 会注册成 :/assets/app.ico，
 # 与代码里的路径对不上，QIcon 静默变空（窗口/任务栏图标就没了，且不报任何错）。
-set(WIFITOOLS_ICON_RES PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+set(WIFICRACKER_ICON_RES PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 
-qt_add_resources(WifiTools "wifitools_icons"
-    ${WIFITOOLS_ICON_RES}
+
+qt_add_resources(WifiCracker "wificracker_icons"
+    ${WIFICRACKER_ICON_RES}
     FILES assets/app.ico
 )
 
 # windres/llvm-windres 以构建目录为 CWD 编译 .rc，需 -I 定位 app.ico
 if(WIN32)
-    target_compile_options(WifiTools PRIVATE
+    target_compile_options(WifiCracker PRIVATE
         "$<$<COMPILE_LANGUAGE:RC>:-I${CMAKE_SOURCE_DIR}/assets>"
     )
 endif()
@@ -268,12 +270,12 @@ endif()
 
 set(APP_BIN_DIR "${CMAKE_SOURCE_DIR}/app/${_app_toolchain}/${_app_build_type}" CACHE INTERNAL "所有可执行文件统一输出目录")
 
-set_target_properties(WifiTools PROPERTIES
+set_target_properties(WifiCracker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${APP_BIN_DIR}"
 )
 
 # 构建完成时，自动将 tools/ 外部工具与 defaults/ 默认资源同步到二进制目录
-add_custom_command(TARGET WifiTools POST_BUILD
+add_custom_command(TARGET WifiCracker POST_BUILD
     COMMAND ${CMAKE_COMMAND}
         -DSRC_ROOT="${CMAKE_SOURCE_DIR}"
         -DAPP_BIN_DIR="${APP_BIN_DIR}"
@@ -319,14 +321,14 @@ if(WIN32)
     # 独立 deploy target：ninja deploy
     # --qmldir 指定 QML 源码目录，windeployqt 才会复制 QtQuick/Controls 等 QML 模块
     add_custom_target(deploy
-        COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --qmldir "${CMAKE_SOURCE_DIR}" "$<TARGET_FILE:WifiTools>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:WifiTools>"
+        COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --qmldir "${CMAKE_SOURCE_DIR}" "$<TARGET_FILE:WifiCracker>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:WifiCracker>"
         COMMAND ${CMAKE_COMMAND}
             -DSRC_ROOT="${CMAKE_SOURCE_DIR}"
             -DAPP_BIN_DIR="${APP_BIN_DIR}"
             -P "${CMAKE_SOURCE_DIR}/cmake/DeployAssets.cmake"
         COMMENT "Deploying Qt runtime DLLs, tools, and default assets to ${APP_BIN_DIR}"
-        DEPENDS WifiTools
+        DEPENDS WifiCracker
         VERBATIM
     )
 endif()

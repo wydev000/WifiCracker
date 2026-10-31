@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 字典过滤面板（PLAN-DICT-TOOLS-PHASE2 §4.3）。
 // 左列字典列表 + 右列 DictResultPane（选项/结果预览/日志）；底栏与去重页同构。
@@ -308,7 +308,6 @@ ColumnLayout {
             SplitView.fillWidth: true
             SplitView.minimumWidth: 320
             SplitView.fillHeight: true
-            height: parent.height
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -335,7 +334,6 @@ ColumnLayout {
             SplitView.minimumWidth: 280
             SplitView.maximumWidth: 650
             SplitView.fillHeight: true
-            height: parent.height
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -771,8 +769,9 @@ ColumnLayout {
         objectName: "filterErrorDialog"
         title: qsTr("过滤参数有误")
         modal: true
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 420
         standardButtons: Dialog.Ok
         contentItem: Loader {

@@ -3,8 +3,8 @@
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 
-!define APPNAME "WifiTools"
-!define PRODUCT "WifiTools"
+!define APPNAME "WifiCracker"
+!define PRODUCT "WifiCracker"
 ; 版本号由 dev_tools/build-package.ps1 以 /DVERSION=<版本> 传入（从 CMakeLists.txt
 ; 的 project(VERSION) 解析而来，CMake 是唯一真源）。这里**不**写版本字面量：
 ; 缺参数时用 0.0.0-unset，产出文件名会明显不对，不会出现"悄悄打错版本"。
@@ -22,10 +22,10 @@
 ; 产物位置只由脚本决定，与本文件放在哪无关。
 ; 下面的兜底值是"从项目根手工跑 makensis dev_tools\installer.nsi"用的。
 !ifndef OUTFILE
-  !define OUTFILE "..\dist\WifiTools-v${VERSION}-clang-release-setup.exe"
+  !define OUTFILE "..\dist\WifiCracker-v${VERSION}-clang-release-setup.exe"
 !endif
 !ifndef STAGING
-  !define STAGING "..\dist\staging\WifiTools"
+  !define STAGING "..\dist\staging\WifiCracker"
 !endif
 !ifndef APPICON
   !define APPICON "..\assets\app.ico"
@@ -46,7 +46,7 @@ SetCompressorDictSize 64
 VIProductVersion "${VIVERSION}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "${APPNAME} - WiFi 握手包批量破解工具安装程序"
+VIAddVersionKey "FileDescription" "${APPNAME} - Wifi 破解者安装程序"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" ""
 
@@ -57,7 +57,7 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 
-!define MUI_FINISHPAGE_RUN "$INSTDIR\WifiTools.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\WifiCracker.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "立即运行 ${APPNAME}"
 !insertmacro MUI_PAGE_FINISH
 
@@ -79,8 +79,8 @@ Section "-${APPNAME}" SEC_MAIN
     ; 卸载信息（HKCU，免管理员权限）
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayName" "${APPNAME}"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "Publisher" "WifiTools"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayIcon" "$INSTDIR\WifiTools.exe"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "Publisher" "WifiCracker"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayIcon" "$INSTDIR\WifiCracker.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "InstallLocation" "$INSTDIR"
@@ -90,8 +90,8 @@ Section "-${APPNAME}" SEC_MAIN
 
     ; 快捷方式
     CreateDirectory "$SMPROGRAMS\${APPNAME}"
-    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\WifiTools.exe"
-    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\WifiTools.exe"
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\WifiCracker.exe"
+    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\WifiCracker.exe"
 SectionEnd
 
 ; ---------------------------------------------------------------------------

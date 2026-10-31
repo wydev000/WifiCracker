@@ -172,9 +172,9 @@ public:
     QVariantMap onlineGuessParams() const { return m_onlineGuessParams; }
     void setOnlineGuessParams(const QVariantMap& v);
 
-    /// 用默认值填充（工作目录 = 我的文档/WifiTools，避开 OneDrive 重定向）
+    /// 用默认值填充（工作目录 = 我的文档/WifiCracker，避开 OneDrive 重定向）
     Q_INVOKABLE void resetDefaults();
-    /// 默认工作目录（Documents/WifiTools）
+    /// 默认工作目录（Documents/WifiCracker）
     Q_INVOKABLE QString defaultWorkDir() const;
 
     /// 确保输出目录（outFile 所在目录）存在，返回目录路径

@@ -57,7 +57,7 @@ inline std::string makeProfileName()
 {
     // WithoutBraces 已去掉花括号、保持小写并带连字符，再把连字符一抹取前 20 位。
     const QString hex = QUuid::createUuid().toString(QUuid::WithoutBraces).remove(QLatin1Char('-'));
-    return std::string("WiFiTools-") + hex.left(20).toStdString();
+    return std::string("WiFiCracker-") + hex.left(20).toStdString();
 }
 
 class OnlineProfileGuard {
@@ -220,14 +220,19 @@ private:
     /// marker 的 schema 版本（结构变更时递增，读到不认识的版本就不动）。
     static constexpr int kMarkerSchema = 1;
 
-    /// 唯一名白名单：`^WiFiTools-[0-9a-f]{20}$`（逐字节判定，不引入 <regex>）。
+    /// 唯一名白名单：`^(WiFiCracker|WiFiTools)-[0-9a-f]{20}$`（逐字节判定，不引入 <regex>）。
     static bool isValidProfileName(const std::string& name)
     {
-        constexpr std::string_view prefix = "WiFiTools-";
-        if (name.size() != prefix.size() + 20)
+        constexpr std::string_view prefixCracker = "WiFiCracker-";
+        constexpr std::string_view prefixTools = "WiFiTools-";
+        std::string_view prefix;
+        if (name.size() == prefixCracker.size() + 20 && name.compare(0, prefixCracker.size(), prefixCracker) == 0) {
+            prefix = prefixCracker;
+        } else if (name.size() == prefixTools.size() + 20 && name.compare(0, prefixTools.size(), prefixTools) == 0) {
+            prefix = prefixTools;
+        } else {
             return false;
-        if (name.compare(0, prefix.size(), prefix) != 0)
-            return false;
+        }
         for (size_t i = prefix.size(); i < name.size(); ++i) {
             const unsigned char c = static_cast<unsigned char>(name[i]);
             const bool digit = c >= '0' && c <= '9';

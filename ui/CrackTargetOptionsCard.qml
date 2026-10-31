@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 /**
  * CrackTargetOptionsCard — 跑包目标显示与过滤选项卡片

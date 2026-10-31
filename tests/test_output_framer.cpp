@@ -140,7 +140,7 @@ private slots:
                  50);
         // 盘符 + 长路径 + 中文路径
         QCOMPARE(cacheBuildPercent(QStringLiteral(
-                     "Dictionary cache building C:\\Users\\WY\\Documents\\WifiTools\\"
+                     "Dictionary cache building C:\\Users\\WY\\Documents\\WifiCracker\\"
                      "\xe8\xbd\xac\xe6\x8d\xa2\\huge.txt: 3060000000 bytes (100.00%)")),
                  100);
         QCOMPARE(cacheBuildPercent(QStringLiteral("Dictionary cache built: 67108864 bytes")),
@@ -360,7 +360,7 @@ private slots:
     void testGbkPathCacheProgressStreamsLive()
     {
         const QString gbkPath =
-            QStringLiteral("C:\\Users\\WY\\Documents\\WifiTools\\输出\\big.txt");
+            QStringLiteral("C:\\Users\\WY\\Documents\\WifiCracker\\输出\\big.txt");
         QByteArray stream;
         // 真机形态：先回显含中文路径的横幅（本机 GBK），末尾 \r\n；随后进入缓存
         // 构建期。横幅不可省 —— 它让 [解码] 回退诊断落在横幅里（无害）。若横幅缺席，
@@ -429,7 +429,7 @@ private slots:
     {
         QString src;
         for (int i = 0; i < 300; ++i) {
-            src += QStringLiteral("C:\\Users\\WY\\Documents\\WifiTools\\输出\\字典%1.txt ").arg(i);
+            src += QStringLiteral("C:\\Users\\WY\\Documents\\WifiCracker\\输出\\字典%1.txt ").arg(i);
             src += QString::fromUtf8("\xE4\xB8\xAD\xE6\x96\x87\xEF\xBC\x8C\xE5\xAD\x97\xE7\xAC\xA6");
             src += QLatin1Char('\x80'); // 单字节高位（CP936 欧元符位）
             src += QLatin1Char('\xFF');

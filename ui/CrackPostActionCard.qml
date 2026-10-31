@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 /**
  * CrackPostActionCard — 完成后操作功能卡片

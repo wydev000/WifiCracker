@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 // 可复用列表卡：标题行（左标题 + 右 [+ 文件] [+ 目录] [清空]）+ 表头 + ListView（行高 28）。
 // 行：ModernCheck + 文件名（ElideMiddle、目录带 📁 文件夹标记）+ 大小 + 行内 ✕。

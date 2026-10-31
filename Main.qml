@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 ApplicationWindow {
     id: root
@@ -19,7 +19,7 @@ ApplicationWindow {
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
     // 透明底色：圆角由下方的 windowSurface 画出，四角透出桌面（见下方说明）
     color: "transparent"
-    title: qsTr("WifiTools — WiFi 破解工具 v%1").arg(root.appVersion)
+    title: qsTr("WifiCracker — Wifi 破解者 v%1").arg(root.appVersion)
 
     onClosing: {
         AppConfig.saveDefault();
@@ -28,7 +28,7 @@ ApplicationWindow {
     // 应用版本号（来自 CMake 的 project(VERSION)，经 QCoreApplication::applicationVersion
     // 传进来）。回退值刻意用 "dev" 而非某个数字版本：写死数字必然与真源漂移。
     readonly property string appVersion: Qt.application.version || "dev"
-    // 更新日志资源（qt_add_resources 打进 wifitools_lib，ALIAS 固定为 :/CHANGELOG.md）
+    // 更新日志资源（qt_add_resources 打进 wificracker_lib，ALIAS 固定为 :/CHANGELOG.md）
     readonly property string changelogUrl: "qrc:/CHANGELOG.md"
 
     // ── 主题（Fusion 样式用 palette 定制，无附加属性）──
@@ -967,9 +967,10 @@ ApplicationWindow {
             errorLabel.text = parts.length > 0 ? qsTr("勾选的字典不可用（%1），已全部跳过，请修正后重试").arg(parts.join(qsTr("、"))) : qsTr("请至少勾选一个字典");
         }
 
-        // Qt 6.11 下 Dialog 不会自动居中（打开后落在窗口左上角），显式对父级居中
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        // 显式挂载到 Overlay 并居中，避免在顶层 Window 中因 parent.width 为 NaN 导致弹窗落在左上角
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         background: Rectangle {
             radius: themeManager.radiusLarge
             color: themeManager.surfaceAlt
@@ -1124,8 +1125,9 @@ ApplicationWindow {
         title: qsTr("关于")
         modal: true
         padding: Math.round(16 * themeManager.uiScale)
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         background: Rectangle {
             radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
@@ -1143,7 +1145,7 @@ ApplicationWindow {
                 width: parent.width
                 spacing: Math.round(6 * themeManager.uiScale)
                 Label {
-                    text: qsTr("WifiTools v%1").arg(root.appVersion)
+                    text: qsTr("WifiCracker v%1").arg(root.appVersion)
                     width: parent.width
                     font.bold: true
                     font.pixelSize: Math.round(themeManager.fontSize(16) * themeManager.uiScale)
@@ -1156,7 +1158,7 @@ ApplicationWindow {
                     color: themeManager.textSecondary
                 }
                 Label {
-                    text: qsTr("WiFi 握手包批量破解工具（hashcat 前端）")
+                    text: qsTr("Wifi 破解者（hashcat 前端）")
                     width: parent.width
                     font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
                     color: themeManager.textPrimary
@@ -1464,6 +1466,6 @@ ApplicationWindow {
         ranModel.reload();
         crackedModel.reload();
         refreshWifiStates();
-        logModel.append(qsTr("WifiTools 已启动"), 0);
+        logModel.append(qsTr("WifiCracker 已启动"), 0);
     }
 }

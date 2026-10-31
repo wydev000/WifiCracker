@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 握手包格式转换面板（PLAN-PACKET-TOOL §4–§5.2）。
 // 输入免选（后缀主规则自动推导）+ 同批单格式门禁 + 输出五复选动态矩阵 + 有损三处明示。
@@ -1578,8 +1578,9 @@ ColumnLayout {
         objectName: "packetConvertErrorDialog"
         title: qsTr("转换参数有误")
         modal: true
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 440
         standardButtons: Dialog.Ok
         contentItem: Loader {

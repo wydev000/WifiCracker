@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 /**
  * PostActionCountdownDialog — 任务完成后自动操作 30 秒倒计时确认浮层
@@ -17,7 +17,9 @@ Dialog {
 
     modal: true
     dim: true
-    anchors.centerIn: parent
+    parent: Overlay.overlay ? Overlay.overlay : root
+    x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+    y: Math.round(((parent ? parent.height : root.height) - height) / 2)
     width: 360
     implicitHeight: contentColumn.implicitHeight + 48
     padding: 24

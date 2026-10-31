@@ -454,7 +454,7 @@ private slots:
         QCOMPARE(h.run(cfg), 0);
         QCOMPARE(h.fake.writeCalls.load(), 1);
         const QString profile = h.fake.lastWriteProfile;
-        QVERIFY(profile.startsWith(QStringLiteral("WiFiTools-")));
+        QVERIFY(profile.startsWith(QStringLiteral("WiFiCracker-")));
         QVERIFY(profile != QStringLiteral("TestNet"));
         QCOMPARE(h.fake.lastConnectProfile, profile);
         QCOMPARE(h.fake.lastDeleteProfile, profile);
@@ -469,12 +469,12 @@ private slots:
         auto cfg = baseConfig(h.dir, {"pw-11111"});
         cfg.rememberAndConnect = true;
         QCOMPARE(h.run(cfg), 0);
-        // 产生 2 次写入：第 1 次是临时 WiFiTools-xxx，第 2 次是正式 TestNet
+        // 产生 2 次写入：第 1 次是临时 WiFiCracker-xxx，第 2 次是正式 TestNet
         QCOMPARE(h.fake.writeCalls.load(), 2);
         QCOMPARE(h.fake.lastWriteProfile, QStringLiteral("TestNet"));
         QCOMPARE(h.fake.lastConnectProfile, QStringLiteral("TestNet"));
         // 临时 profile 必须被删除
-        QVERIFY(h.fake.lastDeleteProfile.startsWith(QStringLiteral("WiFiTools-")));
+        QVERIFY(h.fake.lastDeleteProfile.startsWith(QStringLiteral("WiFiCracker-")));
         // 正式 profile 绝不能被误删
         QVERIFY(h.fake.lastDeleteProfile != QStringLiteral("TestNet"));
     }

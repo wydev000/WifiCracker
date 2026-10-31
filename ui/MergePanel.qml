@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 字典合并面板（PLAN-DICT-TOOLS-PHASE2 §4.4）。
 // 语义就是原样拼接（含空行），无去重/跳过空行开关；勾选顺序即拼接顺序。
@@ -630,8 +630,9 @@ ColumnLayout {
         objectName: "mergeErrorDialog"
         title: qsTr("合并参数有误")
         modal: true
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 420
         standardButtons: Dialog.Ok
         contentItem: Loader {

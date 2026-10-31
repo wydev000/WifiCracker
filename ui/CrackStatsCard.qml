@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 /**
  * CrackStatsCard — 跑包目标统计卡片（位于右栏顶部）

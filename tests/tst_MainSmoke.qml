@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtTest
-import WifiTools
+import WifiCracker
 
 Item {
     id: root
@@ -84,7 +84,7 @@ Item {
         }
 
         function test_mainWindowLoadsWithTabBar() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -155,7 +155,7 @@ Item {
         }
 
         function test_ranApCardButtonsNarrow() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -176,7 +176,7 @@ Item {
         }
 
         function test_windowTitleEndsWithVersion() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -190,7 +190,7 @@ Item {
         }
 
         function test_helpMenuOpensChangelogDialog() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -208,7 +208,7 @@ Item {
         }
 
         function test_framelessTitleBarLayout() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -289,7 +289,7 @@ Item {
         }
 
         function test_maximizedHidesResizeZones() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -320,7 +320,7 @@ Item {
         }
 
         function test_themeToggleButtonLeftOfWindowButtons() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -341,10 +341,10 @@ Item {
 
             // 隔离信号测试：亮色下点击请求暗色（2），暗色下点击请求亮色（1）
             const stubWindow = Qt.createQmlObject("import QtQuick; QtObject { property int visibility: 2 }", root)
-            const barComp = Qt.createComponent("qrc:/qt/qml/WifiTools/ui/TitleBar.qml")
+            const barComp = Qt.createComponent("qrc:/qt/qml/WifiCracker/ui/TitleBar.qml")
             verify(barComp.status === Component.Ready, "TitleBar compiles: " + barComp.errorString())
             function makeTheme(mode) {
-                return Qt.createQmlObject("import WifiTools; ThemeManager { themeMode: " + mode + " }", root)
+                return Qt.createQmlObject("import WifiCracker; ThemeManager { themeMode: " + mode + " }", root)
             }
             let theme = makeTheme(1)
             let bar2 = barComp.createObject(root, { "themeManager": theme, "window": stubWindow, "themeMode": 1 })
@@ -374,7 +374,7 @@ Item {
             stubWindow.destroy()
         }
 
-        function test_changelogRendersBundledMarkdown() {            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+        function test_changelogRendersBundledMarkdown() {            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")
@@ -425,7 +425,7 @@ Item {
 
         // ── 测试：主题颜色切换、字体大小微调、整体缩放比例及设置弹窗 ──
         function test_themeColorsAndFontScale() {
-            let comp = Qt.createComponent("qrc:/qt/qml/WifiTools/Main.qml")
+            let comp = Qt.createComponent("qrc:/qt/qml/WifiCracker/Main.qml")
             verify(comp.status === Component.Ready, "Main.qml compiles: " + comp.errorString())
             let win = comp.createObject()
             verify(!!win, "Main window instantiates")

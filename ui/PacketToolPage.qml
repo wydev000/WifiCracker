@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 // 握手包工具页壳：TabBar（转换/过滤）+ StackLayout，与 DictionaryToolPage 同构。
 // objectName 保持 "packetToolPage"（tst_MainSmoke 依赖）。

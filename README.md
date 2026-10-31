@@ -1,7 +1,7 @@
-# WifiTools
+# WifiCracker
 
 <p align="center">
-  <strong>现代化 WiFi 握手包批量破解与数据分析工具箱</strong><br>
+  <strong>WifiCracker（Wifi 破解者） — 现代化 WiFi 握手包批量破解与数据分析工具箱</strong><br>
   基于 <b>Qt 6 + C++23 + QML</b> 构建的高性能 hashcat 图形化前端应用
 </p>
 
@@ -16,7 +16,7 @@
 
 ## 📖 项目简介
 
-**WifiTools** 是一款专为无线网络安全审计与渗透测试人员打造的 Windows 桌面工具。它为底层的 [hashcat](https://hashcat.net/hashcat/) 与 [hcxtools](https://github.com/ZerBea/hcxtools) 提供了直观、现代、流畅的交互界面。
+**WifiCracker**（Wifi 破解者）是一款专为无线网络安全审计与渗透测试人员打造的 Windows 桌面工具。它为底层的 [hashcat](https://hashcat.net/hashcat/) 与 [hcxtools](https://github.com/ZerBea/hcxtools) 提供了直观、现代、流畅的交互界面。
 
 除了支持多文件抓包的高性能批量跑包与自动去重外，还集成了一整套专为无线密码优化的**字典工具箱**（去重/过滤/合并/拆分）、**握手包高级工具**（格式转换/多维帧过滤）以及安全加固的**在线弱口令验证**功能。
 
@@ -28,7 +28,7 @@
 
 ### 方式一：直接下载安装包（推荐，开箱即用）
 请前往项目的 [**Releases 页面**](https://github.com/wydev999/WifiTools/releases) 下载最新版本的安装程序：
-- `WifiTools-vX.X-clang-release-setup.exe`
+- `WifiCracker-vX.X-clang-release-setup.exe`
 
 下载后双击运行即可完成安装。安装包已随附优化精简后的外部工具链（hashcat 引擎、MSYS2/hcxtools、PoCL CPU OpenCL 运行时及 VC++ 依赖），无需用户额外配置任何环境。
 

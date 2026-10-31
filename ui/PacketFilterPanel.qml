@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 包过滤面板（PLAN-PACKET-TOOL §5.3）：条件区 + 包表（含信号列）+ 聚合条 + 输出与日志。
 // 输入只收抓包三件套；哈希拖入拒绝并提示"哈希无帧结构，请用转换页"。
@@ -2829,8 +2829,9 @@ ColumnLayout {
         objectName: "packetFilterErrorDialog"
         title: qsTr("过滤参数有误")
         modal: true
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 440
         standardButtons: Dialog.Ok
         contentItem: Loader {

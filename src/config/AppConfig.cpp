@@ -430,8 +430,8 @@ void AppConfig::setOnlineGuessParams(const QVariantMap& v)
 
 void AppConfig::resetDefaults()
 {
-    // 工作目录 = 我的文档/WifiTools（setWorkDir 内部自动联动派生路径）
-    setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiTools"));
+    // 工作目录 = 我的文档/WifiCracker（setWorkDir 内部自动联动派生路径）
+    setWorkDir(defaultDocumentsDir() + QStringLiteral("/WifiCracker"));
     setFilterSkipped(true);
     setHideParent(true);
     setHideEmpty(true);
@@ -482,8 +482,8 @@ QStringList AppConfig::resolveDefaultDictionaryPaths()
     // 优先：appDir/defaults/ 目录
     QDir defaultsDir(appDir + QStringLiteral("/defaults"));
     if (!defaultsDir.exists()) {
-#ifdef WIFITOOLS_SOURCE_DIR
-        defaultsDir.setPath(QStringLiteral(WIFITOOLS_SOURCE_DIR) + QStringLiteral("/defaults"));
+#if defined(WIFICRACKER_SOURCE_DIR)
+        defaultsDir.setPath(QStringLiteral(WIFICRACKER_SOURCE_DIR) + QStringLiteral("/defaults"));
 #endif
     }
 
@@ -510,7 +510,7 @@ QStringList AppConfig::defaultDictionaryPaths() const
 
 QString AppConfig::defaultWorkDir() const
 {
-    return defaultDocumentsDir() + QStringLiteral("/WifiTools");
+    return defaultDocumentsDir() + QStringLiteral("/WifiCracker");
 }
 
 bool AppConfig::load(const QString& jsonFile)

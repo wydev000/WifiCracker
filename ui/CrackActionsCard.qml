@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 /**
  * CrackActionsCard — 跑包快捷操作卡片（位于右下角）
@@ -120,7 +120,7 @@ Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 34
                 text: root.running ? qsTr("⏹ 停止跑包") : ((root.targetModel && root.targetModel.loading) ? qsTr("⏳ 加载中…") : qsTr("▶ 开始跑包"))
-                enabled: !root.running && (!root.targetModel || !root.targetModel.loading)
+                enabled: root.running || (!root.targetModel || !root.targetModel.loading)
                 onClicked: {
                     if (root.running) {
                         root.stopRequested();

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 // 字典工具页面壳（§5.3）：objectName 保持 "dictToolPage"（tst_MainSmoke 依赖）。
 // 自建 3×DictionaryListModel + DictToolRunner + LogListModel，不使用 Main.qml 的

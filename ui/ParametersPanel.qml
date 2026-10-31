@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 Rectangle {
     id: root
@@ -160,7 +160,7 @@ Rectangle {
                         spacing: 2
                         Label { text: qsTr("工作目录"); color: root.themeManager.textPrimary; font.pixelSize: root.themeManager.fontSize(12) }
                         Label {
-                            text: qsTr("默认 我的文档/WifiTools。修改后 转换/、输出/、跑过/ 等子目录自动跟随")
+                            text: qsTr("默认 我的文档/WifiCracker。修改后 转换/、输出/、跑过/ 等子目录自动跟随")
                             color: root.themeManager.textSecondary
                             font.pixelSize: root.themeManager.fontSize(10)
                             opacity: 0.7

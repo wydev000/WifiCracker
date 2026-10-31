@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import WifiTools
+import WifiCracker
 
 ToolBar {
     id: root
@@ -42,12 +42,12 @@ ToolBar {
         anchors.bottomMargin: 1
         spacing: 12
 
-        Button {
+        ModernButton {
             objectName: "startStopButton"
+            themeManager: root.themeManager
+            variant: root.running ? "danger" : "primary"
             implicitHeight: 30
             text: root.running ? qsTr("⏹ 停止") : qsTr("▶ 开始跑包")
-            palette.button: root.running ? root.themeManager.error : root.themeManager.accent
-            palette.buttonText: "#FFFFFF"
             onClicked: {
                 if (root.running) {
                     root.stopRequested()
@@ -56,12 +56,13 @@ ToolBar {
                 }
             }
         }
-        Button {
+        ModernButton {
             objectName: "pauseResumeButton"
+            themeManager: root.themeManager
+            variant: "warning"
             implicitHeight: 30
             visible: root.running
             text: root.paused ? qsTr("▶ 恢复") : qsTr("⏸ 暂停")
-            palette.buttonText: root.themeManager.textPrimary
             onClicked: root.pauseToggleRequested()
         }
         ModernButton {

@@ -1,9 +1,9 @@
 import QtQuick
 import QtTest
-import WifiTools
+import WifiCracker
 
 // Task 9：在线猜密码 QML/集成测试（tst_*.qml 自动发现，无需改 tests/CMakeLists.txt）。
-// 改本文件不用重编 exe，直接重跑 WifiToolsTest 即可。
+// 改本文件不用重编 exe，直接重跑 WifiCrackerTest 即可。
 Item {
     id: root
     width: 1024
@@ -21,7 +21,7 @@ Item {
     }
 
     function makeTheme() {
-        return Qt.createQmlObject('import WifiTools; ThemeManager {}', root)
+        return Qt.createQmlObject('import WifiCracker; ThemeManager {}', root)
     }
 
     function findByName(obj, name) {
@@ -48,7 +48,7 @@ Item {
         when: windowShown
 
         function test_ifaceCheckedNamesAndDefaultFirst() {
-            let m = Qt.createQmlObject('import WifiTools; OnlineInterfaceModel {}', root)
+            let m = Qt.createQmlObject('import WifiCracker; OnlineInterfaceModel {}', root)
             verify(!!m, "OnlineInterfaceModel exists")
             m.setInterfaceMaps([
                 {"name": "WLAN", "description": "WiFi 1", "state": "connected"},
@@ -72,7 +72,7 @@ Item {
         }
 
         function test_wifiFilterReducesRowCount() {
-            let m = Qt.createQmlObject('import WifiTools; OnlineWifiModel {}', root)
+            let m = Qt.createQmlObject('import WifiCracker; OnlineWifiModel {}', root)
             m.setNetworkMaps([
                 {"ssid": "HomeNetwork", "signal": 80, "authentication": "WPA2", "encryption": "AES", "bssids": []},
                 {"ssid": "OfficeWiFi", "signal": 60, "authentication": "WPA2", "encryption": "AES", "bssids": []}
@@ -86,7 +86,7 @@ Item {
         }
 
         function test_wifiSetNetworksKeepsChecked() {
-            let m = Qt.createQmlObject('import WifiTools; OnlineWifiModel {}', root)
+            let m = Qt.createQmlObject('import WifiCracker; OnlineWifiModel {}', root)
             verify(!!m, "OnlineWifiModel exists")
             m.setNetworkMaps([
                 {"ssid": "A", "signal": 80, "authentication": "WPA2", "encryption": "AES", "bssids": []},
@@ -105,7 +105,7 @@ Item {
         }
 
         function test_wifiCrackedRoundTrip() {
-            let m = Qt.createQmlObject('import WifiTools; OnlineWifiModel {}', root)
+            let m = Qt.createQmlObject('import WifiCracker; OnlineWifiModel {}', root)
             m.setNetworkMaps([
                 {"ssid": "A", "signal": 80, "authentication": "WPA2", "encryption": "AES", "bssids": []}
             ])
@@ -132,7 +132,7 @@ Item {
         function test_pageLoadsWithRequiredObjects() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             compare(page.objectName, "guessPasswordPage")
@@ -165,7 +165,7 @@ Item {
         function test_pageOwnsIndependentModels() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             // 页面自建独立模型实例（与跑包页零耦合）
@@ -184,7 +184,7 @@ Item {
         function test_wifiFilterKeepsCheckViaDelegate() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             page.onlineWifiModel.setNetworkMaps([
@@ -215,7 +215,7 @@ Item {
         function test_startValidationLogsWarning() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             // 三空启动：行内提示进进度面板状态格 + 警告日志，不弹模态
@@ -229,7 +229,7 @@ Item {
         function test_pauseButtonTogglesLabel() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             let btn = findByName(page, "onlinePauseButton")
@@ -247,7 +247,7 @@ Item {
         function test_resumeDialogBindingAndOpen() {
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             let dlg = page.onlineResumeDialog
@@ -271,7 +271,7 @@ Item {
             // 在线字典改动落盘 AppConfig.onlineDictionaryEntries（含勾选），与跑包页互不干扰
             let theme = makeTheme()
             let page = loadComponent(
-                        "qrc:/qt/qml/WifiTools/ui/OnlineGuessPage.qml",
+                        "qrc:/qt/qml/WifiCracker/ui/OnlineGuessPage.qml",
                         {"themeManager": theme, "width": 1024, "height": 700})
             verify(!!page, "OnlineGuessPage loads")
             const savedOnline = AppConfig.onlineDictionaryEntries

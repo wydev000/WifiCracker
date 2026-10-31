@@ -1,4 +1,4 @@
-# WifiTools — 项目主文档
+# WifiCracker（Wifi 破解者） — 项目主文档
 
 > WiFi 握手包批量破解工具（hashcat 前端），基于 Qt 6.11 + C++23 + QML。
 > 从 `J:\跑包\hashcat-7.1.2` 目录下的 PowerShell 脚本链移植而来。
@@ -29,7 +29,7 @@ WifiTools/
 ├── .agents/
 │   ├── DESIGN.md           # C++23 模块设计文档
 │   └── UI-DESIGN.md        # UI 设计文档
-├── （运行时配置 app_config.json 不在仓库里：默认工作目录 = 我的文档/WifiTools，
+├── （运行时配置 app_config.json 不在仓库里：默认工作目录 = 我的文档/WifiCracker，
 │   运行时创建 转换/、输出/、跑过/、字典列表.txt；外部工具 hashcat/hcxpcapngtool
 │   由打包脚本从 app/clang/release/tools 暂存进安装包，根目录没有 tools/）
 ├── dist/                   # 打包产物（staging/、*.setup.exe；整目录被 .gitignore 忽略）
@@ -147,10 +147,10 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 ## 📦 打包发布（Clang Release → NSIS 安装器）
 
 **打包偏好（用户约定，勿改动）：**
-1. 只打包 **Clang Release**（`build/clang-release` → `app/clang/release`），不打包 mingw 版本；测试 exe（`test_*.exe`、`WifiToolsTest.exe`）一律不打包。
-2. 安装器用 **NSIS**（`C:\Program Files (x86)\NSIS\makensis.exe`；脚本 `dev_tools/installer.nsi`，与打包脚本同放、纳入版本控制 —— `dist/` 整目录被忽略，源文件不能放那儿）。脚本必须 **UTF-8 带 BOM**，否则 makensis 按 GBK 解析中文报 "Bad text encoding"。安装位置 `$LOCALAPPDATA\Programs\WifiTools`（免管理员）。
-3. **打包内容**：应用本体（WifiTools.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools、PoCL + 其 MSVC 运行库）+ 图标。
-4. **不要打包**：`config/`（含本机路径/字典信息）、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`（示例抓包数据目录）。NSIS 从暂存目录 `dist/staging/WifiTools` 打 `/r`，所以暂存时就要排除干净。
+1. 只打包 **Clang Release**（`build/clang-release` → `app/clang/release`），不打包 mingw 版本；测试 exe（`test_*.exe`、`WifiCrackerTest.exe`）一律不打包。
+2. 安装器用 **NSIS**（`C:\Program Files (x86)\NSIS\makensis.exe`；脚本 `dev_tools/installer.nsi`，与打包脚本同放、纳入版本控制 —— `dist/` 整目录被忽略，源文件不能放那儿）。脚本必须 **UTF-8 带 BOM**，否则 makensis 按 GBK 解析中文报 "Bad text encoding"。安装位置 `$LOCALAPPDATA\Programs\WifiCracker`（免管理员）。
+3. **打包内容**：应用本体（WifiCracker.exe + windeployqt 产物 + clang 运行时 DLL libc++/libunwind/libwinpthread）+ `tools/` 全部外部工具（hashcat、MSYS2/hcxtools、PoCL + 其 MSVC 运行库）+ 图标。
+4. **不要打包**：`config/`（含本机路径/字典信息）、`test_*.exe`、`WifiCrackerTest.exe`、`使用说明/`（示例抓包数据目录）。NSIS 从暂存目录 `dist/staging/WifiCracker` 打 `/r`，所以暂存时就要排除干净。
 5. exe 必须 **GUI 子系统（无控制台黑窗口）**：CMakeLists 已设 `WIN32_EXECUTABLE TRUE`；用 `llvm-objdump -p <exe> | Select-String Subsystem` 验证应为 `Windows GUI`。
 6. 图标三处齐全：exe PE 资源（`assets/app.rc`，windres 需 `-IX:/.../assets` 才能找到 ico）、窗口（`main.cpp` `setWindowIcon` 读 `:/app.ico`，靠 `qt_add_resources(BASE assets)` 把资源路径钉死）、NSIS 安装器/卸载器（`Icon`/`UninstallIcon`，路径由脚本 `/DAPPICON=` 传入）。图标来自 icons8 免费版，需在应用"关于"页署名 `https://icons8.com`。
 
@@ -159,7 +159,7 @@ Select-String -Path "...\report.txt" -Pattern "FAIL!|Totals:.*passed|Finished te
 # 编译部署 + 暂存清理 + NSIS 打包，一步完成（-SkipBuild 可跳过编译直接用现有 exe）
 powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-package.ps1
 ```
-产物：`dist\WifiTools-v<version>-clang-release-setup.exe`（约 40 MB）。
+产物：`dist\WifiCracker-v<version>-clang-release-setup.exe`（约 40 MB）。
 
 **打包注意事项：**
 - ⚠️ `dev_tools\installer.nsi` 与 `dev_tools\build-package.ps1` 都含中文，必须 **UTF-8 带 BOM**：
@@ -168,8 +168,8 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 - ⚠️ **installer.nsi 里不要用相对路径**：`/DOUTFILE=`、`/DSTAGING=`、`/DAPPICON=` 三个路径一律由
   `build-package.ps1` 以**绝对路径**传入（makensis 把相对路径按当前工作目录/脚本目录解析，
   脚本挪位置产物就会静默落到别处；兜底默认值只供手工从项目根跑 makensis）。
-- ⚠️ **输出 exe 被占用时 makensis 报 "Can't open output file"**：若本机有开着的安装程序窗口/正在运行的旧 setup.exe，会锁住 `dist\WifiTools-*-setup.exe`，先关掉再打。
-- 暂存目录 `dist/staging/WifiTools` 每次打包前整体重建（robocopy 排除 config、`test_*.exe`、`WifiToolsTest.exe`、`使用说明/`）。
+- ⚠️ **输出 exe 被占用时 makensis 报 "Can't open output file"**：若本机有开着的安装程序窗口/正在运行的旧 setup.exe，会锁住 `dist\WifiCracker-*-setup.exe`，先关掉再打。
+- 暂存目录 `dist/staging/WifiCracker` 每次打包前整体重建（robocopy 排除 config、`test_*.exe`、`WifiCrackerTest.exe`、`使用说明/`）。
 - ⚠️ **VC++ 运行库是从 `third_party/vcredist/` 拷进 `app/*/tools/pocl/bin/` 的，不在 `app/` 里预先放好**：
   脚本在 robocopy **之前**拷贝（让开发树与安装版一致，robocopy 自然带进 staging），
   暂存后再逐个自检三个 DLL 都在，缺任一个就 `throw` 中止打包。
@@ -219,7 +219,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 | `AppInfo` | `src/ui/AppInfo.h/.cpp` | QML 单例：读 `:/CHANGELOG.md` 供「帮助 → 更新日志」渲染（裁掉文档一级标题） |
 | `OnlineGuessRunner` | `src/online/OnlineGuessRunner.h/.cpp` | 在线猜密码编排：**多网卡并行**（一码扫全网按密码轮、一网跑全码按目标）+ 三态结果（Hit/Rejected/Unresolved）+ 每 BSSID 游标 + 诊断文件；netsh 操作可注入（测试用 Fake） |
 | `OnlineProfileXml` | `src/online/OnlineProfileXml.h` | 临时 WLAN profile XML 生成 + `classify()` 安全类型白名单（企业级/OWE/未知直接判不可猜） |
-| `OnlineProfileGuard` | `src/online/OnlineProfileGuard.h` | 临时 profile 唯一名（`WiFiTools-<20hex>`）+ 归属标记 + RAII 清理 + 崩溃残留清理 |
+| `OnlineProfileGuard` | `src/online/OnlineProfileGuard.h` | 临时 profile 唯一名（`WiFiCracker-<20hex>`）+ 归属标记 + RAII 清理 + 崩溃残留清理 |
 | `OnlineProgressStore` | `src/online/OnlineProgressStore.h/.cpp` | 进度 v2（每 BSSID 游标 + pending 区间 + 指纹），原子写、损坏隔离 |
 | `OnlineResultStore` | `src/online/OnlineResultStore.h/.cpp` | 已猜中.txt（Tab 5 字段、转义、去重、旧 JSON 迁移），原子写、损坏隔离 |
 | `OnlineAtomicFile` | `src/online/OnlineAtomicFile.h/.cpp` | tmp+fsync+原子替换 / 损坏文件隔离（`.broken-时间戳`）通用原语 |
@@ -238,7 +238,7 @@ powershell -ExecutionPolicy Bypass -File X:\Code\WifiTools\dev_tools\build-packa
 
 **为什么不能直接把 SSID 当 profile 名（历史事故）**：旧实现用 SSID 作 profile 名，
 `netsh wlan delete profile` 删的是**机器上该 SSID 的既有配置**（用户自己的），
-一次失败尝试就把用户的网络配置删了。现在一律用 `WiFiTools-<20 位 hex>` 唯一名，
+一次失败尝试就把用户的网络配置删了。现在一律用 `WiFiCracker-<20 位 hex>` 唯一名，
 删的永远是自己创建的那份（`OnlineProfileGuard` 写 `.owner.json` 标记，崩溃残留启动时清）。
 
 **身份键 = BSSID**（`aa:bb:cc:dd:ee:01`），不是 SSID：同名不同 AP 的密码不能互相顶替。
@@ -295,15 +295,15 @@ in-flight netsh（200ms 切片），不会干等 25s 超时。
 
 ### 版本号与更新日志（v0.3 起）
 
-- **版本号唯一真源** = `CMakeLists.txt` 的 `project(WifiTools VERSION x.y.z)`；经 `WIFITOOLS_VERSION`
-  编译宏注入主程序与 `WifiToolsTest`（各自 `QCoreApplication::setApplicationVersion`），
+- **版本号唯一真源** = `CMakeLists.txt` 的 `project(WifiCracker VERSION x.y.z)`；经 `WIFICRACKER_VERSION`
+  编译宏注入主程序与 `WifiCrackerTest`（各自 `QCoreApplication::setApplicationVersion`），
   QML 侧一律读 `Qt.application.version`。`dev_tools/build-package.ps1` 从同一行解析后
   传给 `makensis /DVERSION=`（`dev_tools/installer.nsi` 不再硬编码版本）。
 - `CHANGELOG.md` 是**用户可见的正式发行说明**，同时以资源 `:/CHANGELOG.md` 打进主程序与
   测试程序（两边路径相同）。
-- ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wifitools_lib` 上**：资源初始化靠目标内的
+- ⚠️ **资源必须注册进每个可执行文件，不能只挂在 `wificracker_lib` 上**：资源初始化靠目标内的
   全局构造函数，静态库里的资源不会自动被链接进 exe（两个可执行文件都读不到）。任何链接
-  `wifitools_lib` 且会用 `AppInfo` 的可执行文件都得注册 `:/CHANGELOG.md`。
+  `wificracker_lib` 且会用 `AppInfo` 的可执行文件都得注册 `:/CHANGELOG.md`。
   另注意 `qt_add_resources` 的三个坑：① `FILES` 只接受**相对当前目录**的路径（绝对路径直接
   报错）；② `ALIAS` 只替换**文件名**、保留源目录层级（`FILES assets/app.ico` + `ALIAS app.ico`
   实际是 `:/assets/app.ico`！想与源目录解耦要用 `BASE`）；③ 两个目标的输出名不能同名

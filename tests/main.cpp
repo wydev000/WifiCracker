@@ -6,8 +6,8 @@
 #include <QFile>
 #include <QDir>
 
-#ifndef WIFITOOLS_VERSION
-#define WIFITOOLS_VERSION "0.0.0-dev"
+#ifndef WIFICRACKER_VERSION
+#define WIFICRACKER_VERSION "0.0.0-dev"
 #endif
 
 class Setup : public QObject
@@ -19,13 +19,13 @@ public slots:
         // 与主程序一致：强制 Fusion 样式（支持自定义 background 等）
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
 
-        QCoreApplication::setOrganizationName(QStringLiteral("WifiTools"));
-        QCoreApplication::setOrganizationDomain(QStringLiteral("wifitools.local"));
+        QCoreApplication::setOrganizationName(QStringLiteral("WifiCracker"));
+        QCoreApplication::setOrganizationDomain(QStringLiteral("wificracker.local"));
         QCoreApplication::setApplicationName(QStringLiteral("qmltests"));
         // 与主程序一致：QML 侧读 Qt.application.version（窗口标题/关于/更新日志对话框），
         // 不设置的话这些位置的版本号会是空串
         QCoreApplication::setApplicationVersion(
-            QString::fromLatin1(WIFITOOLS_VERSION));
+            QString::fromLatin1(WIFICRACKER_VERSION));
 
         // QML 类型（HandshakeListModel/WifiListModel/DictionaryListModel/
         // LogListModel/HashcatConfig/PipelineRunner/AppConfig）由

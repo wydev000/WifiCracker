@@ -4,10 +4,10 @@
 .DESCRIPTION
     支持两种模式：
     1. 打包模式（-Pack）：
-       将 app\clang\release\tools 打包为 dist\WifiTools-tools-win64.7z（采用 LZMA2 极限固实压缩，
+       将 app\clang\release\tools 打包为 dist\WifiCracker-tools-win64.7z（采用 LZMA2 极限固实压缩，
        自动排除日志、运行缓存与非必要文件），生成的 7z 包用于上传到 GitHub Releases 附件。
     2. 安装/部署模式（默认）：
-       从 GitHub Releases 下载最新的 WifiTools-tools-win64.7z（或使用 -FromFile 传入本地 7z/zip 文件），
+       从 GitHub Releases 下载最新的 WifiCracker-tools-win64.7z（或使用 -FromFile 传入本地 7z/zip 文件），
        解压部署到 app\clang\release\tools，并自动补齐 VC++ 运行库与自检。
 .EXAMPLE
     # 将本地 tools 极限固实压缩打包为 7z（准备上传 GitHub Releases）：
@@ -20,19 +20,23 @@
     powershell -ExecutionPolicy Bypass -File dev_tools\setup-tools.ps1 -Mirror
 
     # 从本地已有 7z 或 zip 文件解压部署：
-    powershell -ExecutionPolicy Bypass -File dev_tools\setup-tools.ps1 -FromFile "D:\WifiTools-tools-win64.7z"
+    powershell -ExecutionPolicy Bypass -File dev_tools\setup-tools.ps1 -FromFile "D:\WifiCracker-tools-win64.7z"
 #>
 
 [CmdletBinding()]
 param(
     [switch]$Pack,
     [string]$FromFile = '',
-    [string]$Url = 'https://github.com/wydev999/WifiTools/releases/download/tools/WifiTools-tools-win64.7z',
+    [string]$Url = 'https://github.com/wydev000/WifiCracker/releases/download/tools/WifiCracker-tools-win64.7z',
     [switch]$Mirror,
     [string]$Destination = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 确保启用 TLS 1.2 / TLS 1.3 并加载必要的网络程序集（兼容 Windows PowerShell 5.1）
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls13
+try { Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue } catch {}
 
 # ---- 路径推导（不依赖工作目录） ----
 $root       = Split-Path -Parent $PSScriptRoot
@@ -40,7 +44,7 @@ $rootTools  = Join-Path $root 'tools'
 $appDir     = Join-Path $root 'app\clang\release'
 $appTools   = Join-Path $appDir 'tools'
 $distDir    = Join-Path $root 'dist'
-$defaultArchive = Join-Path $distDir 'WifiTools-tools-win64.7z'
+$defaultArchive = Join-Path $distDir 'WifiCracker-tools-win64.7z'
 
 if ([string]::IsNullOrWhiteSpace($Destination)) {
     # 遵循项目规范：以根目录 tools 作为唯一权威资产源头
@@ -127,8 +131,8 @@ if ($Pack) {
     Write-Host "打包成功！产物：$defaultArchive ($fileSizeMB MB，耗时 $($sw.Elapsed.TotalSeconds.ToString('0.0')) 秒)" -ForegroundColor Green
 
     Write-Host "`n【上传指南】" -ForegroundColor Yellow
-    Write-Host "1. 打开浏览器访问您的 GitHub 仓库 Releases 页面（https://github.com/wydev999/WifiTools/releases）"
-    Write-Host "2. 建议创建一个固定资产标签（例如 Tag 填 assets，Release 标题填 'WifiTools Persistent Assets'）"
+    Write-Host "1. 打开浏览器访问您的 GitHub 仓库 Releases 页面（https://github.com/wydev000/WifiCracker/releases）"
+    Write-Host "2. 建议创建一个固定资产标签（例如 Tag 填 assets，Release 标题填 'WifiCracker Persistent Assets'）"
     Write-Host "3. 在附件区域拖入："
     Write-Host "   $defaultArchive" -ForegroundColor Cyan
     Write-Host "4. 点击 'Publish release' 发布后，所有开发者即可获得永久不变的极速下载直链！"
@@ -139,6 +143,13 @@ if ($Pack) {
 # 模式二：下载 / 解压部署 tools (默认)
 # =====================================================================
 $archiveToExtract = $FromFile
+if (-not [string]::IsNullOrWhiteSpace($archiveToExtract)) {
+    if (Test-Path -LiteralPath $archiveToExtract) {
+        $archiveToExtract = (Resolve-Path -LiteralPath $archiveToExtract).Path
+    } else {
+        throw "指定的本地压缩包不存在: $archiveToExtract"
+    }
+}
 
 if ([string]::IsNullOrWhiteSpace($archiveToExtract)) {
     # 构造下载链接
@@ -150,7 +161,7 @@ if ([string]::IsNullOrWhiteSpace($archiveToExtract)) {
 
     $ext = [System.IO.Path]::GetExtension($Url)
     if ([string]::IsNullOrWhiteSpace($ext)) { $ext = '.7z' }
-    $tempArchive = Join-Path $env:TEMP ("WifiTools-tools-win64" + $ext)
+    $tempArchive = Join-Path $env:TEMP ("WifiCracker-tools-win64" + $ext)
     if (Test-Path -LiteralPath $tempArchive) { Remove-Item -LiteralPath $tempArchive -Force }
 
     Step "正在从 GitHub Releases 下载工具包..."
@@ -158,36 +169,72 @@ if ([string]::IsNullOrWhiteSpace($archiveToExtract)) {
     Write-Host "保存位置: $tempArchive"
 
     # 使用带有进度的 WebRequest 下载
-    $client = [System.Net.Http.HttpClient]::new()
     try {
-        $response = $client.GetAsync($downloadUrl, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-        if (-not $response.IsSuccessStatusCode) {
-            throw "下载失败，HTTP 状态码: $($response.StatusCode)"
-        }
-        $totalBytes = $response.Content.Headers.ContentLength
-        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        $fs = [System.IO.File]::Create($tempArchive)
-        $buffer = [byte[]]::new(64 * 1024)
-        $readBytes = 0
-        $lastReport = [System.DateTime]::Now
-
-        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-            $fs.Write($buffer, 0, $count)
-            $readBytes += $count
-            if (([System.DateTime]::Now - $lastReport).TotalMilliseconds -gt 500) {
-                if ($totalBytes -gt 0) {
-                    $pct = [math]::Round(($readBytes / $totalBytes) * 100, 1)
-                    $mb = [math]::Round($readBytes / 1MB, 1)
-                    Write-Progress -Activity "下载 tools 工具包" -Status "$mb MB / $([math]::Round($totalBytes / 1MB, 1)) MB ($pct%)" -PercentComplete $pct
-                }
-                $lastReport = [System.DateTime]::Now
+        $hasHttpClient = $false
+        try {
+            if ([System.Type]::GetType('System.Net.Http.HttpClient, System.Net.Http') -or [System.Type]::GetType('System.Net.Http.HttpClient')) {
+                $hasHttpClient = $true
             }
+        } catch {}
+
+        if ($hasHttpClient) {
+            $client = [System.Net.Http.HttpClient]::new()
+            try {
+                $response = $client.GetAsync($downloadUrl, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+                if (-not $response.IsSuccessStatusCode) {
+                    throw "下载失败，HTTP 状态码: $($response.StatusCode) ($([int]$response.StatusCode))"
+                }
+                $totalBytes = $response.Content.Headers.ContentLength
+                $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+                $fs = [System.IO.File]::Create($tempArchive)
+                $buffer = [byte[]]::new(64 * 1024)
+                $readBytes = 0
+                $lastReport = [System.DateTime]::Now
+
+                while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $fs.Write($buffer, 0, $count)
+                    $readBytes += $count
+                    if (([System.DateTime]::Now - $lastReport).TotalMilliseconds -gt 500) {
+                        if ($totalBytes -gt 0) {
+                            $pct = [math]::Round(($readBytes / $totalBytes) * 100, 1)
+                            $mb = [math]::Round($readBytes / 1MB, 1)
+                            Write-Progress -Activity "下载 tools 工具包" -Status "$mb MB / $([math]::Round($totalBytes / 1MB, 1)) MB ($pct%)" -PercentComplete $pct
+                        }
+                        $lastReport = [System.DateTime]::Now
+                    }
+                }
+                Write-Progress -Activity "下载 tools 工具包" -Completed
+                $fs.Close()
+                $stream.Close()
+            } finally {
+                $client.Dispose()
+            }
+        } else {
+            Write-Host "使用 WebClient 下载..."
+            $wc = New-Object System.Net.WebClient
+            $wc.DownloadFile($downloadUrl, $tempArchive)
         }
-        Write-Progress -Activity "下载 tools 工具包" -Completed
-        $fs.Close()
-        $stream.Close()
-    } finally {
-        $client.Dispose()
+    } catch {
+        if (Test-Path -LiteralPath $tempArchive) {
+            Remove-Item -LiteralPath $tempArchive -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "`n[ERROR] 下载外部工具包失败！" -ForegroundColor Red
+        Write-Host "错误原因: $($_.Exception.Message)" -ForegroundColor DarkRed
+
+        $localArchive = Join-Path $distDir 'WifiCracker-tools-win64.7z'
+        if (Test-Path -LiteralPath $localArchive) {
+            Write-Host "`n-----------------------------------------------------------" -ForegroundColor Yellow
+            Write-Host "[提示] 检测到本地已存在完整的工具压缩包: $localArchive" -ForegroundColor Yellow
+            Write-Host "无需从云端下载，您可以直接使用本地包进行解压部署：" -ForegroundColor Yellow
+            Write-Host "  powershell -ExecutionPolicy Bypass -File dev_tools\setup-tools.ps1 -FromFile `"$localArchive`"" -ForegroundColor Cyan
+            Write-Host "-----------------------------------------------------------`n" -ForegroundColor Yellow
+        }
+
+        Write-Host "【排查建议】" -ForegroundColor Yellow
+        Write-Host "1. 云端资产未发布：请确认 GitHub 仓库 Releases 中已创建 Tag 为 'tools' 的 Release，并上传了 WifiCracker-tools-win64.7z 附件。"
+        Write-Host "2. 仓库私有权限：若仓库为 Private，匿名直链下载会被 GitHub 拦截并返回 404。"
+        Write-Host "3. 若要在其他环境使用，请先在已配置好的机器上运行选项 [3] 打包并上传至 GitHub Releases。"
+        throw "云端工具包下载失败。"
     }
     $archiveToExtract = $tempArchive
 }
@@ -261,7 +308,7 @@ if ($allOk) {
             Write-Host "已同步最新 tools 到 $appDir" -ForegroundColor Gray
         }
     }
-    Write-Host "`n外部工具链已就绪！您可以正常运行或打包 WifiTools 了。" -ForegroundColor Green
+    Write-Host "`n外部工具链已就绪！您可以正常运行或打包 WifiCracker 了。" -ForegroundColor Green
 } else {
     throw "工具链校验未通过，部分关键文件缺失，请检查压缩包内容！"
 }

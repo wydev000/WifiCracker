@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 字典去重表单本体（§5.4）。
 // 与跑包页零耦合：三个 DictionaryListModel + LogListModel 由 DictionaryToolPage
@@ -506,7 +506,6 @@ ColumnLayout {
             SplitView.fillWidth: true
             SplitView.minimumWidth: 320
             SplitView.fillHeight: true
-            height: parent.height
             spacing: 8
 
             // 模式A：字典列表
@@ -602,7 +601,6 @@ ColumnLayout {
             SplitView.minimumWidth: 280
             SplitView.maximumWidth: 650
             SplitView.fillHeight: true
-            height: parent.height
             // 不在卡片上 clip：滚动条挂在视口右缘外侧 8px，卡片裁剪会把它吃掉；
             // 内容裁剪由各页自己的 Flickable/ListView clip 负责。
             ColumnLayout {
@@ -683,6 +681,7 @@ ColumnLayout {
                         // 直接挂进布局会被 geometry 管理覆盖 anchors）
                         Flickable {
                             id: optScroll
+                            objectName: "dedupOptScroll"
                             anchors.fill: parent
                             anchors.rightMargin: 12
                             contentHeight: optColumn.implicitHeight
@@ -1485,9 +1484,9 @@ ColumnLayout {
         objectName: "dedupErrorDialog"
         title: qsTr("去重参数有误")
         modal: true
-        // Qt 6.11 下 Dialog 不会自动居中（打开后落在左上角），显式对父级居中
-        x: Math.max(0, (parent.width - width) / 2)
-        y: Math.max(0, (parent.height - height) / 2)
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         width: 420
         standardButtons: Dialog.Ok
         // Qt 6.11 Dialog 的 contentItem 只能赋 Component/Item，

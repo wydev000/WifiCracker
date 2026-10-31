@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "wifitools (MinGW Debug)",
+            "name": "wificracker (MinGW Debug)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",
@@ -27,7 +27,7 @@
             ]
         },
         {
-            "name": "wifitools (MinGW Release)",
+            "name": "wificracker (MinGW Release)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",
@@ -52,7 +52,7 @@
             ]
         },
         {
-            "name": "wifitools (Clang Debug)",
+            "name": "wificracker (Clang Debug)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",
@@ -77,7 +77,7 @@
             ]
         },
         {
-            "name": "wifitools (Clang Release)",
+            "name": "wificracker (Clang Release)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",

@@ -77,13 +77,13 @@ class TestOnlineProfileGuard : public QObject
 private slots:
     void profileNameFormat()
     {
-        const QRegularExpression re(QStringLiteral("^WiFiTools-[0-9a-f]{20}$"));
+        const QRegularExpression re(QStringLiteral("^WiFiCracker-[0-9a-f]{20}$"));
         QVERIFY(re.isValid());
         QSet<QString> seen;
         for (int i = 0; i < 64; ++i) {
             const std::string name = makeProfileName();
             QVERIFY2(re.match(QString::fromStdString(name)).hasMatch(), name.c_str());
-            QCOMPARE(name.size(), size_t(30)); // "WiFiTools-" (10) + 20 hex
+            QCOMPARE(name.size(), size_t(32)); // "WiFiCracker-" (12) + 20 hex
             seen.insert(QString::fromStdString(name));
         }
         QCOMPARE(seen.size(), qsizetype(64)); // 80 bit 随机：64 次不该撞

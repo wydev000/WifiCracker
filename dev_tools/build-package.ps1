@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $root     = Split-Path -Parent $PSScriptRoot   # dev_tools/.. = 项目根
 $dist     = Join-Path $root 'dist'
 $appDir   = Join-Path $root 'app\clang\release'
-$staging  = Join-Path $dist 'staging\WifiTools'
+$staging  = Join-Path $dist 'staging\WifiCracker'
 $nsi      = Join-Path $root 'dev_tools\installer.nsi'   # 源文件与本脚本同放（dist/ 已被 .gitignore 忽略）
 $appIcon  = Join-Path $root 'assets\app.ico'
 $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
@@ -37,7 +37,7 @@ if (-not $SkipBuild) {
 } else {
     Step "跳过编译（-SkipBuild）"
 }
-if (-not (Test-Path -LiteralPath "$appDir\WifiTools.exe")) { throw "未找到 $appDir\WifiTools.exe" }
+if (-not (Test-Path -LiteralPath "$appDir\WifiCracker.exe")) { throw "未找到 $appDir\WifiCracker.exe" }
 
 # --- 2. 暂存（排除 config / 测试 exe / 非 ASCII 使用说明目录） ---
 Step "暂存到 $staging"
@@ -58,7 +58,7 @@ $exclDir = @(Get-ChildItem -LiteralPath $appDir -Directory | Where-Object { $_.N
 # ⚠️ 运行期 hashcat 仍会往安装目录写 dictstat2/potfile/restore/log，那是必须的
 #    （cwd 必须是安装目录才能加载 ./OpenCL/，索引也只能落在那里），与打包排除不冲突。
 $xfExclude = @(
-    'test_*.exe', 'WifiToolsTest.exe', 'temp_verify.exe'   # 测试产物（temp_verify 不匹配 test_*）
+    'test_*.exe', 'WifiCrackerTest.exe', 'temp_verify.exe'   # 测试产物（temp_verify 不匹配 test_*）
     'Qt6Test.dll', 'Qt6QuickTest.dll'                     # 仅测试 exe 使用
     '*.so'                                               # Linux 共享库，Windows 永不加载
     '*.7z', '*.zip', '*.tar*', '*.tmp*'                  # 外部下载/备份压缩包及临时文件，严禁入包
@@ -105,7 +105,7 @@ $robo = robocopy $appDir $staging /E /XD $exclDir $xdExclude /XF $xfExclude /NFL
 if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit=$LASTEXITCODE）" }
 $LASTEXITCODE = 0
 Remove-Item -LiteralPath "$staging\config"            -Recurse -Force -EA SilentlyContinue
-Remove-Item -LiteralPath "$staging\WifiToolsTest.exe" -Force       -EA SilentlyContinue
+Remove-Item -LiteralPath "$staging\WifiCrackerTest.exe" -Force -EA SilentlyContinue
 # 双保险：robocopy /XF 按文件名匹配、/XD 按目录名匹配，漏网的再删一次（发布前自检）
 foreach ($junk in $xfExclude) {
     Remove-Item -Path "$staging\*\hashcat\$junk", "$staging\tools\hashcat\$junk", "$staging\$junk" -Force -EA SilentlyContinue
@@ -153,7 +153,7 @@ Write-Host "  版本: $version (VIProductVersion: $viVersion)"
 # 产物路径先算出来：下面以绝对路径传给 makensis（/DOUTFILE= /DSTAGING= /DAPPICON=），
 # 免得依赖 makensis 的当前目录——installer.nsi 已从 dist/ 挪到 dev_tools/，
 # 相对路径会解析到不同地方去。
-$setup = Join-Path $dist "WifiTools-v$version-clang-release-setup.exe"
+$setup = Join-Path $dist "WifiCracker-v$version-clang-release-setup.exe"
 
 Step "makensis 打包"
 if (-not (Test-Path -LiteralPath $makensis)) { throw "未找到 $makensis（NSIS 未安装）" }

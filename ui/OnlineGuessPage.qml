@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import WifiTools
+import WifiCracker
 
 // 在线猜密码页：TabBar + StackLayout 多页签（对标 CrackWorkspace）。
 // 页 0「WiFi」：左（WIFI 列表 + 操作栏 + 进度上下叠）+ 右（网卡/猜测选项上下叠卡）；页 1「字典」；页 2「日志」。
@@ -415,6 +415,9 @@ Item {
         objectName: "onlineResumeDialog"
         title: qsTr("发现上次进度")
         modal: true
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         standardButtons: Dialog.NoButton
         closePolicy: Popup.CloseOnEscape
         property string infoText: ""

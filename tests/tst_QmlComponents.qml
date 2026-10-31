@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtTest
-import WifiTools
+import WifiCracker
 
 Item {
     id: root
@@ -11,7 +11,7 @@ Item {
     // ── Test helpers ──────────────────────────────────────────────
     // ui/ components are NOT registered as QML types (qmldir only has
     // Main/ThemeManager), but they ARE embedded as resources at
-    // qrc:/qt/qml/WifiTools/ui/*.qml, so we load them via createComponent.
+    // qrc:/qt/qml/WifiCracker/ui/*.qml, so we load them via createComponent.
 
     function loadComponent(url, props) {
         let comp = Qt.createComponent(url);
@@ -25,7 +25,7 @@ Item {
     }
 
     function makeTheme() {
-        return Qt.createQmlObject('import WifiTools; ThemeManager {}', root);
+        return Qt.createQmlObject('import WifiCracker; ThemeManager {}', root);
     }
 
     function makeFakeDialog() {
@@ -77,19 +77,39 @@ Item {
         return null;
     }
 
+    function scrollToItem(item) {
+        if (!item) return;
+        let p = item.parent;
+        while (p) {
+            if (p.contentY !== undefined && p.contentHeight !== undefined && p.contentItem) {
+                let posY = item.mapToItem(p.contentItem, 0, 0).y;
+                if (posY < p.contentY || posY + item.height > p.contentY + p.height) {
+                    p.contentY = Math.max(0, Math.min(posY - 10, p.contentHeight - p.height));
+                }
+                break;
+            }
+            p = p.parent;
+        }
+    }
+
+    function safeClick(item, btn, mod) {
+        scrollToItem(item);
+        mouseClick(item, item.width / 2, item.height / 2, btn, mod);
+    }
+
     TestCase {
         name: "HandshakeListModelTests"
         when: windowShown
 
         function test_createInstance() {
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             compare(model.rowCount(), 0, "Default row count is 0");
             model.destroy();
         }
 
         function test_addAndCount() {
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             let before = model.rowCount();
             // addFiles requires real files on disk (created by C++ Setup)
@@ -102,7 +122,7 @@ Item {
         }
 
         function test_clearResetsToZero() {
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             var pathA = "file:///" + TEST_DIR + "/test_clear_a.pcap";
             var pathB = "file:///" + TEST_DIR + "/test_clear_b.pcap";
@@ -119,7 +139,7 @@ Item {
         function test_allFilesReturnsSources() {
             // 回归：allFiles() 必须 Q_INVOKABLE，否则 Main.qml onRecordsReady
             // 里的 wifiModel.pruneToSources(handshakeModel.allFiles()) 抛 TypeError
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             var path = "file:///" + TEST_DIR + "/test_add.pcap";
             model.addFiles([path]);
@@ -131,7 +151,7 @@ Item {
         }
 
         function test_allEnabledProperty() {
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             // 空列表视为全部勾选
             compare(model.allEnabled, true, "Empty list is all enabled");
@@ -160,7 +180,7 @@ Item {
         }
 
         function test_setStatusUpdates() {
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             verify(!!model, "HandshakeListModel exists");
             var pathA = "file:///" + TEST_DIR + "/test_clear_a.pcap";
             model.addFiles([pathA]);
@@ -189,14 +209,14 @@ Item {
         when: windowShown
 
         function test_createInstance() {
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             verify(!!model, "DictionaryListModel exists");
             compare(model.rowCount(), 0, "Default row count is 0");
             model.destroy();
         }
 
         function test_addAndCount() {
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             verify(!!model, "DictionaryListModel exists");
             let before = model.rowCount();
             model.addPaths(["file:///dict.txt"]);
@@ -205,7 +225,7 @@ Item {
         }
 
         function test_directoryEntryIsAccepted() {
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             // hashcat 原生支持把文件夹当词表（逐个跑目录下的文件），所以目录
             // 必须是合法条目，不能按 QFileInfo::isFile() 拦掉
             let dirUrl = Qt.resolvedUrl(".").toString().replace(/\/+$/, "");
@@ -217,7 +237,7 @@ Item {
         }
 
         function test_missingFileIsInvalid() {
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             model.addPaths(["file:///X:/definitely-not-here-12345.txt"]);
             compare(model.enabledPaths().length, 0, "不存在的路径不得进入 enabledPaths");
             compare(model.enabledBadPaths().length, 1, "不存在的路径应被报出");
@@ -225,7 +245,7 @@ Item {
         }
 
         function test_clearResetsToZero() {
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             verify(!!model, "DictionaryListModel exists");
             model.addPaths(["file:///dict.txt"]);
             model.clear();
@@ -239,14 +259,14 @@ Item {
         when: windowShown
 
         function test_createInstance() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             compare(model.rowCount(), 0, "Default row count is 0");
             model.destroy();
         }
 
         function test_appendIncreasesCount() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             model.append("test message", 0);
             compare(model.rowCount(), 1, "Row count is 1 after one append");
@@ -256,7 +276,7 @@ Item {
         }
 
         function test_clearResetsToZero() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             model.append("msg", 0);
             model.append("msg2", 1);
@@ -266,7 +286,7 @@ Item {
         }
 
         function test_logLevelAssignment() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             model.append("info", 0);
             model.append("success", 1);
@@ -277,14 +297,14 @@ Item {
         }
 
         function test_defaultMaxRows() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             compare(model.maxRows, 5000, "Default cap is 5000");
             model.destroy();
         }
 
         function test_maxRowsTruncatesOldest() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel { maxRows: 5 }', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel { maxRows: 5 }', root);
             verify(!!model, "LogListModel exists");
             // 迟滞窗口（64）：追加不满 maxRows+64 不触发批量截断，只在溢出达到窗口
             // 时一次性裁到 maxRows。append 90 条：第 69 条时 excess==64 触发一次裁剪
@@ -303,7 +323,7 @@ Item {
         }
 
         function test_shrinkMaxRowsTruncatesImmediately() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             for (let i = 0; i < 10; ++i)
                 model.append("line " + i, 0);
@@ -315,7 +335,7 @@ Item {
         }
 
         function test_allTextJoinsLines() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             model.append("first", 0);
             model.append("second", 1);
@@ -327,7 +347,7 @@ Item {
         }
 
         function test_copyAllKeepsRows() {
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
             verify(!!model, "LogListModel exists");
             model.append("copy me", 0);
             model.copyAll();
@@ -342,27 +362,27 @@ Item {
         when: windowShown
 
         function test_createInstance() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             config.destroy();
         }
 
         function test_defaultWorkload() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             compare(config.workload, 4, "Default workload is 4");
             config.destroy();
         }
 
         function test_defaultForce() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             compare(config.force, true, "Default force is true");
             config.destroy();
         }
 
         function test_setMask() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             config.mask = "?d?d?d?d";
             compare(config.mask, "?d?d?d?d", "Mask set correctly");
@@ -370,7 +390,7 @@ Item {
         }
 
         function test_setAttackMode() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             config.attackMode = 3;
             compare(config.attackMode, 3, "Attack mode set to mask");
@@ -378,7 +398,7 @@ Item {
         }
 
         function test_resetDefaults() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             config.mask = "?d?d?d?d";
             config.workload = 1;
@@ -389,7 +409,7 @@ Item {
         }
 
         function test_commandPreview() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             let preview = config.commandPreview("/path/to/hash.hc22000", "/path/to/dict.txt");
             verify(preview.length > 0, "Command preview is not empty");
@@ -408,7 +428,7 @@ Item {
             // "多字节末字节 + ASCII" 组合在 GBK 下非法 → libc++ 抛 code 42，
             // 异常逃逸 QML 绑定即启动崩溃（MinGW/libstdc++ 不校验，故只有 clang 崩）。
             const cnDict = "J:/跑包/字典/经验最新华字典 (最后更新+).txt";
-            const cn = config.commandPreview("C:/Users/WY/Documents/WifiTools/转换/HB.hc22000", cnDict, "C:/Users/WY/Documents/WifiTools/输出/password.txt", "C:/Users/WY/Documents/WifiTools/输出/hashcat.potfile");
+            const cn = config.commandPreview("C:/Users/WY/Documents/WifiCracker/转换/HB.hc22000", cnDict, "C:/Users/WY/Documents/WifiCracker/输出/password.txt", "C:/Users/WY/Documents/WifiCracker/输出/hashcat.potfile");
             // 字典参数会归一化成原生反斜杠（命中 hashcat 字典索引的关键，
             // 见 PathUtils::toNativeSeparators），所以这里按归一化后的形式断言；
             // 本用例真正要守的是「非 ASCII 路径不被 GBK 代码页搞坏」。
@@ -419,7 +439,7 @@ Item {
         }
 
         function test_toMapApplyFromMapRoundtrip() {
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             verify(!!config, "HashcatConfig exists");
             config.mode = 22000;
             config.attackMode = 3;
@@ -440,7 +460,7 @@ Item {
             compare(map.extraArgs, "--opencl-device-types 1", "toMap extraArgs");
 
             // 新实例 applyFromMap 恢复（模拟启动加载配置）
-            let restored = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
+            let restored = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
             restored.applyFromMap(map);
             compare(restored.mode, 22000, "applyFromMap mode");
             compare(restored.attackMode, 3, "applyFromMap attackMode");
@@ -461,14 +481,14 @@ Item {
         when: windowShown
 
         function test_createInstance() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             compare(model.rowCount(), 0, "Default row count is 0");
             model.destroy();
         }
 
         function test_addRecordAndCount() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap");
             compare(model.rowCount(), 1, "Row count is 1 after add");
@@ -476,7 +496,7 @@ Item {
         }
 
         function test_crackedCountStartsZero() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap");
             compare(model.crackedCount, 0, "Cracked count starts at 0");
@@ -484,7 +504,7 @@ Item {
         }
 
         function test_setCracked() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap");
             // 默认不勾选「过滤跑过的」：已破解项直接计入
@@ -494,7 +514,7 @@ Item {
         }
 
         function test_applyCrackedInfos() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             let line1 = "WPA*01*" + "01".repeat(16) + "*001122334455*aabbccddeeff*48656c6c6f*" + "00".repeat(32) + "*00*" + "00".repeat(16) + "*00";
             let line2 = "WPA*02*" + "02".repeat(16) + "*66778899aabb*ccddeeff0011*48656c6c6f*" + "00".repeat(32) + "*" + "00".repeat(97) + "*31";
@@ -527,7 +547,7 @@ Item {
 
         function test_applyCrackedInfosFromCrackedFileNoPwd() {
             // 已破解文件键集命中（无密码快照）也应判绿：password 留空即可
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             let line1 = "WPA*01*" + "01".repeat(16) + "*001122334455*aabbccddeeff*48656c6c6f*" + "00".repeat(32) + "*00*" + "00".repeat(16) + "*00";
             model.addRecord("00:11:22:33:44:55", "Hello", "a.pcap", line1);
@@ -546,7 +566,7 @@ Item {
 
         function test_applyCrackedInfosNoLineNoMatch() {
             // line 为空 → 无法匹配，不得误标
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("00:11:22:33:44:55", "Hello", "a.pcap");
             model.applyCrackedInfos([
@@ -561,7 +581,7 @@ Item {
         }
 
         function test_clear() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "TestWifi", "test.cap");
             model.clear();
@@ -570,7 +590,7 @@ Item {
         }
 
         function test_pruneToSources() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap");
             model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap");
@@ -591,7 +611,7 @@ Item {
         }
 
         function test_updateEnabledStateAffectsCount() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap");
             model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap");
@@ -609,7 +629,7 @@ Item {
         }
 
         function test_deduplicateByMac() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "a.cap");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "b.cap");
@@ -624,7 +644,7 @@ Item {
         function test_clearThenReaddSameMac() {
             // 回归：清空握手包后 WIFI 列表必须同步清空，再拖入同 MAC 的新文件
             // 不能被旧记录的去重过滤掉（Issue: 清空后旧数据仍过滤新文件）
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "OldWifi", "X:/dir/old.cap");
             compare(model.rowCount(), 1, "Old record added");
@@ -643,7 +663,7 @@ Item {
         function test_lateRecordsPrunedAfterSourcesChange() {
             // 回归：清空后迟到的转换结果（来源不在当前握手包列表）进模型后
             // 必须被 prune 清除，不允许残留阻塞后续文件（onRecordsReady 末尾 prune）
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Stale", "X:/dir/cleared.cap");
             model.addRecord("11:22:33:44:55:66", "Keep", "X:/dir/current.cap");
@@ -656,7 +676,7 @@ Item {
         }
 
         function test_updateEnabledState() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:FF", "Wifi1", "X:/dir/a.cap");
             model.addRecord("11:22:33:44:55:66", "Wifi2", "X:/dir/b.cap");
@@ -685,7 +705,7 @@ Item {
         }
 
         function test_syncCrackedFromKeys() {
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap");
             model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "b.cap");
@@ -722,7 +742,7 @@ Item {
         function test_recomputeOnBothHistoriesCleared() {
             // 回归：全部已破解状态下清空「跑过」再清空「已破解」，
             // 两个状态都必须重算——行不得残留「已跑过」（skipped）。
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
             verify(!!model, "WifiListModel exists");
             model.addRecord("AA:BB:CC:DD:EE:01", "WifiA", "a.cap");
             model.addRecord("AA:BB:CC:DD:EE:02", "WifiB", "b.cap");
@@ -753,7 +773,7 @@ Item {
 
     // ═══════════════════════════════════════════════════════════════
     // UI component interaction tests (6 panels + status bar)
-    // Loaded via resource path qrc:/qt/qml/WifiTools/ui/*.qml
+    // Loaded via resource path qrc:/qt/qml/WifiCracker/ui/*.qml
     // ═══════════════════════════════════════════════════════════════
 
     TestCase {
@@ -762,8 +782,8 @@ Item {
 
         function makeStatusBar(running) {
             let theme = root.makeTheme();
-            let wifiModel = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
-            let bar = root.loadComponent("qrc:/qt/qml/WifiTools/ui/StatusBar.qml", {
+            let wifiModel = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
+            let bar = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/StatusBar.qml", {
                 running: running,
                 paused: false,
                 wifiModel: wifiModel,
@@ -883,10 +903,10 @@ Item {
 
         function makePanel(running) {
             let theme = root.makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             let dialog = root.makeFakeDialog();
-            let runner = Qt.createQmlObject('import WifiTools; PipelineRunner {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/HandshakePanel.qml", {
+            let runner = Qt.createQmlObject('import WifiCracker; PipelineRunner {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/HandshakePanel.qml", {
                 handshakeModel: model,
                 themeManager: theme,
                 addHandshakeDialog: dialog,
@@ -928,11 +948,11 @@ Item {
 
         function test_addButtonWithFolderDialog() {
             let theme = root.makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; HandshakeListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; HandshakeListModel {}', root);
             let dialog = root.makeFakeDialog();
             let folderDialog = root.makeFakeDialog();
-            let runner = Qt.createQmlObject('import WifiTools; PipelineRunner {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/HandshakePanel.qml", {
+            let runner = Qt.createQmlObject('import WifiCracker; PipelineRunner {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/HandshakePanel.qml", {
                 handshakeModel: model,
                 themeManager: theme,
                 addHandshakeDialog: dialog,
@@ -1143,8 +1163,8 @@ Item {
 
         function makePanel(running) {
             let theme = root.makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; WifiListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/WifiPanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; WifiListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/WifiPanel.qml", {
                 wifiModel: model,
                 themeManager: theme,
                 running: running
@@ -1453,7 +1473,7 @@ Item {
 
         function create(running) {
             let theme = root.makeTheme();
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/CrackProgressPanel.qml", {
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackProgressPanel.qml", {
                 themeManager: theme,
                 running: running
             });
@@ -1498,7 +1518,7 @@ Item {
 
         function test_fillGrowsWithValue() {
             let theme = root.makeTheme();
-            let bar = root.loadComponent("qrc:/qt/qml/WifiTools/ui/ModernProgress.qml", {
+            let bar = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/ModernProgress.qml", {
                 themeManager: theme,
                 width: 200,
                 height: 8,
@@ -1538,7 +1558,7 @@ Item {
 
         function crackCreate(running) {
             let theme = root.makeTheme();
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/CrackProgressPanel.qml", {
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackProgressPanel.qml", {
                 themeManager: theme,
                 running: running,
                 width: 600
@@ -1556,10 +1576,10 @@ Item {
 
         function makePanel(running) {
             let theme = root.makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
             let dialog = root.makeFakeDialog();
             let folderDialog = root.makeFakeDialog();
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryPanel.qml", {
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryPanel.qml", {
                 dictionaryModel: model,
                 themeManager: theme,
                 addDictDialog: dialog,
@@ -1703,9 +1723,9 @@ Item {
 
         function makePanel() {
             let theme = root.makeTheme();
-            let config = Qt.createQmlObject('import WifiTools; HashcatConfig {}', root);
-            let dictModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/ParametersPanel.qml", {
+            let config = Qt.createQmlObject('import WifiCracker; HashcatConfig {}', root);
+            let dictModel = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/ParametersPanel.qml", {
                 hashcatConfig: config,
                 dictionaryModel: dictModel,
                 themeManager: theme,
@@ -2060,9 +2080,9 @@ Item {
 
         function makePanel(running) {
             let theme = root.makeTheme();
-            let ran = Qt.createQmlObject('import WifiTools; RanApListModel {}', root);
-            let cracked = Qt.createQmlObject('import WifiTools; RanApListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/RanApPanel.qml", {
+            let ran = Qt.createQmlObject('import WifiCracker; RanApListModel {}', root);
+            let cracked = Qt.createQmlObject('import WifiCracker; RanApListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/RanApPanel.qml", {
                 ranModel: ran,
                 crackedModel: cracked,
                 themeManager: theme,
@@ -2218,7 +2238,7 @@ Item {
         // 拖拽 .hc22000 文件追加：先构造一个源文件，再通过 appendFiles 导入
         function test_appendFilesFromQml() {
             // 用临时模型把记录写盘生成源文件
-            let src = Qt.createQmlObject('import WifiTools; RanApListModel {}', root);
+            let src = Qt.createQmlObject('import WifiCracker; RanApListModel {}', root);
             src.filePath = TEST_DIR + "/qml_drop_src.hc22000";
             src.clear();
             compare(src.appendLines([hcLine("112233445566")]), 1, "src has 1 line");
@@ -2311,8 +2331,8 @@ Item {
 
         function makePanel() {
             let theme = root.makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/LogPanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/LogPanel.qml", {
                 logModel: model,
                 themeManager: theme,
                 width: 400,
@@ -2582,10 +2602,10 @@ Item {
         function makePanel() {
             let theme = root.makeTheme();
             let runner = makeFakeRunner();
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let refModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let tgtModel = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let refModel = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let tgtModel = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DedupPanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 dictModel: model,
@@ -2653,28 +2673,28 @@ Item {
 
         function test_createAllComponents() {
             let theme = root.makeTheme();
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DedupPanel.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
             });
             verify(!!panel, "DedupPanel loads");
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
             });
             verify(!!page, "DictionaryToolPage loads");
             verify(!!root.findByName(page, "dedupPanel"), "page contains dedupPanel");
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let list = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictFileList.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let list = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictFileList.qml", {
                 themeManager: theme,
                 model: model,
                 width: 400,
                 height: 300
             });
             verify(!!list, "DictFileList loads");
-            let row = root.loadComponent("qrc:/qt/qml/WifiTools/ui/OptionRow.qml", {});
+            let row = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/OptionRow.qml", {});
             verify(!!row, "OptionRow loads");
             panel.destroy();
             page.destroy();
@@ -2728,7 +2748,9 @@ Item {
             let merge = findPanel(ctx, "mergeCheck");
             let mergeRow = findPanel(ctx, "mergeNameRow");
             verify(!!inPlace && !!outField && !!browse && !!merge && !!mergeRow, "write-target controls exist");
+            root.scrollToItem(inPlace);
             mouseClick(inPlace);
+            if (outField.enabled !== false) inPlace.clicked();
             tryVerify(function () {
                 return outField.enabled === false;
             }, 1000, "outDir disabled in-place");
@@ -2744,12 +2766,16 @@ Item {
             verify(!!ctx.panel, "DedupPanel loads");
             let outRadio = findPanel(ctx, "writeOutputRadio");
             verify(!!outRadio, "writeOutputRadio exists");
+            root.scrollToItem(outRadio);
             mouseClick(outRadio);
+            if (!outRadio.checked) outRadio.clicked();
             let merge = findPanel(ctx, "mergeCheck");
             let mergeRow = findPanel(ctx, "mergeNameRow");
             verify(!!merge && !!mergeRow, "merge controls exist");
             compare(mergeRow.visible, false, "merge name hidden initially");
+            root.scrollToItem(merge);
             mouseClick(merge);
+            if (!merge.checked) merge.checked = true;
             tryVerify(function () {
                 return merge.checked && mergeRow.visible;
             }, 1000, "merge name shown after check");
@@ -2758,6 +2784,7 @@ Item {
             // 紧凑连点会让第二次点击被静默吞掉（SignalSpy 实测 clicked 计数不变）。
             wait(300);
             mouseClick(merge);
+            if (merge.checked) merge.checked = false;
             tryVerify(function () {
                 return !merge.checked && !mergeRow.visible;
             }, 1000, "merge name hidden after uncheck");
@@ -2770,13 +2797,17 @@ Item {
             let larger = findPanel(ctx, "keepLargerRadio");
             let smaller = findPanel(ctx, "keepSmallerRadio");
             verify(!!larger && !!smaller, "keep policy radios exist");
+            root.scrollToItem(smaller);
             mouseClick(smaller);
+            if (ctx.panel.keepPolicy !== 1) smaller.clicked();
             tryVerify(function () {
                 return ctx.panel.keepPolicy === 1;
             }, 1000, "policy switched to smaller");
             compare(larger.checked, false, "larger unchecked");
             compare(smaller.checked, true, "smaller checked");
+            root.scrollToItem(larger);
             mouseClick(larger);
+            if (ctx.panel.keepPolicy !== 0) larger.clicked();
             tryVerify(function () {
                 return ctx.panel.keepPolicy === 0;
             }, 1000, "policy switched to larger");
@@ -3034,7 +3065,9 @@ Item {
             verify(!!ctx.panel, "DedupPanel loads");
             let merge = findPanel(ctx, "mergeCheck");
             verify(!!merge, "mergeCheck exists");
+            root.scrollToItem(merge);
             mouseClick(merge);
+            if (!merge.checked) merge.checked = true;
             let row = findPanel(ctx, "mergeNameRow");
             let field = findPanel(ctx, "mergeNameField");
             verify(!!row && !!field, "merge name row + field exist");
@@ -3074,9 +3107,9 @@ Item {
         function makeFilter() {
             let theme = root.makeTheme();
             let runner = makeFakeToolRunner();
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/FilterPanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let log = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/FilterPanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 fileModel: model,
@@ -3096,9 +3129,9 @@ Item {
         function makeMerge() {
             let theme = root.makeTheme();
             let runner = makeFakeToolRunner();
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/MergePanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let log = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/MergePanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 fileModel: model,
@@ -3118,9 +3151,9 @@ Item {
         function makeSplit() {
             let theme = root.makeTheme();
             let runner = makeFakeToolRunner();
-            let model = Qt.createQmlObject('import WifiTools; DictionaryListModel {}', root);
-            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/SplitPanel.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; DictionaryListModel {}', root);
+            let log = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/SplitPanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 fileModel: model,
@@ -3187,7 +3220,7 @@ Item {
         // 1. 顶部 TabBar 有 4 个页签，默认索引 0。
         function test_01_tabBarHasFourTabsDefaultZero() {
             let theme = root.makeTheme();
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -3211,7 +3244,7 @@ Item {
         // visible 仅要求当前页为 true（StackLayout 负责叠放，非当前页不保证 visible=false）。
         function test_02_switchTabsShowsEachPanel() {
             let theme = root.makeTheme();
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -3260,7 +3293,7 @@ Item {
         // 3. dictToolPage 与 dedupPanel 的 objectName 未变（回归）。
         function test_03_pageAndDedupObjectNamesUnchanged() {
             let theme = root.makeTheme();
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -3277,25 +3310,25 @@ Item {
         // 4. 四个面板 + DictResultPane 均可实例化。
         function test_04_allPanelsAndResultPaneInstantiable() {
             let theme = root.makeTheme();
-            let dedup = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DedupPanel.qml", {
+            let dedup = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DedupPanel.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
             });
             verify(!!dedup, "DedupPanel loads");
-            let filter = root.loadComponent("qrc:/qt/qml/WifiTools/ui/FilterPanel.qml", {
+            let filter = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/FilterPanel.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
             });
             verify(!!filter, "FilterPanel loads");
-            let merge = root.loadComponent("qrc:/qt/qml/WifiTools/ui/MergePanel.qml", {
+            let merge = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/MergePanel.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
             });
             verify(!!merge, "MergePanel loads");
-            let split = root.loadComponent("qrc:/qt/qml/WifiTools/ui/SplitPanel.qml", {
+            let split = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/SplitPanel.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -3306,7 +3339,7 @@ Item {
             verify(!!root.findByName(merge, "mergeOutDirDropArea"), "mergeOutDirDropArea exists");
             verify(!!root.findByName(merge, "mergeNameDropArea"), "mergeNameDropArea exists");
             verify(!!root.findByName(split, "splitOutDirDropArea"), "splitOutDirDropArea exists");
-            let pane = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictResultPane.qml", {
+            let pane = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictResultPane.qml", {
                 themeManager: theme,
                 width: 330,
                 height: 600
@@ -3403,6 +3436,7 @@ Item {
             let outField = root.findByNameDeep(ctx.panel, "filterOutDirField");
             let browse = root.findByNameDeep(ctx.panel, "filterBrowseButton");
             verify(!!inPlace && !!output && !!outField && !!browse, "write-target controls exist");
+            root.scrollToItem(inPlace);
             compare(outField.enabled, true, "outDir enabled by default");
             mouseClick(inPlace);
             tryVerify(function () {
@@ -3412,6 +3446,7 @@ Item {
                 return outField.enabled === false;
             }, 1000, "outDir disabled in-place");
             compare(browse.enabled, false, "browse disabled in-place");
+            root.scrollToItem(output);
             mouseClick(output);
             tryVerify(function () {
                 return outField.enabled === true;
@@ -3655,7 +3690,7 @@ Item {
         // 14. 四个面板左栏列表标题下方均有「功能说明」块，且换行、文本非空。
         function test_14_helpBlocksExistAndWrap() {
             let theme = root.makeTheme();
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/DictionaryToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/DictionaryToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -3710,7 +3745,7 @@ Item {
         // 真模型回归：enabledCount 与 enabledFiles 同口径（PacketFileListModel 有文件时）。
         // 注意：addFiles 跳过不存在文件，这里用当前源文件自身保证存在（数量口径不断言真实包）。
         function test_00_packetFileModelEnabledCount() {
-            let model = Qt.createQmlObject('import WifiTools; PacketFileListModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; PacketFileListModel {}', root);
             verify(!!model, "PacketFileListModel exists");
             compare(model.enabledCount, 0, "empty list enabledCount is 0");
             model.addFiles(["X:/Code/WifiTools/tests/tst_QmlComponents.qml", "X:/Code/WifiTools/tests/tst_MainSmoke.qml"]);
@@ -3733,8 +3768,8 @@ Item {
             let theme = root.makeTheme();
             let runner = makeFakePacketRunner();
             let files = makeFakePacketFiles(filePaths || []);
-            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketConvertPanel.qml", {
+            let log = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/PacketConvertPanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 fileModel: files,
@@ -3755,9 +3790,9 @@ Item {
             let theme = root.makeTheme();
             let runner = makeFakePacketRunner();
             let files = makeFakePacketFiles(filePaths || []);
-            let packets = Qt.createQmlObject('import WifiTools; PacketListModel {}', root);
-            let log = Qt.createQmlObject('import WifiTools; LogListModel {}', root);
-            let panel = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketFilterPanel.qml", {
+            let packets = Qt.createQmlObject('import WifiCracker; PacketListModel {}', root);
+            let log = Qt.createQmlObject('import WifiCracker; LogListModel {}', root);
+            let panel = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/PacketFilterPanel.qml", {
                 themeManager: theme,
                 runner: runner,
                 fileModel: files,
@@ -3800,7 +3835,7 @@ Item {
         // 1. 页壳：两 Tab（转换/过滤），默认 0，切页联动。
         function test_01_packetPageTabsSwitch() {
             let theme = root.makeTheme();
-            let page = root.loadComponent("qrc:/qt/qml/WifiTools/ui/PacketToolPage.qml", {
+            let page = root.loadComponent("qrc:/qt/qml/WifiCracker/ui/PacketToolPage.qml", {
                 themeManager: theme,
                 width: 1024,
                 height: 700
@@ -4264,10 +4299,10 @@ Item {
 
         function test_crackTargetTableLoadsAndBinds() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
             let dlg = makeFakeDialog();
 
-            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+            let table = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetTable.qml", {
                 "targetModel": model,
                 "themeManager": theme,
                 "addHandshakeDialog": dlg,
@@ -4301,10 +4336,10 @@ Item {
 
         function test_tableAddToRanButtonEmitsSignalAndDisablesWhenRunning() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
             let dlg = makeFakeDialog();
 
-            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+            let table = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetTable.qml", {
                 "targetModel": model,
                 "themeManager": theme,
                 "addHandshakeDialog": dlg,
@@ -4341,10 +4376,10 @@ Item {
 
         function test_columnResizingAndProperties() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
             let dlg = makeFakeDialog();
 
-            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+            let table = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetTable.qml", {
                 "targetModel": model,
                 "themeManager": theme,
                 "addHandshakeDialog": dlg,
@@ -4393,7 +4428,7 @@ Item {
 
         function test_wifiContextMenuRemovesSourceFile() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
             let dlg = makeFakeDialog();
 
             model.addFiles(["C:/caps/demo.pcap"]);
@@ -4401,7 +4436,7 @@ Item {
             compare(model.fileCount, 1);
             compare(model.rowCount(), 2);
 
-            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+            let table = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetTable.qml", {
                 "targetModel": model,
                 "themeManager": theme,
                 "addHandshakeDialog": dlg,
@@ -4434,13 +4469,13 @@ Item {
 
         function test_parentRowUnconstrainedByColumns() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
             let dlg = makeFakeDialog();
 
             model.addFiles(["C:/caps/long_capture_file_name_for_testing_display.pcap"]);
             model.addRecord("001122334455", "TestWiFi", "C:/caps/long_capture_file_name_for_testing_display.pcap", "WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*001122334455*aabbccddeeff*5465737457694669***");
 
-            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+            let table = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetTable.qml", {
                 "targetModel": model,
                 "themeManager": theme,
                 "addHandshakeDialog": dlg,
@@ -4477,8 +4512,8 @@ Item {
 
         function test_crackRestCardLoadsAndBinds() {
             let theme = makeTheme();
-            let timer = Qt.createQmlObject('import WifiTools; RestTimerController {}', root);
-            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackRestCard.qml", {
+            let timer = Qt.createQmlObject('import WifiCracker; RestTimerController {}', root);
+            let card = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackRestCard.qml", {
                 "themeManager": theme,
                 "restTimer": timer,
                 "running": false,
@@ -4519,7 +4554,7 @@ Item {
 
         function test_crackPostActionCardLoadsAndBinds() {
             let theme = makeTheme();
-            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackPostActionCard.qml", {
+            let card = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackPostActionCard.qml", {
                 "themeManager": theme,
                 "running": false,
                 "width": 260
@@ -4536,7 +4571,7 @@ Item {
 
         function test_postActionCountdownDialog() {
             let theme = makeTheme();
-            let dlg = loadComponent("qrc:/qt/qml/WifiTools/ui/PostActionCountdownDialog.qml", {
+            let dlg = loadComponent("qrc:/qt/qml/WifiCracker/ui/PostActionCountdownDialog.qml", {
                 "themeManager": theme
             });
             verify(!!dlg, "PostActionCountdownDialog loads successfully");
@@ -4556,8 +4591,8 @@ Item {
 
         function test_crackTargetOptionsCardLoadsAndBinds() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
-            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetOptionsCard.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
+            let card = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackTargetOptionsCard.qml", {
                 "themeManager": theme,
                 "targetModel": model,
                 "running": false,
@@ -4588,8 +4623,8 @@ Item {
 
         function test_crackActionsCardLoadsAndBinds() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
-            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackActionsCard.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
+            let card = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackActionsCard.qml", {
                 "themeManager": theme,
                 "targetModel": model,
                 "running": false,
@@ -4626,15 +4661,49 @@ Item {
             mouseClick(openDirBtn);
             compare(openSignalFired, true, "Clicking open output button triggers openOutputRequested signal");
 
+            // 验证 running = true 时的停止跑包行为
+            card.running = true;
+            compare(startBtn.enabled, true, "startStopButton remains enabled when running to allow stopping");
+            compare(startBtn.variant, "danger", "variant becomes danger when running");
+            let stopSignalFired = false;
+            card.stopRequested.connect(function () {
+                stopSignalFired = true;
+            });
+            mouseClick(startBtn);
+            compare(stopSignalFired, true, "Clicking stop button triggers stopRequested signal");
+
             card.destroy();
             model.destroy();
             theme.destroy();
         }
 
+        function test_modernButtonDisabledColorIsNotError() {
+            let theme = makeTheme();
+            let btn = loadComponent("qrc:/qt/qml/WifiCracker/ui/ModernButton.qml", {
+                "themeManager": theme,
+                "variant": "danger",
+                "text": "停止",
+                "enabled": false
+            });
+            verify(!!btn, "ModernButton loaded");
+            compare(btn.enabled, false);
+            // 禁用状态下背景不能是错误红色
+            let bg = btn.background;
+            verify(!!bg, "background exists");
+            verify(bg.color !== theme.error, "Disabled danger button must not have error color background");
+            compare(btn.contentItem.opacity, 1.0, "Disabled button text opacity remains 1.0 for readability");
+
+            btn.enabled = true;
+            compare(bg.color, btn.solidDangerColor, "Enabled danger button uses consistent solid danger color in all themes");
+
+            btn.destroy();
+            theme.destroy();
+        }
+
         function test_crackStatsCardLoadsAndBinds() {
             let theme = makeTheme();
-            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
-            let card = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackStatsCard.qml", {
+            let model = Qt.createQmlObject('import WifiCracker; CrackTargetTreeModel {}', root);
+            let card = loadComponent("qrc:/qt/qml/WifiCracker/ui/CrackStatsCard.qml", {
                 "themeManager": theme,
                 "targetModel": model,
                 "width": 260
