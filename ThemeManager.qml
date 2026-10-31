@@ -30,6 +30,7 @@ QtObject {
     property int themeColor: 0
     property int fontSizeDelta: 0
     property real uiScale: 1.0
+    property bool useAccentBorder: true
 
     // ---- 主题色预设清单（极光蓝为默认主题色）----
     readonly property var colorPresets: [
@@ -116,9 +117,12 @@ QtObject {
     // ---- 边框（仅极细分隔线/把手使用，控件本体一律无描边）----
     readonly property color border: isDark ? "#36343C" : "#CAC4D0"
 
-    // ---- 窗口轮廓线（无边框窗口外圈 1px 描边，Main.qml 的 windowFrame 覆盖层使用）----
-    readonly property color windowFrame: isDark ? Qt.rgba(1, 1, 1, 0.20)
-                                                : Qt.rgba(28, 27, 31, 0.30)
+    // ---- 默认窗口轮廓线（非主题色时的中性轮廓）----
+    readonly property color defaultWindowFrame: isDark ? Qt.rgba(1, 1, 1, 0.05)
+                                                       : Qt.rgba(28, 27, 31, 0.30)
+
+    // ---- 窗口轮廓线（无边框窗口外圈描边：由 useAccentBorder 控制）----
+    readonly property color windowFrame: useAccentBorder ? accent : defaultWindowFrame
 
     // ---- 窗口阴影（windowSurface 的 MultiEffect 用，叠在 DWM 系统阴影之上）----
     readonly property color windowShadowColor: "#000000"

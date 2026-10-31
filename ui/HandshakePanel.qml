@@ -36,23 +36,21 @@ ColumnLayout {
                     color: root.themeManager.textPrimary
                 }
                 Item { Layout.fillWidth: true }
-                Button {
+                ModernButton {
                     text: root.handshakeModel.allEnabled ? qsTr("全不选") : qsTr("全选")
-                    flat: true
+                    themeManager: root.themeManager
+                    variant: "outline"
                     Layout.preferredWidth: 56
-                    padding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "toggleSelectAllButton"
                     enabled: !root.running
                     onClicked: root.handshakeModel.selectAll(!root.handshakeModel.allEnabled)
                 }
-                Button {
+                ModernButton {
                     id: addHandshakeButton
+                    themeManager: root.themeManager
+                    variant: "outline"
                     text: root.addHandshakeFolderDialog ? qsTr("+ 添加 ▾") : qsTr("+ 添加")
-                    flat: true
                     Layout.preferredWidth: root.addHandshakeFolderDialog ? 68 : 56
-                    padding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "addHandshakeButton"
                     enabled: !root.running
                     onClicked: {
@@ -83,12 +81,11 @@ ColumnLayout {
                         }
                     }
                 }
-                Button {
+                ModernButton {
                     text: qsTr("清空")
-                    flat: true
+                    themeManager: root.themeManager
+                    variant: "clear"
                     Layout.preferredWidth: 52
-                    padding: 2
-                    palette.buttonText: root.themeManager.textSecondary
                     objectName: "clearHandshakeButton"
                     enabled: !root.running
                     onClicked: root.handshakeModel.clear()

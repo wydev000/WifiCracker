@@ -1,4 +1,5 @@
 #include "AppConfig.h"
+#include "src/utils/SystemDisplayUtils.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -49,6 +50,13 @@ QVariantMap migrateHashcatParams(QVariantMap params)
 AppConfig::AppConfig(QObject* parent)
     : QObject(parent)
 {
+    const auto displayInfo = SystemDisplayUtils::detectSystemDisplay();
+    m_hasSystemUiScale = displayInfo.hasUiScale;
+    m_systemUiScale = displayInfo.uiScale;
+    m_hasSystemFontSizeDelta = displayInfo.hasTextScale;
+    m_systemFontSizeDelta = displayInfo.fontSizeDelta;
+    m_systemTextScalePercent = displayInfo.textScalePercent;
+
     resetDefaults();
 }
 
@@ -288,6 +296,38 @@ void AppConfig::setUiScale(double v)
     emit uiScaleChanged();
 }
 
+void AppConfig::setUseAccentBorder(bool v)
+{
+    if (m_useAccentBorder == v)
+        return;
+    m_useAccentBorder = v;
+    emit useAccentBorderChanged();
+}
+
+void AppConfig::applySystemUiScale()
+{
+    if (m_hasSystemUiScale) {
+        setUiScale(m_systemUiScale);
+    }
+}
+
+void AppConfig::applySystemFontSizeDelta()
+{
+    if (m_hasSystemFontSizeDelta) {
+        setFontSizeDelta(m_systemFontSizeDelta);
+    }
+}
+
+void AppConfig::applySystemDisplaySettings()
+{
+    if (m_hasSystemUiScale) {
+        setUiScale(m_systemUiScale);
+    }
+    if (m_hasSystemFontSizeDelta) {
+        setFontSizeDelta(m_systemFontSizeDelta);
+    }
+}
+
 void AppConfig::setSideRailCollapsed(bool v)
 {
     if (m_sideRailCollapsed == v)
@@ -402,6 +442,7 @@ void AppConfig::resetDefaults()
     setThemeColor(0);
     setFontSizeDelta(0);
     setUiScale(1.0);
+    setUseAccentBorder(true);
     setRestTimerEnabled(false);
     setRestWorkMinutes(30);
     setRestRestMinutes(5);
@@ -509,6 +550,8 @@ bool AppConfig::load(const QString& jsonFile)
         setFontSizeDelta(obj[QStringLiteral("fontSizeDelta")].toInt(0));
     if (obj.contains(QStringLiteral("uiScale")))
         setUiScale(obj[QStringLiteral("uiScale")].toDouble(1.0));
+    if (obj.contains(QStringLiteral("useAccentBorder")))
+        setUseAccentBorder(obj[QStringLiteral("useAccentBorder")].toBool(true));
     if (obj.contains(QStringLiteral("sideRailCollapsed")))
         setSideRailCollapsed(obj[QStringLiteral("sideRailCollapsed")].toBool(false));
     if (obj.contains(QStringLiteral("hashcatParams"))) {
@@ -598,6 +641,7 @@ bool AppConfig::save(const QString& jsonFile) const
     obj[QStringLiteral("themeColor")]    = m_themeColor;
     obj[QStringLiteral("fontSizeDelta")] = m_fontSizeDelta;
     obj[QStringLiteral("uiScale")]       = m_uiScale;
+    obj[QStringLiteral("useAccentBorder")] = m_useAccentBorder;
     obj[QStringLiteral("sideRailCollapsed")] = m_sideRailCollapsed;
     obj[QStringLiteral("hashcatParams")] = QJsonObject::fromVariantMap(m_hashcatParams);
     obj[QStringLiteral("lastDialogDirs")] = QJsonObject::fromVariantMap(m_lastDialogDirs);

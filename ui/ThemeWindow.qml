@@ -18,16 +18,42 @@ Window {
     id: winRoot
     objectName: "themeWindow"
     title: qsTr("显示与主题设置")
-    width: 620
-    height: 570
-    minimumWidth: 560
-    minimumHeight: 520
-    transientParent: winRoot.mainWindow
-    flags: Qt.Tool | Qt.FramelessWindowHint
-    color: "transparent"
 
     required property var themeManager
     property var mainWindow: null
+
+    // 设置窗口自身当前生效的缩放比与字号增量（拖拽时不随动，松手或点击时同步）
+    property real appliedUiScale: winRoot.themeManager.uiScale
+    property int appliedFontSizeDelta: winRoot.themeManager.fontSizeDelta
+
+    // 综合缩放因子：由界面整体缩放与字体大小增量共同决定（基准 12px，字号变化等比反映到尺寸）
+    readonly property real scaleFactor: appliedUiScale * ((12.0 + appliedFontSizeDelta) / 12.0)
+
+    // 窗口尺寸与内部内容 100% 严格成套等比缩放，内容和窗口永远正好匹配
+    width: Math.round(620 * scaleFactor)
+    height: Math.round(570 * scaleFactor)
+
+    function commitUiScale(newScale) {
+        winRoot.themeManager.uiScale = newScale;
+        AppConfig.uiScale = newScale;
+        appliedUiScale = newScale;
+        AppConfig.saveDefault();
+    }
+
+    function commitFontSizeDelta(newDelta) {
+        winRoot.themeManager.fontSizeDelta = newDelta;
+        AppConfig.fontSizeDelta = newDelta;
+        appliedFontSizeDelta = newDelta;
+        AppConfig.saveDefault();
+    }
+
+    function baseFontSize(base) {
+        return base;
+    }
+
+    transientParent: winRoot.mainWindow
+    flags: Qt.Tool | Qt.FramelessWindowHint
+    color: "transparent" 
 
     // ── 独立窗口调色板：与主窗口保持一致，确保未显式自绘的通用控件也能自适应暗色 ──
     palette.window: winRoot.themeManager.surface
@@ -43,6 +69,8 @@ Window {
     palette.mid: winRoot.themeManager.border
 
     function showFloating(targetWindow) {
+        appliedUiScale = winRoot.themeManager.uiScale;
+        appliedFontSizeDelta = winRoot.themeManager.fontSizeDelta;
         if (targetWindow) {
             winRoot.mainWindow = targetWindow;
             winRoot.transientParent = targetWindow;
@@ -68,17 +96,20 @@ Window {
     // ── 外壳：圆角卡片 + 描边 ──
     Rectangle {
         id: surface
-        anchors.fill: parent
+        width: 620
+        height: 570
+        scale: winRoot.scaleFactor
+        transformOrigin: Item.TopLeft
         radius: winRoot.themeManager.radiusLarge
         color: winRoot.themeManager.surfaceAlt
-        border.color: winRoot.themeManager.border
-        border.width: 1
+        border.color: winRoot.themeManager.windowFrame
+        border.width: 1.5
 
         // ── 现代次级操作按钮：半透明圆角底色 + 极细边框，hover 悬停高亮强调色，自适应亮暗主题 ──
         component ThemeActionButton: Button {
             id: btnRoot
             hoverEnabled: true
-            font.pixelSize: winRoot.themeManager.fontSize(11)
+            font.pixelSize: winRoot.baseFontSize(11)
             implicitHeight: 24
             leftPadding: 10
             rightPadding: 10
@@ -118,7 +149,9 @@ Window {
         }
 
         ColumnLayout {
+            id: mainLayout
             anchors.fill: parent
+            anchors.margins: 2
             spacing: 0
 
             // ════════════════════════════════════════════════
@@ -127,11 +160,10 @@ Window {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 40
-                radius: winRoot.themeManager.radiusLarge
                 color: winRoot.themeManager.surface
 
-                topLeftRadius: winRoot.themeManager.radiusLarge
-                topRightRadius: winRoot.themeManager.radiusLarge
+                topLeftRadius: Math.max(0, winRoot.themeManager.radiusLarge - 1)
+                topRightRadius: Math.max(0, winRoot.themeManager.radiusLarge - 1)
                 bottomLeftRadius: 0
                 bottomRightRadius: 0
 
@@ -152,17 +184,17 @@ Window {
 
                     Text {
                         text: "🎨"
-                        font.pixelSize: winRoot.themeManager.fontSize(15)
+                        font.pixelSize: winRoot.baseFontSize(15)
                     }
                     Text {
                         text: qsTr("显示与主题设置")
-                        font.pixelSize: winRoot.themeManager.fontSize(13)
+                        font.pixelSize: winRoot.baseFontSize(13)
                         font.bold: true
                         color: winRoot.themeManager.textPrimary
                     }
                     Text {
                         text: qsTr("（拖拽窗口任何地方可移动）")
-                        font.pixelSize: winRoot.themeManager.fontSize(11)
+                        font.pixelSize: winRoot.baseFontSize(11)
                         color: winRoot.themeManager.textSecondary
                         Layout.fillWidth: true
                         elide: Text.ElideRight
@@ -178,7 +210,7 @@ Window {
                         }
                         contentItem: Text {
                             text: "✕"
-                            font.pixelSize: winRoot.themeManager.fontSize(12)
+                            font.pixelSize: winRoot.baseFontSize(12)
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             color: parent.hovered ? "#FFFFFF" : winRoot.themeManager.textSecondary
@@ -196,7 +228,7 @@ Window {
             }
 
             // ════════════════════════════════════════════════
-            // 2. 主设置内容区（直接平铺，留白对称，无需滚动条）
+            // 2. 主设置内容区（直接平铺，留白对称）
             // ════════════════════════════════════════════════
             Item {
                 Layout.fillWidth: true
@@ -219,7 +251,7 @@ Window {
 
                         Text {
                             text: qsTr("外观主题模式")
-                            font.pixelSize: winRoot.themeManager.fontSize(13)
+                            font.pixelSize: winRoot.baseFontSize(13)
                             font.bold: true
                             color: winRoot.themeManager.textPrimary
                         }
@@ -264,14 +296,14 @@ Window {
                                         spacing: 8
                                         Text {
                                             text: modeItem.modelData.glyph
-                                            font.pixelSize: winRoot.themeManager.fontSize(14)
+                                            font.pixelSize: winRoot.baseFontSize(14)
                                             color: AppConfig.themeMode === modeItem.modelData.mode
                                                    ? winRoot.themeManager.accent
                                                    : winRoot.themeManager.textSecondary
                                         }
                                         Text {
                                             text: modeItem.modelData.label
-                                            font.pixelSize: winRoot.themeManager.fontSize(12)
+                                            font.pixelSize: winRoot.baseFontSize(12)
                                             font.bold: AppConfig.themeMode === modeItem.modelData.mode
                                             color: AppConfig.themeMode === modeItem.modelData.mode
                                                    ? winRoot.themeManager.accent
@@ -295,17 +327,36 @@ Window {
                             spacing: 8
                             Text {
                                 text: qsTr("主题强调色")
-                                font.pixelSize: winRoot.themeManager.fontSize(13)
+                                font.pixelSize: winRoot.baseFontSize(13)
                                 font.bold: true
                                 color: winRoot.themeManager.textPrimary
                             }
                             Text {
                                 text: "— " + winRoot.themeManager.currentColorPreset.name + (AppConfig.themeColor === 0 ? qsTr(" (默认)") : "")
-                                font.pixelSize: winRoot.themeManager.fontSize(12)
+                                font.pixelSize: winRoot.baseFontSize(12)
                                 font.bold: true
                                 color: winRoot.themeManager.accent
                             }
                             Item { Layout.fillWidth: true }
+
+                            RowLayout {
+                                spacing: 6
+                                Text {
+                                    text: qsTr("窗口边框使用主题色")
+                                    font.pixelSize: winRoot.baseFontSize(11)
+                                    color: winRoot.themeManager.textSecondary
+                                }
+                                ModernSwitch {
+                                    id: accentBorderSwitch
+                                    objectName: "accentBorderSwitch"
+                                    themeManager: winRoot.themeManager
+                                    checked: AppConfig.useAccentBorder
+                                    onToggled: {
+                                        AppConfig.useAccentBorder = checked;
+                                        AppConfig.saveDefault();
+                                    }
+                                }
+                            }
                         }
 
                         RowLayout {
@@ -354,7 +405,7 @@ Window {
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: "✓"
-                                                font.pixelSize: winRoot.themeManager.fontSize(12)
+                                                font.pixelSize: winRoot.baseFontSize(12)
                                                 font.bold: true
                                                 color: "#FFFFFF"
                                                 visible: AppConfig.themeColor === colorItem.index
@@ -364,7 +415,7 @@ Window {
                                         Text {
                                             Layout.alignment: Qt.AlignHCenter
                                             text: colorItem.modelData.name
-                                            font.pixelSize: winRoot.themeManager.fontSize(11)
+                                            font.pixelSize: winRoot.baseFontSize(11)
                                             font.bold: AppConfig.themeColor === colorItem.index
                                             color: AppConfig.themeColor === colorItem.index
                                                    ? winRoot.themeManager.accent
@@ -388,7 +439,7 @@ Window {
                             spacing: 8
                             Text {
                                 text: qsTr("字体大小微调")
-                                font.pixelSize: winRoot.themeManager.fontSize(13)
+                                font.pixelSize: winRoot.baseFontSize(13)
                                 font.bold: true
                                 color: winRoot.themeManager.textPrimary
                             }
@@ -402,23 +453,39 @@ Window {
                                     id: fontBadge
                                     anchors.centerIn: parent
                                     text: {
+                                        var curDelta = fontSlider.pressed
+                                            ? winRoot.themeManager.fontSizeOptions[Math.max(0, Math.min(Math.round(fontSlider.value), winRoot.themeManager.fontSizeOptions.length - 1))].delta
+                                            : AppConfig.fontSizeDelta;
                                         for (var i = 0; i < winRoot.themeManager.fontSizeOptions.length; ++i) {
-                                            if (winRoot.themeManager.fontSizeOptions[i].delta === AppConfig.fontSizeDelta)
+                                            if (winRoot.themeManager.fontSizeOptions[i].delta === curDelta)
                                                 return winRoot.themeManager.fontSizeOptions[i].name;
                                         }
                                         return "0px";
                                     }
-                                    font.pixelSize: winRoot.themeManager.fontSize(11)
+                                    font.pixelSize: winRoot.baseFontSize(11)
                                     font.bold: true
                                     color: winRoot.themeManager.accent
                                 }
                             }
                             Item { Layout.fillWidth: true }
                             ThemeActionButton {
+                                text: {
+                                    if (AppConfig.hasSystemFontSizeDelta) {
+                                        var sign = AppConfig.systemFontSizeDelta > 0 ? "+" : "";
+                                        return qsTr("匹配系统大小 (%1%2px)").arg(sign).arg(AppConfig.systemFontSizeDelta);
+                                    }
+                                    return qsTr("匹配系统大小");
+                                }
+                                visible: AppConfig.hasSystemFontSizeDelta
+                                onClicked: {
+                                    AppConfig.applySystemFontSizeDelta();
+                                    winRoot.commitFontSizeDelta(AppConfig.fontSizeDelta);
+                                }
+                            }
+                            ThemeActionButton {
                                 text: qsTr("重置标准 (0px)")
                                 onClicked: {
-                                    AppConfig.fontSizeDelta = 0;
-                                    AppConfig.saveDefault();
+                                    winRoot.commitFontSizeDelta(0);
                                 }
                             }
                         }
@@ -492,8 +559,17 @@ Window {
                                     }
                                     onMoved: {
                                         var idx = Math.max(0, Math.min(Math.round(value), winRoot.themeManager.fontSizeOptions.length - 1));
-                                        AppConfig.fontSizeDelta = winRoot.themeManager.fontSizeOptions[idx].delta;
-                                        AppConfig.saveDefault();
+                                        var d = winRoot.themeManager.fontSizeOptions[idx].delta;
+                                        // 调整时只实时更新主窗口，不实时更新设置窗口
+                                        winRoot.themeManager.fontSizeDelta = d;
+                                        AppConfig.fontSizeDelta = d;
+                                    }
+                                    onPressedChanged: {
+                                        if (!pressed) {
+                                            // 鼠标松开时再更新设置窗口
+                                            winRoot.appliedFontSizeDelta = winRoot.themeManager.fontSizeDelta;
+                                            AppConfig.saveDefault();
+                                        }
                                     }
 
                                     background: Rectangle {
@@ -565,7 +641,7 @@ Window {
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: modelData.text
-                                                font.pixelSize: winRoot.themeManager.fontSize(10)
+                                                font.pixelSize: winRoot.baseFontSize(10)
                                                 font.bold: fontSlider.value === modelData.index || modelData.index === 3
                                                 color: fontSlider.value === modelData.index ? winRoot.themeManager.accent
                                                                                             : (modelData.index === 3 ? winRoot.themeManager.textPrimary : winRoot.themeManager.textSecondary)
@@ -577,8 +653,7 @@ Window {
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
                                                     fontSlider.value = modelData.index;
-                                                    AppConfig.fontSizeDelta = winRoot.themeManager.fontSizeOptions[modelData.index].delta;
-                                                    AppConfig.saveDefault();
+                                                    winRoot.commitFontSizeDelta(winRoot.themeManager.fontSizeOptions[modelData.index].delta);
                                                 }
                                             }
                                         }
@@ -600,7 +675,7 @@ Window {
                             spacing: 8
                             Text {
                                 text: qsTr("界面整体缩放")
-                                font.pixelSize: winRoot.themeManager.fontSize(13)
+                                font.pixelSize: winRoot.baseFontSize(13)
                                 font.bold: true
                                 color: winRoot.themeManager.textPrimary
                             }
@@ -613,8 +688,14 @@ Window {
                                 Text {
                                     id: scaleBadge
                                     anchors.centerIn: parent
-                                    text: Math.round(winRoot.themeManager.uiScale * 100) + "%"
-                                    font.pixelSize: winRoot.themeManager.fontSize(11)
+                                    text: {
+                                        if (scaleSlider.pressed) {
+                                            var idx = Math.max(0, Math.min(Math.round(scaleSlider.value), winRoot.themeManager.uiScaleOptions.length - 1));
+                                            return Math.round(winRoot.themeManager.uiScaleOptions[idx].scale * 100) + "%";
+                                        }
+                                        return Math.round(AppConfig.uiScale * 100) + "%";
+                                    }
+                                    font.pixelSize: winRoot.baseFontSize(11)
                                     font.bold: true
                                     color: winRoot.themeManager.accent
                                 }
@@ -623,25 +704,34 @@ Window {
                             ThemeActionButton {
                                 text: qsTr("缩小 5% (-)")
                                 onClicked: {
-                                    winRoot.themeManager.zoomOut();
-                                    AppConfig.uiScale = winRoot.themeManager.uiScale;
-                                    AppConfig.saveDefault();
+                                    var s = Math.max(0.75, Math.round((winRoot.themeManager.uiScale - 0.05) * 100) / 100);
+                                    winRoot.commitUiScale(s);
+                                }
+                            }
+                            ThemeActionButton {
+                                text: {
+                                    if (AppConfig.hasSystemUiScale) {
+                                        return qsTr("匹配系统缩放 (%1%)").arg(Math.round(AppConfig.systemUiScale * 100));
+                                    }
+                                    return qsTr("匹配系统缩放");
+                                }
+                                visible: AppConfig.hasSystemUiScale
+                                onClicked: {
+                                    AppConfig.applySystemUiScale();
+                                    winRoot.commitUiScale(AppConfig.uiScale);
                                 }
                             }
                             ThemeActionButton {
                                 text: qsTr("重置 100%")
                                 onClicked: {
-                                    winRoot.themeManager.resetZoom();
-                                    AppConfig.uiScale = winRoot.themeManager.uiScale;
-                                    AppConfig.saveDefault();
+                                    winRoot.commitUiScale(1.0);
                                 }
                             }
                             ThemeActionButton {
                                 text: qsTr("放大 5% (+)")
                                 onClicked: {
-                                    winRoot.themeManager.zoomIn();
-                                    AppConfig.uiScale = winRoot.themeManager.uiScale;
-                                    AppConfig.saveDefault();
+                                    var s = Math.min(2.00, Math.round((winRoot.themeManager.uiScale + 0.05) * 100) / 100);
+                                    winRoot.commitUiScale(s);
                                 }
                             }
                         }
@@ -722,8 +812,17 @@ Window {
                                     }
                                     onMoved: {
                                         var idx = Math.max(0, Math.min(Math.round(value), winRoot.themeManager.uiScaleOptions.length - 1));
-                                        AppConfig.uiScale = winRoot.themeManager.uiScaleOptions[idx].scale;
-                                        AppConfig.saveDefault();
+                                        var s = winRoot.themeManager.uiScaleOptions[idx].scale;
+                                        // 调整时只实时更新主窗口，不实时更新设置窗口
+                                        winRoot.themeManager.uiScale = s;
+                                        AppConfig.uiScale = s;
+                                    }
+                                    onPressedChanged: {
+                                        if (!pressed) {
+                                            // 鼠标松开时再更新设置窗口
+                                            winRoot.appliedUiScale = winRoot.themeManager.uiScale;
+                                            AppConfig.saveDefault();
+                                        }
                                     }
 
                                     background: Rectangle {
@@ -791,7 +890,7 @@ Window {
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: modelData.text
-                                                font.pixelSize: winRoot.themeManager.fontSize(10)
+                                                font.pixelSize: winRoot.baseFontSize(10)
                                                 font.bold: scaleSlider.value === modelData.index || modelData.index === 5
                                                 color: scaleSlider.value === modelData.index ? winRoot.themeManager.accent
                                                                                              : (modelData.index === 5 ? winRoot.themeManager.textPrimary : winRoot.themeManager.textSecondary)
@@ -803,8 +902,7 @@ Window {
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
                                                     scaleSlider.value = modelData.index;
-                                                    AppConfig.uiScale = winRoot.themeManager.uiScaleOptions[modelData.index].scale;
-                                                    AppConfig.saveDefault();
+                                                    winRoot.commitUiScale(winRoot.themeManager.uiScaleOptions[modelData.index].scale);
                                                 }
                                             }
                                         }
@@ -831,8 +929,8 @@ Window {
                 implicitHeight: 44
                 color: winRoot.themeManager.surface
 
-                bottomLeftRadius: winRoot.themeManager.radiusLarge
-                bottomRightRadius: winRoot.themeManager.radiusLarge
+                bottomLeftRadius: Math.max(0, winRoot.themeManager.radiusLarge - 1)
+                bottomRightRadius: Math.max(0, winRoot.themeManager.radiusLarge - 1)
 
                 RowLayout {
                     anchors.fill: parent
@@ -845,9 +943,9 @@ Window {
                         onClicked: {
                             AppConfig.themeMode = 0;
                             AppConfig.themeColor = 0;
-                            AppConfig.fontSizeDelta = 0;
-                            AppConfig.uiScale = 1.0;
-                            AppConfig.saveDefault();
+                            AppConfig.useAccentBorder = true;
+                            winRoot.commitFontSizeDelta(0);
+                            winRoot.commitUiScale(1.0);
                         }
                     }
 
@@ -855,7 +953,7 @@ Window {
 
                     Button {
                         text: qsTr("完成")
-                        font.pixelSize: winRoot.themeManager.fontSize(11)
+                        font.pixelSize: winRoot.baseFontSize(11)
                         font.bold: true
                         implicitHeight: 28
                         implicitWidth: 80

@@ -430,24 +430,30 @@ Item {
             }
         }
         footer: DialogButtonBox {
-            Button {
+            ModernButton {
                 objectName: "onlineResumeContinueButton"
+                themeManager: root.themeManager
+                variant: "primary"
                 text: qsTr("继续上次")
                 onClicked: {
                     resumeDialog.close();
                     root.beginRun(true);
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "onlineResumeRestartButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("从头开始")
                 onClicked: {
                     resumeDialog.close();
                     root.beginRun(false);
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "onlineResumeCancelButton"
+                themeManager: root.themeManager
+                variant: "outline"
                 text: qsTr("取消")
                 onClicked: resumeDialog.close()
             }
@@ -643,7 +649,7 @@ Item {
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 6
                             spacing: 8
 
                             RowLayout {
@@ -681,8 +687,10 @@ Item {
                                     Layout.alignment: Qt.AlignVCenter
                                     color: Qt.rgba(root.themeManager.border.r, root.themeManager.border.g, root.themeManager.border.b, 0.45)
                                 }
-                                Button {
+                                ModernButton {
                                     objectName: "onlineScanButton"
+                                    themeManager: root.themeManager
+                                    variant: "primary"
                                     text: scanBridge.scanning ? qsTr("扫描中…") : qsTr("扫描")
                                     implicitHeight: 24
                                     enabled: !root.running && !scanBridge.scanning
@@ -1149,29 +1157,39 @@ Item {
                                             anchors.rightMargin: 8
                                             spacing: 0
 
-                                            // Col 1: 勾选与指示灯
+                                            // Col 1: 勾选框
                                             Item {
                                                 Layout.preferredWidth: root.colWidthWifiCheck
                                                 Layout.minimumWidth: root.colWidthWifiCheck
                                                 Layout.maximumWidth: root.colWidthWifiCheck
                                                 Layout.fillHeight: true
+                                                clip: true
+
+                                                ModernCheck {
+                                                    anchors.centerIn: parent
+                                                    themeManager: root.themeManager
+                                                    checked: model.checked
+                                                    enabled: !root.running
+                                                    onToggled: wifiModel.setChecked(index, checked)
+                                                    ToolTip.text: qsTr("勾选此 WiFi 作为猜密码目标")
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.delay: 600
+                                                }
+                                            }
+
+                                            // Col 2: 状态指示灯与 WIFI 名称 (SSID)
+                                            Item {
+                                                Layout.preferredWidth: root.colWidthWifiSsid
+                                                Layout.minimumWidth: root.colWidthWifiSsid
+                                                Layout.maximumWidth: root.colWidthWifiSsid
+                                                Layout.fillHeight: true
+                                                clip: true
 
                                                 RowLayout {
                                                     anchors.fill: parent
-                                                    anchors.leftMargin: 4
-                                                    anchors.rightMargin: 4
-                                                    spacing: 4
-
-                                                    ModernCheck {
-                                                        Layout.alignment: Qt.AlignVCenter
-                                                        themeManager: root.themeManager
-                                                        checked: model.checked
-                                                        enabled: !root.running
-                                                        onToggled: wifiModel.setChecked(index, checked)
-                                                        ToolTip.text: qsTr("勾选此 WiFi 作为猜密码目标")
-                                                        ToolTip.visible: hovered
-                                                        ToolTip.delay: 600
-                                                    }
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    spacing: 6
 
                                                     Rectangle {
                                                         Layout.alignment: Qt.AlignVCenter
@@ -1186,33 +1204,21 @@ Item {
                                                             id: dotHover
                                                         }
                                                     }
-                                                }
-                                            }
 
-                                            // Col 2: WIFI 名称 (SSID)
-                                            Item {
-                                                Layout.preferredWidth: root.colWidthWifiSsid
-                                                Layout.minimumWidth: root.colWidthWifiSsid
-                                                Layout.maximumWidth: root.colWidthWifiSsid
-                                                Layout.fillHeight: true
-                                                clip: true
-
-                                                Label {
-                                                    anchors.left: parent.left
-                                                    anchors.right: parent.right
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    anchors.leftMargin: 6
-                                                    anchors.rightMargin: 6
-                                                    text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
-                                                    elide: Text.ElideRight
-                                                    font.pixelSize: root.themeManager.fontSize(12)
-                                                    font.weight: model.cracked ? Font.DemiBold : Font.Normal
-                                                    color: model.cracked ? root.themeManager.success : root.themeManager.textPrimary
-                                                    ToolTip.text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
-                                                    ToolTip.visible: ssidHover.hovered && text.length > 0
-                                                    ToolTip.delay: 500
-                                                    HoverHandler {
-                                                        id: ssidHover
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
+                                                        elide: Text.ElideRight
+                                                        font.pixelSize: root.themeManager.fontSize(12)
+                                                        font.weight: model.cracked ? Font.DemiBold : Font.Normal
+                                                        color: model.cracked ? root.themeManager.success : root.themeManager.textPrimary
+                                                        ToolTip.text: root.maskNames ? root.maskedName(model.ssid) : model.ssid
+                                                        ToolTip.visible: ssidHover.hovered && text.length > 0
+                                                        ToolTip.delay: 500
+                                                        HoverHandler {
+                                                            id: ssidHover
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1485,10 +1491,11 @@ Item {
                                 id: attemptedHover
                             }
                         }
-                        Button {
+                        ModernButton {
                             objectName: "onlineClearAttemptedButton"
+                            themeManager: root.themeManager
+                            variant: "clear"
                             text: qsTr("清空进度")
-                            flat: true
                             implicitHeight: 24
                             enabled: !root.running
                             onClicked: {
@@ -1500,10 +1507,11 @@ Item {
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
-                        Button {
+                        ModernButton {
                             objectName: "onlineOpenResultButton"
+                            themeManager: root.themeManager
+                            variant: "secondary"
                             text: qsTr("结果目录")
-                            flat: true
                             implicitHeight: 24
                             onClicked: scanBridge.openFolder(AppConfig.workDir + "/在线猜密码")
                             ToolTip.text: qsTr("打开 已猜中.txt 所在目录（与跑包的 cracked.txt 分开存放）")
@@ -1513,8 +1521,10 @@ Item {
                         Item {
                             Layout.fillWidth: true
                         }
-                        Button {
+                        ModernButton {
                             objectName: "onlineStartButton"
+                            themeManager: root.themeManager
+                            variant: "primary"
                             text: qsTr("开始")
                             implicitHeight: 26
                             enabled: !root.running && !scanBridge.scanning
@@ -1523,8 +1533,10 @@ Item {
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
-                        Button {
+                        ModernButton {
                             objectName: "onlinePauseButton"
+                            themeManager: root.themeManager
+                            variant: "warning"
                             text: root.paused ? qsTr("恢复") : qsTr("暂停")
                             implicitHeight: 26
                             enabled: root.running
@@ -1533,8 +1545,10 @@ Item {
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
                         }
-                        Button {
+                        ModernButton {
                             objectName: "onlineCancelButton"
+                            themeManager: root.themeManager
+                            variant: "danger"
                             text: qsTr("取消")
                             implicitHeight: 26
                             enabled: root.running
@@ -1588,32 +1602,13 @@ Item {
                                 Item {
                                     Layout.fillWidth: true
                                 }
-                                Button {
+                                ModernButton {
                                     id: selectAllIfaceBtn
+                                    themeManager: root.themeManager
+                                    variant: "outline"
                                     implicitHeight: 26
-                                    padding: 0
-                                    leftPadding: 8
-                                    rightPadding: 8
-                                    hoverEnabled: true
-                                    implicitWidth: selectAllIfaceContent.implicitWidth + 16
                                     enabled: !root.running
-
-                                    contentItem: Text {
-                                        id: selectAllIfaceContent
-                                        text: qsTr("全选")
-                                        font.pixelSize: root.themeManager.fontSize(11)
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: !selectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (selectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
-                                    }
-
-                                    background: Rectangle {
-                                        radius: root.themeManager.radiusSmall
-                                        color: selectAllIfaceBtn.down ? root.themeManager.surfaceHover : (selectAllIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
-                                        border.width: 1
-                                        border.color: !selectAllIfaceBtn.enabled ? root.themeManager.border : (selectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
-                                    }
-
+                                    text: qsTr("全选")
                                     onClicked: {
                                         ifaceModel.checkAll(true);
                                         root.saveOnlineGuessParams();
@@ -1622,32 +1617,13 @@ Item {
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 500
                                 }
-                                Button {
+                                ModernButton {
                                     id: deselectAllIfaceBtn
+                                    themeManager: root.themeManager
+                                    variant: "outline"
                                     implicitHeight: 26
-                                    padding: 0
-                                    leftPadding: 8
-                                    rightPadding: 8
-                                    hoverEnabled: true
-                                    implicitWidth: deselectAllIfaceContent.implicitWidth + 16
                                     enabled: !root.running
-
-                                    contentItem: Text {
-                                        id: deselectAllIfaceContent
-                                        text: qsTr("全不选")
-                                        font.pixelSize: root.themeManager.fontSize(11)
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: !deselectAllIfaceBtn.enabled ? root.themeManager.textDisabled : (deselectAllIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
-                                    }
-
-                                    background: Rectangle {
-                                        radius: root.themeManager.radiusSmall
-                                        color: deselectAllIfaceBtn.down ? root.themeManager.surfaceHover : (deselectAllIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
-                                        border.width: 1
-                                        border.color: !deselectAllIfaceBtn.enabled ? root.themeManager.border : (deselectAllIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
-                                    }
-
+                                    text: qsTr("全不选")
                                     onClicked: {
                                         ifaceModel.checkAll(false);
                                         root.saveOnlineGuessParams();
@@ -1656,33 +1632,14 @@ Item {
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 500
                                 }
-                                Button {
+                                ModernButton {
                                     id: refreshIfaceBtn
                                     objectName: "onlineRefreshIfaceButton"
+                                    themeManager: root.themeManager
+                                    variant: "secondary"
                                     implicitHeight: 26
-                                    padding: 0
-                                    leftPadding: 8
-                                    rightPadding: 8
-                                    hoverEnabled: true
-                                    implicitWidth: refreshIfaceContent.implicitWidth + 16
                                     enabled: !root.running && !scanBridge.scanning
-
-                                    contentItem: Text {
-                                        id: refreshIfaceContent
-                                        text: qsTr("刷新")
-                                        font.pixelSize: root.themeManager.fontSize(11)
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: !refreshIfaceBtn.enabled ? root.themeManager.textDisabled : (refreshIfaceBtn.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
-                                    }
-
-                                    background: Rectangle {
-                                        radius: root.themeManager.radiusSmall
-                                        color: refreshIfaceBtn.down ? root.themeManager.surfaceHover : (refreshIfaceBtn.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
-                                        border.width: 1
-                                        border.color: !refreshIfaceBtn.enabled ? root.themeManager.border : (refreshIfaceBtn.hovered ? root.themeManager.accent : root.themeManager.border)
-                                    }
-
+                                    text: qsTr("刷新")
                                     onClicked: scanBridge.refreshInterfaces()
                                     ToolTip.text: qsTr("重新枚举本机无线网卡")
                                     ToolTip.visible: hovered

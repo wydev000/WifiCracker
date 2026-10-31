@@ -15,6 +15,7 @@ ApplicationWindow {
     minimumHeight: Math.round(620 * themeManager.uiScale)
     // 无边框窗口：标题栏/菜单/窗口按钮全部自绘（ui/TitleBar.qml），拖拽与边缘缩放
     // 走 startSystemMove/startSystemResize（原生系统行为，不断帧、不丢阴影逻辑）。
+    font.pixelSize: themeManager.fontSize(12)
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
     // 透明底色：圆角由下方的 windowSurface 画出，四角透出桌面（见下方说明）
     color: "transparent"
@@ -49,6 +50,7 @@ ApplicationWindow {
         themeColor: AppConfig.themeColor
         fontSizeDelta: AppConfig.fontSizeDelta
         uiScale: AppConfig.uiScale
+        useAccentBorder: AppConfig.useAccentBorder
         onUiScaleChanged: {
             if (AppConfig.uiScale !== uiScale) {
                 AppConfig.uiScale = uiScale;
@@ -62,6 +64,11 @@ ApplicationWindow {
         function onUiScaleChanged() {
             if (themeManager.uiScale !== AppConfig.uiScale) {
                 themeManager.uiScale = AppConfig.uiScale;
+            }
+        }
+        function onUseAccentBorderChanged() {
+            if (themeManager.useAccentBorder !== AppConfig.useAccentBorder) {
+                themeManager.useAccentBorder = AppConfig.useAccentBorder;
             }
         }
     }
@@ -376,12 +383,11 @@ ApplicationWindow {
         anchors.fill: parent
         radius: root.visibility === Window.Maximized ? 0 : themeManager.radiusLarge
         color: themeManager.surface
-        // 本体不描边：轮廓线由末尾顶层的 windowFrame 统一画（透明填充 + 1px 描边）。
-        // 分开画是因为父级的 border 会被子项（标题栏等贴边内容）盖住顶边，
-        // 顶层覆盖才能保证四边都可见。最大化时描边归零（见 windowFrame）。
-        // ⚠️ 必须显式写 border.width: 0 —— 该属性默认值就是 1，只删绑定等于留着一条
-        // 默认黑色的描边，比原来更显眼。
-        border.width: 0
+        // 外框描边：与设置窗口 ThemeWindow 一致，采用 1.5px 主题突出色。
+        // 内部 contentWrapper 设置 margins: 1 向内缩进 1 像素，避免顶边与侧边被遮挡。
+        // 最大化时描边归零。
+        border.width: root.visibility === Window.Maximized ? 0 : 1.5
+        border.color: themeManager.windowFrame
         // ⚠️ Item.clip 只按**矩形**边界裁剪，不按本矩形的 radius 裁圆角：
         // 顶部两角由 TitleBar 自己的 topLeftRadius/topRightRadius 画，
         // 底部两角由贴边卡片（SideRail 等）自带的 radius 画。
@@ -401,6 +407,7 @@ ApplicationWindow {
         Item {
             id: contentWrapper
             anchors.fill: parent
+            anchors.margins: root.visibility === Window.Maximized ? 0 : 1
 
             Item {
                 id: scaledContent
@@ -679,18 +686,16 @@ ApplicationWindow {
         }
     }
 
-    // ── 窗口轮廓线顶层覆盖（A 方案：1px 描边管轮廓，B 方案的 DWM 阴影管层次）──
-    // 透明填充 + 1px 描边，与 windowSurface 同圆角、最大化时同步归零。
-    // 不直接画在 windowSurface 上：父级 border 会被贴边子项（标题栏/侧栏等）
-    // 盖住顶边与侧边，顶层覆盖才能保证四边都可见。本层无 MouseArea，
-    // 不拦截点击/缩放（事件透传给下方的 EdgeZone 与内容）。
+    // ── 窗口轮廓线顶层覆盖（与设置窗口一致使用 1.5px 主题突出色）──
+    // 透明填充 + 1.5px 描边，与 windowSurface 同圆角、最大化时同步归零。
+    // 本层无 MouseArea，不拦截点击/缩放（事件透传给下方的 EdgeZone 与内容）。
     Rectangle {
         id: windowFrame
         objectName: "windowFrame"
         anchors.fill: parent
         radius: root.visibility === Window.Maximized ? 0 : themeManager.radiusLarge
         color: "transparent"
-        border.width: root.visibility === Window.Maximized ? 0 : 1
+        border.width: root.visibility === Window.Maximized ? 0 : 1.5
         border.color: themeManager.windowFrame
         z: 999
     }

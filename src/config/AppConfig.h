@@ -52,6 +52,14 @@ class AppConfig : public QObject {
     Q_PROPERTY(int fontSizeDelta READ fontSizeDelta WRITE setFontSizeDelta NOTIFY fontSizeDeltaChanged)
     // 界面整体缩放百分比: 0.75 ~ 2.0 (1.0 为 100%)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
+    // 窗口边框是否使用主题强调色（默认 true）
+    Q_PROPERTY(bool useAccentBorder READ useAccentBorder WRITE setUseAccentBorder NOTIFY useAccentBorderChanged)
+    // 系统显示缩放与文本大小
+    Q_PROPERTY(double systemUiScale READ systemUiScale CONSTANT)
+    Q_PROPERTY(bool hasSystemUiScale READ hasSystemUiScale CONSTANT)
+    Q_PROPERTY(int systemFontSizeDelta READ systemFontSizeDelta CONSTANT)
+    Q_PROPERTY(bool hasSystemFontSizeDelta READ hasSystemFontSizeDelta CONSTANT)
+    Q_PROPERTY(int systemTextScalePercent READ systemTextScalePercent CONSTANT)
     // 左侧版块导航折叠状态（持久化，启动恢复）：true=仅图标轨
     Q_PROPERTY(bool sideRailCollapsed READ sideRailCollapsed WRITE setSideRailCollapsed NOTIFY sideRailCollapsedChanged)
     // 参数面板 hashcat 参数（HashcatConfigModel 快照，启动恢复 + 运行注入）
@@ -127,6 +135,16 @@ public:
     /// 界面整体缩放百分比: 0.75 ~ 2.0 (1.0 为 100%)
     double uiScale() const { return m_uiScale; }
     void setUiScale(double v);
+    bool useAccentBorder() const { return m_useAccentBorder; }
+    void setUseAccentBorder(bool v);
+    double systemUiScale() const { return m_systemUiScale; }
+    bool hasSystemUiScale() const { return m_hasSystemUiScale; }
+    int systemFontSizeDelta() const { return m_systemFontSizeDelta; }
+    bool hasSystemFontSizeDelta() const { return m_hasSystemFontSizeDelta; }
+    int systemTextScalePercent() const { return m_systemTextScalePercent; }
+    Q_INVOKABLE void applySystemUiScale();
+    Q_INVOKABLE void applySystemFontSizeDelta();
+    Q_INVOKABLE void applySystemDisplaySettings();
     bool sideRailCollapsed() const { return m_sideRailCollapsed; }
     void setSideRailCollapsed(bool v);
     QVariantMap hashcatParams() const { return m_hashcatParams; }
@@ -216,6 +234,7 @@ signals:
     void themeColorChanged();
     void fontSizeDeltaChanged();
     void uiScaleChanged();
+    void useAccentBorderChanged();
     void sideRailCollapsedChanged();
     void hashcatParamsChanged();
     void lastDialogDirsChanged();
@@ -257,6 +276,7 @@ private:
     int m_themeColor = 0; // 0=经典紫, 1=极光蓝, 2=翡翠绿, 3=活力橙, 4=胭脂红, 5=极客青, 6=琥珀金
     int m_fontSizeDelta = 0; // -2 ~ +3 (0 为标准)
     double m_uiScale = 1.0; // 0.75 ~ 2.0 (1.0 为 100%)
+    bool m_useAccentBorder = true; // 窗口边框是否使用主题强调色
     bool m_sideRailCollapsed = true; // 默认折叠：侧栏只留图标轨，把横向空间让给内容
     QVariantMap m_hashcatParams;
     QVariantMap m_lastDialogDirs;
@@ -266,6 +286,11 @@ private:
     int m_postCrackAction = 0; // 0=无操作, 1=睡眠, 2=休眠, 3=关机
     QVariantMap m_dictToolParams;
     QVariantMap m_packetToolParams;
+    bool m_hasSystemUiScale = false;
+    double m_systemUiScale = 1.0;
+    bool m_hasSystemFontSizeDelta = false;
+    int m_systemFontSizeDelta = 0;
+    int m_systemTextScalePercent = 100;
     QVariantMap m_onlineGuessParams;
 };
 

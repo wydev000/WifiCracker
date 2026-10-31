@@ -883,7 +883,7 @@ ColumnLayout {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
+                    anchors.margins: 6
                     spacing: 6
 
                     // ── 顶部操作栏（参考跑包视图）──
@@ -986,12 +986,12 @@ ColumnLayout {
                         }
 
                         // 全部展开 / 全部折叠 合并按钮（靠右与清空放一起）
-                        Button {
+                        ModernButton {
                             id: toggleAllExpandBtn
+                            themeManager: root.themeManager
+                            variant: "outline"
                             property bool allExp: true
                             text: allExp ? qsTr("全部折叠") : qsTr("全部展开")
-                            flat: true
-                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitHeight: 24
                             enabled: !root.running && !root.hideParent && root.totalFileCount > 0
                             ToolTip.text: allExp ? qsTr("折叠全部抓包文件") : qsTr("展开全部抓包文件")
@@ -1013,11 +1013,11 @@ ColumnLayout {
                         }
 
                         // 清空按钮
-                        Button {
+                        ModernButton {
                             objectName: "packetFilterClearButton"
+                            themeManager: root.themeManager
+                            variant: "clear"
                             text: qsTr("清空")
-                            flat: true
-                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitWidth: 44
                             implicitHeight: 24
                             enabled: !root.running && (root.enabledFileCount > 0 || root.totalFileCount > 0)
@@ -1047,11 +1047,11 @@ ColumnLayout {
                             color: root.themeManager.info
                             elide: Text.ElideRight
                         }
-                        Button {
+                        ModernButton {
                             objectName: "packetFilterApClearButton"
+                            themeManager: root.themeManager
+                            variant: "clear"
                             text: qsTr("全部")
-                            flat: true
-                            font.pixelSize: root.themeManager.fontSize(11)
                             implicitHeight: 20
                             ToolTip.text: qsTr("清除 AP 视图过滤")
                             ToolTip.visible: hovered
@@ -1469,7 +1469,8 @@ ColumnLayout {
                                         id: rowItem
                                         required property var model
                                         required property int index
-                                        width: Math.max(ListView.view ? ListView.view.width : 0, root.totalTableWidth)
+                                        x: isFile ? packetView.contentX : 0
+                                        width: isFile ? packetView.width : Math.max(packetView.width, root.totalTableWidth)
                                         height: isFile ? 34 : 26
                                         radius: root.themeManager.radiusSmall
                                         clip: true
@@ -1490,6 +1491,17 @@ ColumnLayout {
                                             id: rowHover
                                         }
 
+                                        // 父项整行点击折叠/展开
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            visible: isFile
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (root.packetModel && root.packetModel.toggleExpanded)
+                                                    root.packetModel.toggleExpanded(model.fileIndex);
+                                            }
+                                        }
+
                                         // 父节点左侧高亮主色指示条（Accent Strip），瞬间锚定文件组
                                         Rectangle {
                                             visible: isFile
@@ -1504,143 +1516,143 @@ ColumnLayout {
                                             color: root.themeManager.accent
                                         }
 
-                                        // ── 父节点渲染（抓包文件容器行，对标 CrackTargetTable） ──
+                                        // ── 父节点渲染（抓包文件容器行，不分列，固定布局不受列宽与横向滚动影响） ──
                                         RowLayout {
                                             visible: isFile
                                             anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            spacing: 6
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                spacing: 6
 
-                                            // 折叠/展开指示三角
-                                            Rectangle {
-                                                width: 18
-                                                height: 18
-                                                radius: root.themeManager.radiusSmall
-                                                color: "transparent"
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: model.expanded ? "▼" : "▶"
-                                                    font.pixelSize: root.themeManager.fontSize(10)
-                                                    color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
-                                                }
-
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if (root.packetModel && root.packetModel.toggleExpanded)
-                                                            root.packetModel.toggleExpanded(model.fileIndex);
-                                                    }
-                                                }
-                                            }
-
-                                            // 勾选框
-                                            ModernCheck {
-                                                objectName: "packetFilterRowCheck"
-                                                themeManager: root.themeManager
-                                                checked: model.enabled
-                                                enabled: !root.running
-                                                onCheckedChanged: {
-                                                    if (root.packetModel && root.packetModel.setFileEnabled)
-                                                        root.packetModel.setFileEnabled(model.fileIndex, checked);
-                                                    if (root.fileModel && root.fileModel.setEnabled)
-                                                        root.fileModel.setEnabled(model.fileIndex, checked);
-                                                }
-                                            }
-
-                                            // 抓包文件徽章
-                                            Row {
-                                                spacing: 4
-                                                Layout.alignment: Qt.AlignVCenter
-
-                                                Text {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: "📁"
-                                                    font.pixelSize: root.themeManager.fontSize(13)
-                                                }
-
+                                                // ── 左侧内容（名字左边的东西都靠左） ──
+                                                // 折叠/展开指示三角
                                                 Rectangle {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    implicitWidth: secBadge.implicitWidth + 8
-                                                    implicitHeight: 18
+                                                    width: 18
+                                                    height: 18
                                                     radius: root.themeManager.radiusSmall
-                                                    color: Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.12)
+                                                    color: "transparent"
 
                                                     Text {
-                                                        id: secBadge
                                                         anchors.centerIn: parent
-                                                        text: qsTr("抓包")
+                                                        text: model.expanded ? "▼" : "▶"
                                                         font.pixelSize: root.themeManager.fontSize(10)
-                                                        font.bold: true
-                                                        color: root.themeManager.accent
+                                                        color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
+                                                    }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            if (root.packetModel && root.packetModel.toggleExpanded)
+                                                                root.packetModel.toggleExpanded(model.fileIndex);
+                                                        }
                                                     }
                                                 }
-                                            }
 
-                                            // 文件名（核心标识）
-                                            Label {
-                                                objectName: "packetFilterFileNameLabel"
-                                                text: model.fileName || ""
-                                                font.bold: true
-                                                font.pixelSize: root.themeManager.fontSize(12)
-                                                color: root.themeManager.textPrimary
-                                                elide: Text.ElideMiddle
-                                                Layout.fillWidth: true
-                                                ToolTip.text: model.filePath || model.fileName || ""
-                                                ToolTip.visible: fileHov.hovered
-                                                ToolTip.delay: 500
-                                                HoverHandler {
-                                                    id: fileHov
-                                                }
-                                            }
-
-                                            // 状态 / 规模信息
-                                            Label {
-                                                text: model.status || qsTr("就绪")
-                                                font.pixelSize: root.themeManager.fontSize(11)
-                                                color: root.themeManager.textSecondary
-                                                Layout.preferredWidth: 160
-                                                elide: Text.ElideRight
-                                                horizontalAlignment: Text.AlignRight
-                                            }
-
-                                            // 自动加载状态提示（拖入即自动加载，无需手动点击）
-                                            Label {
-                                                visible: model.isPlaceholder
-                                                text: root._currentInspectIndex === model.fileIndex ? qsTr("加载中…") : qsTr("等待加载…")
-                                                font.pixelSize: root.themeManager.fontSize(11)
-                                                color: root.themeManager.accent
-                                                Layout.preferredWidth: 64
-                                                horizontalAlignment: Text.AlignRight
-                                            }
-
-                                            // 删除按钮
-                                            Item {
-                                                Layout.preferredWidth: 20
-                                                Layout.preferredHeight: 20
-                                                Button {
-                                                    anchors.fill: parent
-                                                    objectName: "packetFilterRowDeleteButton"
-                                                    visible: rowHover.hovered
+                                                // 勾选框
+                                                ModernCheck {
+                                                    objectName: "packetFilterRowCheck"
+                                                    themeManager: root.themeManager
+                                                    checked: model.enabled
                                                     enabled: !root.running
-                                                    flat: true
-                                                    padding: 0
-                                                    text: "✕"
+                                                    onCheckedChanged: {
+                                                        if (root.packetModel && root.packetModel.setFileEnabled)
+                                                            root.packetModel.setFileEnabled(model.fileIndex, checked);
+                                                        if (root.fileModel && root.fileModel.setEnabled)
+                                                            root.fileModel.setEnabled(model.fileIndex, checked);
+                                                    }
+                                                }
+
+                                                // 抓包文件徽章
+                                                Row {
+                                                    spacing: 4
+                                                    Layout.alignment: Qt.AlignVCenter
+
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "📁"
+                                                        font.pixelSize: root.themeManager.fontSize(13)
+                                                    }
+
+                                                    Rectangle {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        implicitWidth: secBadge.implicitWidth + 8
+                                                        implicitHeight: 18
+                                                        radius: root.themeManager.radiusSmall
+                                                        color: Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.12)
+
+                                                        Text {
+                                                            id: secBadge
+                                                            anchors.centerIn: parent
+                                                            text: qsTr("抓包")
+                                                            font.pixelSize: root.themeManager.fontSize(10)
+                                                            font.bold: true
+                                                            color: root.themeManager.accent
+                                                        }
+                                                    }
+                                                }
+
+                                                // 文件名（核心标识，加粗突显，撑满中间全部剩余空间）
+                                                Label {
+                                                    objectName: "packetFilterFileNameLabel"
+                                                    text: model.fileName || ""
+                                                    font.bold: true
+                                                    font.pixelSize: root.themeManager.fontSize(12)
+                                                    color: root.themeManager.textPrimary
+                                                    elide: Text.ElideMiddle
+                                                    Layout.fillWidth: true
+                                                    ToolTip.text: model.filePath || model.fileName || ""
+                                                    ToolTip.visible: fileHov.hovered
+                                                    ToolTip.delay: 500
+                                                    HoverHandler {
+                                                        id: fileHov
+                                                    }
+                                                }
+
+                                                // ── 右侧内容（右边的其他东西都靠右，固定布局不受列宽影响） ──
+                                                // 状态 / 规模信息（底层 PacketListModel 已在 status 中提供如“X 帧”等规模信息）
+                                                Label {
+                                                    text: model.status || qsTr("就绪")
                                                     font.pixelSize: root.themeManager.fontSize(11)
-                                                    palette.buttonText: root.themeManager.error
-                                                    onClicked: {
-                                                        let idx = model.fileIndex;
-                                                        if (root.packetModel && root.packetModel.removeFile)
-                                                            root.packetModel.removeFile(idx);
-                                                        if (root.fileModel && root.fileModel.removeAt)
-                                                            root.fileModel.removeAt(idx);
-                                                        root.refreshFileCounts();
+                                                    color: root.themeManager.textSecondary
+                                                    elide: Text.ElideRight
+                                                    horizontalAlignment: Text.AlignRight
+                                                }
+
+                                                // 自动加载状态提示（拖入即自动加载，无需手动点击）
+                                                Label {
+                                                    visible: model.isPlaceholder
+                                                    text: root._currentInspectIndex === model.fileIndex ? qsTr("加载中…") : qsTr("等待加载…")
+                                                    font.pixelSize: root.themeManager.fontSize(11)
+                                                    color: root.themeManager.accent
+                                                    horizontalAlignment: Text.AlignRight
+                                                }
+
+                                                // 删除按钮
+                                                Item {
+                                                    Layout.preferredWidth: 20
+                                                    Layout.preferredHeight: 20
+                                                    Button {
+                                                        anchors.fill: parent
+                                                        objectName: "packetFilterRowDeleteButton"
+                                                        visible: rowHover.hovered
+                                                        enabled: !root.running
+                                                        flat: true
+                                                        padding: 0
+                                                        text: "✕"
+                                                        font.pixelSize: root.themeManager.fontSize(11)
+                                                        palette.buttonText: root.themeManager.error
+                                                        onClicked: {
+                                                            let idx = model.fileIndex;
+                                                            if (root.packetModel && root.packetModel.removeFile)
+                                                                root.packetModel.removeFile(idx);
+                                                            if (root.fileModel && root.fileModel.removeAt)
+                                                                root.fileModel.removeAt(idx);
+                                                            root.refreshFileCounts();
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
 
                                         // ── 子节点渲染（数据包 7 列真实数据，完全对齐表头） ──
                                         RowLayout {
@@ -2029,27 +2041,34 @@ ColumnLayout {
                             }
                         }
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetFilterBrowseButton"
+                        themeManager: root.themeManager
+                        variant: "secondary"
                         text: qsTr("浏览")
                         enabled: !root.running
                         onClicked: root.openOutFolderDialog()
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetFilterOpenOutButton"
+                        themeManager: root.themeManager
+                        variant: "secondary"
                         text: qsTr("打开")
-                        flat: true
                         enabled: !root.running && outDirField.text.length > 0
                         onClicked: AppConfig.openFileLocation(outDirField.text)
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetFilterStartButton"
+                        themeManager: root.themeManager
+                        variant: "primary"
                         text: qsTr("开始过滤")
                         enabled: !root.running && root.enabledFileCount > 0
                         onClicked: root.startFilter()
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetFilterStopButton"
+                        themeManager: root.themeManager
+                        variant: "danger"
                         text: qsTr("停止")
                         enabled: root.running
                         onClicked: root.stopFilter()

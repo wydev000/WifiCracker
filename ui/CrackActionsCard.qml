@@ -92,14 +92,13 @@ Rectangle {
         }
 
         // ── 按钮 2: 打开工作目录 ──
-        Button {
+        ModernButton {
             id: openDirButton
             objectName: "openOutputButton"
+            themeManager: root.themeManager
+            variant: "secondary"
             Layout.fillWidth: true
             implicitHeight: 30
-            font.pixelSize: root.themeManager.fontSize(12)
-            palette.button: root.themeManager.surface
-            palette.buttonText: root.themeManager.textPrimary
             text: qsTr("📂 打开工作目录")
             onClicked: root.openOutputRequested()
             ToolTip.visible: hovered
@@ -113,17 +112,15 @@ Rectangle {
             spacing: 6
 
             // ── 主操作：开始跑包 / 停止跑包 ──
-            Button {
+            ModernButton {
                 id: startStopButton
                 objectName: "startStopButton"
+                themeManager: root.themeManager
+                variant: root.running ? "danger" : "primary"
                 Layout.fillWidth: true
                 implicitHeight: 34
-                font.pixelSize: root.themeManager.fontSize(13)
-                font.bold: true
                 text: root.running ? qsTr("⏹ 停止跑包") : ((root.targetModel && root.targetModel.loading) ? qsTr("⏳ 加载中…") : qsTr("▶ 开始跑包"))
                 enabled: !root.running && (!root.targetModel || !root.targetModel.loading)
-                palette.button: root.running ? root.themeManager.error : root.themeManager.accent
-                palette.buttonText: "#FFFFFF"
                 onClicked: {
                     if (root.running) {
                         root.stopRequested();
@@ -133,27 +130,27 @@ Rectangle {
                 }
             }
 
-            Button {
+            ModernButton {
                 id: pauseResumeBtn
                 objectName: "pauseResumeButton"
+                themeManager: root.themeManager
+                variant: "warning"
                 visible: root.running
                 Layout.fillWidth: true
                 implicitHeight: 28
-                font.pixelSize: root.themeManager.fontSize(11)
                 text: root.paused ? qsTr("▶ 恢复") : qsTr("⏸ 暂停")
-                palette.buttonText: root.themeManager.textPrimary
                 onClicked: root.pauseToggleRequested()
             }
 
-            Button {
+            ModernButton {
                 id: finishBtn
                 objectName: "finishButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 visible: root.running
                 Layout.fillWidth: true
                 implicitHeight: 28
-                font.pixelSize: root.themeManager.fontSize(11)
                 text: qsTr("✅ 完成")
-                palette.buttonText: root.themeManager.textSecondary
                 onClicked: root.finishRequested()
             }
         }

@@ -64,21 +64,22 @@ ToolBar {
             palette.buttonText: root.themeManager.textPrimary
             onClicked: root.pauseToggleRequested()
         }
-        Button {
+        ModernButton {
             objectName: "finishButton"
-            implicitHeight: 30
+            themeManager: root.themeManager
+            variant: "secondary"
+            implicitHeight: 28
             visible: root.running
             text: qsTr("✅ 完成")
-            palette.buttonText: root.themeManager.textSecondary
             onClicked: root.finishRequested()
         }
-        Button {
+        ModernButton {
             text: qsTr("📂 打开工作目录")
-            flat: true
             objectName: "openOutputButton"
-            implicitHeight: 30
+            themeManager: root.themeManager
+            variant: "secondary"
+            implicitHeight: 28
             visible: root.showOpenDirButton
-            palette.buttonText: root.themeManager.textSecondary
             onClicked: root.openOutputRequested()
         }
 

@@ -389,11 +389,11 @@ Rectangle {
                             onCheckedChanged: root.hashcatConfig.status = checked
                         }
                         Item { Layout.fillWidth: true }
-                        Button {
+                        ModernButton {
                             text: qsTr("恢复默认")
-                            flat: true
+                            themeManager: root.themeManager
+                            variant: "clear"
                             objectName: "resetDefaultsButton"
-                            palette.buttonText: root.themeManager.textSecondary
                             onClicked: root.hashcatConfig.resetDefaults()
                         }
                     }

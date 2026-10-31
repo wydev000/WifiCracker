@@ -53,21 +53,21 @@ Rectangle {
                 color: root.themeManager.textPrimary
             }
             Item { Layout.fillWidth: true }
-            Button {
+            ModernButton {
                 text: qsTr("复制")
-                flat: true
                 objectName: "copyLogButton"
-                palette.buttonText: root.themeManager.textSecondary
+                themeManager: root.themeManager
+                variant: "secondary"
                 onClicked: root.logModel.copyAll()
                 ToolTip.text: qsTr("复制全部日志到剪贴板")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
             }
-            Button {
+            ModernButton {
                 text: qsTr("清空")
-                flat: true
                 objectName: "clearLogButton"
-                palette.buttonText: root.themeManager.textSecondary
+                themeManager: root.themeManager
+                variant: "clear"
                 onClicked: root.logModel.clear()
                 ToolTip.text: qsTr("清空当前日志显示（不影响已落盘记录）")
                 ToolTip.visible: hovered

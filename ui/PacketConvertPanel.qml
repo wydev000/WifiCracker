@@ -529,15 +529,11 @@ ColumnLayout {
                         color: root.themeManager.textPrimary
                     }
                     Item { Layout.fillWidth: true }
-                    Button {
+                    ModernButton {
                         objectName: "packetConvertAddFileButton"
+                        themeManager: root.themeManager
+                        variant: "outline"
                         text: qsTr("+ 文件")
-                        flat: true
-                        font.pixelSize: root.themeManager.fontSize(11)
-                        leftPadding: 6
-                        rightPadding: 6
-                        topPadding: 2
-                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running
                         ToolTip.text: qsTr("添加抓包/哈希文件")
@@ -545,15 +541,11 @@ ColumnLayout {
                         ToolTip.delay: 600
                         onClicked: root.openFileDialog()
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetConvertAddDirButton"
+                        themeManager: root.themeManager
+                        variant: "outline"
                         text: qsTr("+ 目录")
-                        flat: true
-                        font.pixelSize: root.themeManager.fontSize(11)
-                        leftPadding: 6
-                        rightPadding: 6
-                        topPadding: 2
-                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running
                         ToolTip.text: qsTr("添加包含抓包/哈希文件的目录")
@@ -561,15 +553,11 @@ ColumnLayout {
                         ToolTip.delay: 600
                         onClicked: root.openFolderDialog()
                     }
-                    Button {
+                    ModernButton {
                         objectName: "packetConvertClearButton"
+                        themeManager: root.themeManager
+                        variant: "clear"
                         text: qsTr("清空")
-                        flat: true
-                        font.pixelSize: root.themeManager.fontSize(11)
-                        leftPadding: 6
-                        rightPadding: 6
-                        topPadding: 2
-                        bottomPadding: 2
                         Layout.fillHeight: true
                         enabled: !root.running && convertListView.count > 0
                         ToolTip.text: qsTr("清空本列表")
@@ -1495,21 +1483,26 @@ ColumnLayout {
                     }
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "packetConvertBrowseButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("浏览")
                 enabled: !root.running
                 onClicked: root.openOutFolderDialog()
             }
-            Button {
+            ModernButton {
                 objectName: "packetConvertOpenOutButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("打开")
-                flat: true
                 enabled: !root.running && outDirField.text.length > 0
                 onClicked: AppConfig.openFileLocation(outDirField.text)
             }
-            Button {
+            ModernButton {
                 objectName: "packetConvertStartButton"
+                themeManager: root.themeManager
+                variant: "primary"
                 text: qsTr("开始转换")
                 enabled: !root.running && root.targetCount() > 0
                          && root.enabledFileCount > 0
@@ -1518,8 +1511,10 @@ ColumnLayout {
                 ToolTip.delay: 400
                 onClicked: root.startConvert()
             }
-            Button {
+            ModernButton {
                 objectName: "packetConvertStopButton"
+                themeManager: root.themeManager
+                variant: "danger"
                 text: qsTr("停止")
                 enabled: root.running
                 onClicked: root.stopConvert()

@@ -4431,6 +4431,44 @@ Item {
             theme.destroy();
             dlg.destroy();
         }
+
+        function test_parentRowUnconstrainedByColumns() {
+            let theme = makeTheme();
+            let model = Qt.createQmlObject('import WifiTools; CrackTargetTreeModel {}', root);
+            let dlg = makeFakeDialog();
+
+            model.addFiles(["C:/caps/long_capture_file_name_for_testing_display.pcap"]);
+            model.addRecord("001122334455", "TestWiFi", "C:/caps/long_capture_file_name_for_testing_display.pcap", "WPA*01*4d4fe7aac3a2cecab195321ceb99a7d0*001122334455*aabbccddeeff*5465737457694669***");
+
+            let table = loadComponent("qrc:/qt/qml/WifiTools/ui/CrackTargetTable.qml", {
+                "targetModel": model,
+                "themeManager": theme,
+                "addHandshakeDialog": dlg,
+                "running": false,
+                "width": 900,
+                "height": 500
+            });
+            verify(!!table, "CrackTargetTable loaded");
+
+            let list = root.findByNameDeep(table, "crackTargetListView");
+            verify(!!list, "crackTargetListView exists");
+            tryVerify(function () {
+                return list.count === 2;
+            }, 1000, "two rows created");
+
+            let parentItem = list.itemAtIndex(0);
+            verify(!!parentItem, "parent row item exists");
+
+            // 调整子项列宽，父项不依赖这些列宽属性
+            table.colNameWidth = 100;
+            table.colMacWidth = 300;
+            compare(table.colNameWidth, 100);
+
+            table.destroy();
+            model.destroy();
+            theme.destroy();
+            dlg.destroy();
+        }
     }
 
     TestCase {

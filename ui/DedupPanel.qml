@@ -506,6 +506,7 @@ ColumnLayout {
             SplitView.fillWidth: true
             SplitView.minimumWidth: 320
             SplitView.fillHeight: true
+            height: parent.height
             spacing: 8
 
             // 模式A：字典列表
@@ -601,6 +602,7 @@ ColumnLayout {
             SplitView.minimumWidth: 280
             SplitView.maximumWidth: 650
             SplitView.fillHeight: true
+            height: parent.height
             // 不在卡片上 clip：滚动条挂在视口右缘外侧 8px，卡片裁剪会把它吃掉；
             // 内容裁剪由各页自己的 Flickable/ListView clip 负责。
             ColumnLayout {
@@ -1385,16 +1387,19 @@ ColumnLayout {
                     }
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "browseButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("浏览")
                 enabled: !root.running && root.writeTarget === 0
                 onClicked: root.openOutFolderDialog()
             }
-            Button {
+            ModernButton {
                 objectName: "openOutButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("打开")
-                flat: true
                 // Q-D4：InPlace（覆盖原文件）模式无输出目录可打开，必须禁用；
                 // 否则打开按钮会指向陈旧目录
                 enabled: outDirField.text.length > 0 && root.writeTarget === 0
@@ -1406,14 +1411,18 @@ ColumnLayout {
                 // 比手工拼 "file:///" 再经 openUrlExternally 转码可靠
                 onClicked: AppConfig.openFileLocation(outDirField.text)
             }
-            Button {
+            ModernButton {
                 objectName: "startButton"
+                themeManager: root.themeManager
+                variant: "primary"
                 text: qsTr("开始去重")
                 enabled: !root.running
                 onClicked: root.startDedup()
             }
-            Button {
+            ModernButton {
                 objectName: "stopButton"
+                themeManager: root.themeManager
+                variant: "danger"
                 text: qsTr("停止")
                 enabled: root.running
                 onClicked: root.stopDedup()

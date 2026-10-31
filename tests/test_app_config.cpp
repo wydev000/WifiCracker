@@ -30,6 +30,7 @@ private slots:
         QCOMPARE(config.restWorkMinutes(), 30);
         QCOMPARE(config.restRestMinutes(), 5);
         QCOMPARE(config.postCrackAction(), 0);
+        QCOMPARE(config.useAccentBorder(), true);
     }
 
     void testSetters() {
@@ -41,6 +42,7 @@ private slots:
         config.setThemeColor(3);
         config.setFontSizeDelta(1);
         config.setUiScale(1.25);
+        config.setUseAccentBorder(false);
         config.setHistoryFile("C:/test/work/ran.hc22000");
         config.setCrackedFile("C:/test/work/cracked.txt");
         config.setAutoAppendRan(false);
@@ -58,6 +60,7 @@ private slots:
         QCOMPARE(config.themeColor(), 3);
         QCOMPARE(config.fontSizeDelta(), 1);
         QCOMPARE(config.uiScale(), 1.25);
+        QCOMPARE(config.useAccentBorder(), false);
         QCOMPARE(config.historyFile(), QString("C:/test/work/ran.hc22000"));
         QCOMPARE(config.crackedFile(), QString("C:/test/work/cracked.txt"));
         QCOMPARE(config.autoAppendRan(), false);
@@ -105,6 +108,7 @@ private slots:
         config.setThemeColor(4);
         config.setFontSizeDelta(-1);
         config.setUiScale(0.9);
+        config.setUseAccentBorder(false);
         config.setAutoAppendRan(false);
         config.setAutoExportCracked(false);
         config.setSideRailCollapsed(true);
@@ -148,6 +152,7 @@ private slots:
         QCOMPARE(loaded.themeColor(), 4);
         QCOMPARE(loaded.fontSizeDelta(), -1);
         QCOMPARE(loaded.uiScale(), 0.9);
+        QCOMPARE(loaded.useAccentBorder(), false);
         QCOMPARE(loaded.autoAppendRan(), false);
         QCOMPARE(loaded.autoExportCracked(), false);
         QCOMPARE(loaded.sideRailCollapsed(), true);

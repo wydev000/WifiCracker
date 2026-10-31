@@ -4,12 +4,14 @@ import QtQuick.Controls
 /**
  * ModernCheck — 无边框现代复选框
  * 未选中为半透明圆角填充，选中为主题色填充 + 白色勾，无描边。
+ * 统一紧凑字号与 disabled 置灰。
  */
 CheckBox {
     id: control
     required property var themeManager
 
     spacing: 6
+    font.pixelSize: control.themeManager.fontSize(11)
 
     indicator: Rectangle {
         implicitWidth: 18
@@ -44,5 +46,16 @@ CheckBox {
             color: "#FFFFFF"
             visible: control.checkState === Qt.PartiallyChecked
         }
+    }
+
+    contentItem: Text {
+        leftPadding: control.indicator ? (control.indicator.width + control.spacing) : 0
+        rightPadding: control.rightPadding
+        text: control.text
+        font: control.font
+        color: !control.enabled ? control.themeManager.textDisabled : control.themeManager.textPrimary
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        visible: control.text !== ""
     }
 }

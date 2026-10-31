@@ -118,7 +118,7 @@ ColumnLayout {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 12
+            anchors.margins: 6
             spacing: 8
 
             // ── 顶部操作栏 Row 1：添加按钮（左侧）+ 辅助操作 / 状态过滤 / 搜索框（靠右对齐）──
@@ -222,68 +222,29 @@ ColumnLayout {
                 RowLayout {
                     spacing: 4
                     // 右侧靠右操作 0: 全部记录到跑过（自适应文字宽度，低调精致微圆角样式）
-                    Button {
+                    ModernButton {
                         id: addAllToRanButton
                         objectName: "tableAddToRanButton"
+                        themeManager: root.themeManager
+                        variant: "outline"
                         implicitHeight: 26
-                        padding: 0
-                        leftPadding: 8
-                        rightPadding: 8
-                        hoverEnabled: true
                         enabled: !root.running
-                        implicitWidth: addAllToRanContent.implicitWidth + 16
-
-                        contentItem: Text {
-                            id: addAllToRanContent
-                            text: qsTr("全部记到跑过")
-                            font.pixelSize: root.themeManager.fontSize(11)
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            color: !addAllToRanButton.enabled ? root.themeManager.textDisabled : (addAllToRanButton.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary)
-                        }
-
-                        background: Rectangle {
-                            radius: root.themeManager.radiusSmall
-                            color: addAllToRanButton.down ? root.themeManager.surfaceHover : (addAllToRanButton.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
-                            border.width: 1
-                            border.color: addAllToRanButton.hovered ? root.themeManager.accent : root.themeManager.border
-                        }
-
+                        text: qsTr("全部记到跑过")
                         ToolTip.visible: hovered
                         ToolTip.delay: 500
                         ToolTip.text: qsTr("把当前列表中未破解的 AP 全部记录到「已跑过」中")
-
                         onClicked: root.addToRanRequested("")
                     }
 
                     // 右侧靠右操作 1: 全部折叠（始终可见，自适应文字宽度，低调精致微圆角样式）
-                    Button {
+                    ModernButton {
                         id: toggleCollapseButton
                         objectName: "toggleCollapseButton"
+                        themeManager: root.themeManager
+                        variant: "outline"
                         implicitHeight: 26
-                        padding: 0
-                        leftPadding: 8
-                        rightPadding: 8
-                        hoverEnabled: true
-                        implicitWidth: collapseContent.implicitWidth + 16
                         property bool allFolded: false
-
-                        contentItem: Text {
-                            id: collapseContent
-                            text: toggleCollapseButton.allFolded ? qsTr("全部展开") : qsTr("全部折叠")
-                            font.pixelSize: root.themeManager.fontSize(11)
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            color: toggleCollapseButton.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
-                        }
-
-                        background: Rectangle {
-                            radius: root.themeManager.radiusSmall
-                            color: toggleCollapseButton.down ? root.themeManager.surfaceHover : (toggleCollapseButton.hovered ? Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.06) : root.themeManager.surface)
-                            border.width: 1
-                            border.color: toggleCollapseButton.hovered ? root.themeManager.accent : root.themeManager.border
-                        }
-
+                        text: allFolded ? qsTr("全部展开") : qsTr("全部折叠")
                         onClicked: {
                             if (root.targetModel.hideParent) {
                                 root.targetModel.hideParent = false;
@@ -299,33 +260,14 @@ ColumnLayout {
                     }
 
                     // 右侧靠右操作 2: 清空（自适应文字宽度，低调精致微圆角样式）
-                    Button {
+                    ModernButton {
                         id: clearAllButton
                         objectName: "clearAllButton"
+                        themeManager: root.themeManager
+                        variant: "clear"
                         implicitHeight: 26
-                        padding: 0
-                        leftPadding: 8
-                        rightPadding: 8
-                        hoverEnabled: true
                         enabled: !root.running
-                        implicitWidth: clearContent.implicitWidth + 16
-
-                        contentItem: Text {
-                            id: clearContent
-                            text: qsTr("清空")
-                            font.pixelSize: root.themeManager.fontSize(11)
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            color: !clearAllButton.enabled ? root.themeManager.textDisabled : (clearAllButton.hovered ? root.themeManager.error : root.themeManager.textSecondary)
-                        }
-
-                        background: Rectangle {
-                            radius: root.themeManager.radiusSmall
-                            color: clearAllButton.down ? root.themeManager.surfaceHover : (clearAllButton.hovered ? Qt.rgba(root.themeManager.error.r, root.themeManager.error.g, root.themeManager.error.b, 0.08) : root.themeManager.surface)
-                            border.width: 1
-                            border.color: clearAllButton.hovered ? root.themeManager.error : root.themeManager.border
-                        }
-
+                        text: qsTr("清空")
                         onClicked: root.targetModel.clear()
                     }
                 }
@@ -754,29 +696,6 @@ ColumnLayout {
                         }
                     }
 
-                    // Col 7: 操作 (固定宽度)
-                    Item {
-                        Layout.preferredWidth: root.colActionWidth
-                        Layout.minimumWidth: root.colActionWidth
-                        Layout.maximumWidth: root.colActionWidth
-                        Layout.fillHeight: true
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 4
-                            anchors.rightMargin: 4
-                            Label {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: qsTr("操作")
-                                font.bold: false
-                                font.pixelSize: root.themeManager.fontSize(11)
-                                font.weight: Font.Medium
-                                color: Qt.rgba(root.themeManager.textPrimary.r, root.themeManager.textPrimary.g, root.themeManager.textPrimary.b, 0.85)
-                            }
-                        }
-                    }
-
                     // 弹性空白吸收项：将左侧各列按固定/首选宽度自然从左至右排布，右侧多余空间由它吸收
                     Item {
                         Layout.fillWidth: true
@@ -969,14 +888,227 @@ ColumnLayout {
                             color: root.themeManager.accent
                         }
 
+                        // ── 父节点渲染（独立行委托，不分列，固定布局不受列宽与列数影响） ──
                         RowLayout {
+                            visible: isFile
                             anchors.fill: parent
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
-                            spacing: 0
+                            spacing: 8
+
+                            // ── 左侧内容（名字左边的东西都靠左） ──
+                            // 折叠/展开指示三角
+                            Rectangle {
+                                width: 20
+                                height: 20
+                                radius: root.themeManager.radiusSmall
+                                color: "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: model.expanded ? "▼" : "▶"
+                                    font.pixelSize: root.themeManager.fontSize(10)
+                                    color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
+                                }
+                            }
+
+                            ModernCheck {
+                                themeManager: root.themeManager
+                                checkState: model.partiallyChecked ? Qt.PartiallyChecked : (model.enabled ? Qt.Checked : Qt.Unchecked)
+                                enabled: !root.running
+                                onToggled: root.targetModel.setFileEnabled(model.fileIndex, checked)
+                            }
+
+                            // 文件夹图标与握手包徽章
+                            Row {
+                                spacing: 4
+                                Layout.alignment: Qt.AlignVCenter
+                                ToolTip.visible: fileBadgeHover.hovered
+                                ToolTip.delay: 200
+                                ToolTip.text: model.isDir ? qsTr("目录：%1\n包含抓包：%2 个\n包含 WIFI 目标：%3 个\n转换状态：%4\n路径：%5").arg(model.fileName).arg(model.packetCount).arg(model.wifiCount).arg(model.status).arg(model.filePath) : qsTr("抓包文件：%1\n包含 WIFI 目标：%2 个\n转换状态：%3\n路径：%4").arg(model.fileName).arg(model.wifiCount).arg(model.status).arg(model.filePath)
+
+                                HoverHandler {
+                                    id: fileBadgeHover
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "📁"
+                                    font.pixelSize: root.themeManager.fontSize(14)
+                                }
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    implicitWidth: fileBadgeText.implicitWidth + 8
+                                    implicitHeight: 18
+                                    radius: root.themeManager.radiusSmall
+                                    color: Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.12)
+
+                                    Text {
+                                        id: fileBadgeText
+                                        anchors.centerIn: parent
+                                        text: model.isDir ? qsTr("目录") : qsTr("握手包")
+                                        font.pixelSize: root.themeManager.fontSize(10)
+                                        font.bold: true
+                                        color: root.themeManager.accent
+                                    }
+                                }
+                            }
+
+                            // 文件名（加粗突显，撑满中间剩余可用空间）
+                            Label {
+                                Layout.fillWidth: true
+                                text: root.maskNames ? root.maskedFileName(model.fileName) : model.fileName
+                                font.bold: true
+                                font.pixelSize: root.themeManager.fontSize(12)
+                                elide: Text.ElideRight
+                                color: root.themeManager.textPrimary
+                                ToolTip.visible: fileHover.hovered
+                                ToolTip.text: model.filePath
+                                ToolTip.delay: 400
+                                HoverHandler {
+                                    id: fileHover
+                                }
+                            }
+
+                            // ── 右侧内容（右边的其他东西都靠右，固定布局不受列宽与列数影响） ──
+                            // 目标/抓包数量徽标
+                            Rectangle {
+                                visible: model.wifiCount !== undefined && model.wifiCount > 0
+                                implicitWidth: fileWifiCountText.implicitWidth + 10
+                                implicitHeight: 20
+                                radius: root.themeManager.radiusSmall
+                                color: Qt.rgba(root.themeManager.textSecondary.r, root.themeManager.textSecondary.g, root.themeManager.textSecondary.b, 0.08)
+
+                                Text {
+                                    id: fileWifiCountText
+                                    anchors.centerIn: parent
+                                    text: model.isDir ? qsTr("%1 抓包 · %2 目标").arg(model.packetCount).arg(model.wifiCount) : qsTr("%1 个目标").arg(model.wifiCount)
+                                    font.pixelSize: root.themeManager.fontSize(11)
+                                    color: root.themeManager.textSecondary
+                                }
+                            }
+
+                            // 状态徽标
+                            Rectangle {
+                                visible: !!model.status
+                                implicitWidth: fileStatusText.implicitWidth + 12
+                                implicitHeight: 20
+                                radius: root.themeManager.radiusSmall
+                                clip: true
+                                color: {
+                                    if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
+                                        return Qt.rgba(root.themeManager.success.r, root.themeManager.success.g, root.themeManager.success.b, 0.15);
+                                    if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
+                                        return Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.15);
+                                    if (model.status === qsTr("无握手包"))
+                                        return Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.15);
+                                    if (model.status === qsTr("失败"))
+                                        return Qt.rgba(root.themeManager.error.r, root.themeManager.error.g, root.themeManager.error.b, 0.15);
+                                    return Qt.rgba(root.themeManager.textSecondary.r, root.themeManager.textSecondary.g, root.themeManager.textSecondary.b, 0.12);
+                                }
+
+                                Text {
+                                    id: fileStatusText
+                                    anchors.centerIn: parent
+                                    text: model.status || ""
+                                    font.pixelSize: root.themeManager.fontSize(11)
+                                    color: {
+                                        if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
+                                            return root.themeManager.success;
+                                        if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
+                                            return root.themeManager.info;
+                                        if (model.status === qsTr("无握手包"))
+                                            return root.themeManager.warning;
+                                        if (model.status === qsTr("失败"))
+                                            return root.themeManager.error;
+                                        return root.themeManager.textSecondary;
+                                    }
+                                }
+                            }
+
+                            // 操作按钮（删除抓包文件 ✕）
+                            Item {
+                                implicitWidth: 22
+                                implicitHeight: 22
+
+                                Button {
+                                    anchors.fill: parent
+                                    visible: rowHover.hovered
+                                    enabled: !root.running
+                                    flat: true
+                                    padding: 0
+                                    text: "✕"
+                                    font.pixelSize: root.themeManager.fontSize(12)
+                                    palette.buttonText: root.themeManager.error
+                                    ToolTip.text: qsTr("删除此抓包文件")
+                                    ToolTip.visible: hovered
+                                    onClicked: root.targetModel.removeFile(model.fileIndex)
+                                }
+                            }
+                        }
+
+                        // ── 子节点渲染容器（仅在 !isFile 时可见） ──
+                        Item {
+                            visible: !isFile
+                            anchors.fill: parent
+
+                            // 最右侧绝对固定操作按钮 (加入/移出已跑过或已破解 ＋/－，不受任何列宽调整与内容溢出影响)
+                            Item {
+                                id: actionBtnContainer
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22
+                                height: 22
+                                z: 2 // 确保位于顶层
+
+                                Button {
+                                    anchors.fill: parent
+                                    visible: rowHover.hovered
+                                    enabled: !root.running
+                                    flat: true
+                                    padding: 0
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    readonly property bool inRan: model.skipped && !model.cracked
+                                    readonly property bool inCracked: model.cracked && model.skipped
+                                    readonly property bool removeMode: inRan || inCracked
+                                    text: removeMode ? "－" : "＋"
+                                    font.pixelSize: root.themeManager.fontSize(12)
+                                    palette.buttonText: removeMode ? root.themeManager.error : root.themeManager.textPrimary
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: inCracked ? qsTr("从「已破解」中移除") : (inRan ? qsTr("从「已跑过」中移除") : (model.cracked ? qsTr("记录到「已破解」") : qsTr("记录到「已跑过」")))
+                                    onClicked: {
+                                        if (inCracked)
+                                            root.removeFromCrackedRequested(model.mac, model.essid);
+                                        else if (inRan)
+                                            root.removeFromRanRequested(model.mac, model.essid);
+                                        else if (model.cracked)
+                                            root.addToCrackedRequested(model.line);
+                                        else
+                                            root.addToRanRequested(model.line);
+                                    }
+                                }
+                            }
+
+                            // 左侧各列内容容器：右边缘锚定到操作按钮左侧（留 4px 呼吸空隙），超出时被硬裁切（clip: true）
+                            Item {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 8
+                                anchors.right: actionBtnContainer.left
+                                anchors.rightMargin: 4
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                clip: true
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: 0
 
                             // ═════════════════════════════════════════════════
-                            // Col 1: WIFI 名称 / 文件 (根据 isFile 区分树状排版)
+                            // Col 1: WIFI 名称 (带 └─ 树形引导线)
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colNameWidth
@@ -985,93 +1117,7 @@ ColumnLayout {
                                 Layout.fillHeight: true
                                 clip: true
 
-                                // ── 父节点渲染（抓包文件容器行）──
                                 RowLayout {
-                                    visible: isFile
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 4
-                                    anchors.rightMargin: 6
-                                    spacing: 6
-
-                                    // 折叠/展开指示三角
-                                    Rectangle {
-                                        width: 20
-                                        height: 20
-                                        radius: root.themeManager.radiusSmall
-                                        color: "transparent"
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: model.expanded ? "▼" : "▶"
-                                            font.pixelSize: root.themeManager.fontSize(10)
-                                            color: rowHover.hovered ? root.themeManager.textPrimary : root.themeManager.textSecondary
-                                        }
-                                    }
-
-                                    ModernCheck {
-                                        themeManager: root.themeManager
-                                        checkState: model.partiallyChecked ? Qt.PartiallyChecked : (model.enabled ? Qt.Checked : Qt.Unchecked)
-                                        enabled: !root.running
-                                        onToggled: root.targetModel.setFileEnabled(model.fileIndex, checked)
-                                    }
-
-                                    // 文件夹图标与握手包徽章
-                                    Row {
-                                        spacing: 4
-                                        Layout.alignment: Qt.AlignVCenter
-                                        ToolTip.visible: fileBadgeHover.hovered
-                                        ToolTip.delay: 200
-                                        ToolTip.text: model.isDir ? qsTr("目录：%1\n包含抓包：%2 个\n包含 WIFI 目标：%3 个\n转换状态：%4\n路径：%5").arg(model.fileName).arg(model.packetCount).arg(model.wifiCount).arg(model.status).arg(model.filePath) : qsTr("抓包文件：%1\n包含 WIFI 目标：%2 个\n转换状态：%3\n路径：%4").arg(model.fileName).arg(model.wifiCount).arg(model.status).arg(model.filePath)
-
-                                        HoverHandler {
-                                            id: fileBadgeHover
-                                            cursorShape: Qt.PointingHandCursor
-                                        }
-
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: "📁"
-                                            font.pixelSize: root.themeManager.fontSize(14)
-                                        }
-
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            implicitWidth: fileBadgeText.implicitWidth + 8
-                                            implicitHeight: 18
-                                            radius: root.themeManager.radiusSmall
-                                            color: Qt.rgba(root.themeManager.accent.r, root.themeManager.accent.g, root.themeManager.accent.b, 0.12)
-
-                                            Text {
-                                                id: fileBadgeText
-                                                anchors.centerIn: parent
-                                                text: model.isDir ? qsTr("目录") : qsTr("握手包")
-                                                font.pixelSize: root.themeManager.fontSize(10)
-                                                font.bold: true
-                                                color: root.themeManager.accent
-                                            }
-                                        }
-                                    }
-
-                                    // 文件名（加粗突显）
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: root.maskNames ? root.maskedFileName(model.fileName) : model.fileName
-                                        font.bold: true
-                                        font.pixelSize: root.themeManager.fontSize(12)
-                                        elide: Text.ElideRight
-                                        color: root.themeManager.textPrimary
-                                        ToolTip.visible: fileHover.hovered
-                                        ToolTip.text: model.filePath
-                                        ToolTip.delay: 400
-                                        HoverHandler {
-                                            id: fileHover
-                                        }
-                                    }
-                                }
-
-                                // ── 子节点渲染（WiFi 目标行：带经典的 └─ 树形引导线）──
-                                RowLayout {
-                                    visible: !isFile
                                     anchors.fill: parent
                                     anchors.leftMargin: root.targetModel.hideParent ? 4 : 0
                                     anchors.rightMargin: 6
@@ -1213,23 +1259,6 @@ ColumnLayout {
                                             color: root.themeManager.accent
                                         }
                                     }
-
-                                    // 若为次优重复项，追加醒目的 [重复] 标签
-                                    Rectangle {
-                                        visible: model.duplicate
-                                        implicitWidth: dupTagText.implicitWidth + 6
-                                        implicitHeight: 18
-                                        radius: root.themeManager.radiusSmall
-                                        color: Qt.rgba(root.themeManager.textDisabled.r, root.themeManager.textDisabled.g, root.themeManager.textDisabled.b, 0.15)
-
-                                        Text {
-                                            id: dupTagText
-                                            anchors.centerIn: parent
-                                            text: qsTr("重复")
-                                            font.pixelSize: root.themeManager.fontSize(9)
-                                            color: root.themeManager.textDisabled
-                                        }
-                                    }
                                 }
                             }
 
@@ -1246,7 +1275,6 @@ ColumnLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 6
                                     anchors.rightMargin: 6
-                                    visible: !isFile
                                     spacing: 4
 
                                     Label {
@@ -1285,7 +1313,7 @@ ColumnLayout {
                             }
 
                             // ═════════════════════════════════════════════════
-                            // Col 3: 路由器 MAC (等宽) / 文件目标数统计胶囊
+                            // Col 3: 路由器 MAC (等宽)
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colMacWidth
@@ -1293,14 +1321,12 @@ ColumnLayout {
                                 Layout.maximumWidth: root.colMacWidth
                                 Layout.fillHeight: true
 
-                                // 子行：MAC 地址（支持小眼睛全局脱敏打码防截屏，右侧省略）
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.leftMargin: 6
                                     anchors.rightMargin: 6
-                                    visible: !isFile
                                     text: root.maskMacs ? root.maskedMac(model.macFormatted) : model.macFormatted
                                     font.family: root.themeManager.monoFont
                                     font.pixelSize: root.themeManager.fontSize(11)
@@ -1316,7 +1342,7 @@ ColumnLayout {
                             }
 
                             // ═════════════════════════════════════════════════
-                            // Col 4: 信号强度 (dBm) (父行留空，子行显示并着色)
+                            // Col 4: 信号强度 (dBm)
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colRssiWidth
@@ -1326,7 +1352,6 @@ ColumnLayout {
 
                                 Label {
                                     anchors.centerIn: parent
-                                    visible: !isFile
                                     text: model.rssiText !== undefined ? model.rssiText : "—"
                                     font.family: root.themeManager.monoFont
                                     font.pixelSize: root.themeManager.fontSize(11)
@@ -1344,7 +1369,7 @@ ColumnLayout {
                             }
 
                             // ═════════════════════════════════════════════════
-                            // Col 5: 信道 (父行留空，子行显示信道与频段)
+                            // Col 5: 信道
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colChannelWidth
@@ -1356,7 +1381,6 @@ ColumnLayout {
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left
                                     anchors.leftMargin: 6
-                                    visible: !isFile
                                     text: model.channelText !== undefined ? model.channelText : "—"
                                     font.family: root.themeManager.monoFont
                                     font.pixelSize: root.themeManager.fontSize(11)
@@ -1371,7 +1395,7 @@ ColumnLayout {
                             }
 
                             // ═════════════════════════════════════════════════
-                            // Col 4: 状态 (彩色胶囊徽标)
+                            // Col 6: 状态 (彩色胶囊徽标)
                             // ═════════════════════════════════════════════════
                             Item {
                                 Layout.preferredWidth: root.colStatusWidth
@@ -1387,18 +1411,6 @@ ColumnLayout {
                                     radius: root.themeManager.radiusSmall
                                     clip: true
                                     color: {
-                                        if (isFile) {
-                                            if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
-                                                return Qt.rgba(root.themeManager.success.r, root.themeManager.success.g, root.themeManager.success.b, 0.15);
-                                            if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
-                                                return Qt.rgba(root.themeManager.info.r, root.themeManager.info.g, root.themeManager.info.b, 0.15);
-                                            if (model.status === qsTr("无握手包"))
-                                                return Qt.rgba(root.themeManager.warning.r, root.themeManager.warning.g, root.themeManager.warning.b, 0.15);
-                                            if (model.status === qsTr("失败"))
-                                                return Qt.rgba(root.themeManager.error.r, root.themeManager.error.g, root.themeManager.error.b, 0.15);
-                                            return Qt.rgba(root.themeManager.textSecondary.r, root.themeManager.textSecondary.g, root.themeManager.textSecondary.b, 0.12);
-                                        }
-                                        // WiFi 状态
                                         switch (model.statusCode) {
                                         case 2: // 已破解
                                             return Qt.rgba(root.themeManager.success.r, root.themeManager.success.g, root.themeManager.success.b, 0.18);
@@ -1423,17 +1435,6 @@ ColumnLayout {
                                         width: Math.min(parent.width - 4, implicitWidth)
                                         horizontalAlignment: Text.AlignHCenter
                                         color: {
-                                            if (isFile) {
-                                                if (model.status && (model.status.includes(qsTr("有效包")) || model.status === qsTr("已转换")))
-                                                    return root.themeManager.success;
-                                                if (model.status && (model.status.includes(qsTr("去重")) || model.status.includes(qsTr("加载中"))))
-                                                    return root.themeManager.info;
-                                                if (model.status === qsTr("无握手包"))
-                                                    return root.themeManager.warning;
-                                                if (model.status === qsTr("失败"))
-                                                    return root.themeManager.error;
-                                                return root.themeManager.textSecondary;
-                                            }
                                             switch (model.statusCode) {
                                             case 2:
                                                 return root.themeManager.success;   // 🟢已破解
@@ -1455,65 +1456,12 @@ ColumnLayout {
                                 }
                             }
 
-                            // ═════════════════════════════════════════════════
-                            // Col 5: 操作 (父行删除 ✕；子行 ＋/－)
-                            // ═════════════════════════════════════════════════
-                            Item {
-                                Layout.preferredWidth: root.colActionWidth
-                                Layout.minimumWidth: root.colActionWidth
-                                Layout.maximumWidth: root.colActionWidth
-                                Layout.fillHeight: true
-
-                                // 父行删除文件按钮 ✕
-                                Button {
-                                    anchors.centerIn: parent
-                                    visible: isFile && rowHover.hovered
-                                    enabled: !root.running
-                                    flat: true
-                                    padding: 0
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    text: "✕"
-                                    font.pixelSize: root.themeManager.fontSize(12)
-                                    palette.buttonText: root.themeManager.error
-                                    ToolTip.text: qsTr("删除此抓包文件")
-                                    ToolTip.visible: hovered
-                                    onClicked: root.targetModel.removeFile(model.fileIndex)
-                                }
-
-                                // 子行加入/移出已跑过或已破解 ＋/－
-                                Button {
-                                    anchors.centerIn: parent
-                                    visible: !isFile
-                                    enabled: !root.running
-                                    flat: true
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    readonly property bool inRan: model.skipped && !model.cracked
-                                    readonly property bool inCracked: model.cracked && model.skipped
-                                    readonly property bool removeMode: inRan || inCracked
-                                    text: removeMode ? "－" : "＋"
-                                    font.pixelSize: root.themeManager.fontSize(12)
-                                    palette.buttonText: removeMode ? root.themeManager.error : root.themeManager.textPrimary
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: inCracked ? qsTr("从「已破解」中移除") : (inRan ? qsTr("从「已跑过」中移除") : (model.cracked ? qsTr("记录到「已破解」") : qsTr("记录到「已跑过」")))
-                                    onClicked: {
-                                        if (inCracked)
-                                            root.removeFromCrackedRequested(model.mac, model.essid);
-                                        else if (inRan)
-                                            root.removeFromRanRequested(model.mac, model.essid);
-                                        else if (model.cracked)
-                                            root.addToCrackedRequested(model.line);
-                                        else
-                                            root.addToRanRequested(model.line);
+                                    // 末尾弹性空白吸收项：将左侧各列与表头严格对齐，多余空间由它吸收
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                     }
                                 }
-                            }
-
-                            // 末尾弹性空白吸收项：与表头严格对齐
-                            Item {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
                             }
                         }
                     }

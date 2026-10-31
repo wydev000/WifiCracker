@@ -308,6 +308,7 @@ ColumnLayout {
             SplitView.fillWidth: true
             SplitView.minimumWidth: 320
             SplitView.fillHeight: true
+            height: parent.height
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -334,6 +335,7 @@ ColumnLayout {
             SplitView.minimumWidth: 280
             SplitView.maximumWidth: 650
             SplitView.fillHeight: true
+            height: parent.height
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -679,30 +681,37 @@ ColumnLayout {
                     }
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "filterBrowseButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("浏览")
                 enabled: !root.running && root.writeTarget === 0
                 onClicked: root.openOutFolderDialog()
             }
-            Button {
+            ModernButton {
                 objectName: "filterOpenOutButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("打开")
-                flat: true
                 enabled: !root.running && outDirField.text.length > 0 && root.writeTarget === 0
                 ToolTip.text: qsTr("在资源管理器中打开输出目录")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 onClicked: AppConfig.openFileLocation(outDirField.text)
             }
-            Button {
+            ModernButton {
                 objectName: "filterStartButton"
+                themeManager: root.themeManager
+                variant: "primary"
                 text: qsTr("开始过滤")
                 enabled: !root.running
                 onClicked: root.startFilter()
             }
-            Button {
+            ModernButton {
                 objectName: "filterStopButton"
+                themeManager: root.themeManager
+                variant: "danger"
                 text: qsTr("停止")
                 enabled: root.running
                 onClicked: root.stopFilter()

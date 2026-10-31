@@ -583,30 +583,37 @@ ColumnLayout {
                     }
                 }
             }
-            Button {
+            ModernButton {
                 objectName: "splitBrowseButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("浏览")
                 enabled: !root.running
                 onClicked: root.openOutFolderDialog()
             }
-            Button {
+            ModernButton {
                 objectName: "splitOpenOutButton"
+                themeManager: root.themeManager
+                variant: "secondary"
                 text: qsTr("打开")
-                flat: true
                 enabled: !root.running && outDirField.text.length > 0
                 ToolTip.text: qsTr("在资源管理器中打开输出目录")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 onClicked: AppConfig.openFileLocation(outDirField.text)
             }
-            Button {
+            ModernButton {
                 objectName: "splitStartButton"
+                themeManager: root.themeManager
+                variant: "primary"
                 text: qsTr("开始拆分")
                 enabled: !root.running
                 onClicked: root.startSplit()
             }
-            Button {
+            ModernButton {
                 objectName: "splitStopButton"
+                themeManager: root.themeManager
+                variant: "danger"
                 text: qsTr("停止")
                 enabled: root.running
                 onClicked: root.stopSplit()

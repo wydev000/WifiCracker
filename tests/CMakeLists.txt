@@ -99,6 +99,7 @@ wifitools_add_test(test_online_models     test_online_models.cpp)
 wifitools_add_test(test_online_scan_bridge test_online_scan_bridge.cpp)
 wifitools_add_test(test_rest_timer       test_rest_timer.cpp)
 wifitools_add_test(test_system_power     test_system_power.cpp)
+wifitools_add_test(test_system_display   test_system_display.cpp)
 
 
 # 资源路径回归测试：把代码里引用的两条资源都注册进这个测试进程（策略变量与主程序

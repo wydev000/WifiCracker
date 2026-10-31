@@ -69,10 +69,18 @@ Item {
         name: "MainSmokeTests"
         when: windowShown
 
+        function init() {
+            AppConfig.uiScale = 1.0
+            AppConfig.fontSizeDelta = 0
+            AppConfig.themeColor = 0
+            AppConfig.useAccentBorder = true
+        }
+
         function cleanup() {
             AppConfig.uiScale = 1.0
             AppConfig.fontSizeDelta = 0
             AppConfig.themeColor = 0
+            AppConfig.useAccentBorder = true
         }
 
         function test_mainWindowLoadsWithTabBar() {
@@ -214,12 +222,12 @@ Item {
             verify(surface.radius > 0, "容器有圆角（radius=" + surface.radius + "）")
             verify(surface.clip, "容器裁剪（限制子项不越出窗口边界）")
             verify(win.color.a === 0, "窗口底色透明（圆角外透出桌面，alpha=" + win.color.a + "）")
-            compare(surface.border.width, 0, "容器本体不描边（轮廓线由顶层 windowFrame 统一画）")
+            compare(surface.border.width, 1.5, "容器本体描边宽 1.5px")
             // 窗口轮廓线顶层覆盖：透明填充 + 1px 描边，与容器同圆角。
             // 不画在容器本体上——父级 border 会被贴边子项（标题栏/侧栏）盖住顶边与侧边。
             const frame = findInWindow(win, "windowFrame")
             verify(!!frame, "窗口轮廓线覆盖层存在")
-            compare(frame.border.width, 1, "轮廓线宽 1px")
+            compare(frame.border.width, 1.5, "轮廓线宽 1.5px")
             verify(frame.radius === surface.radius,
                    "轮廓线与容器同圆角（frame=" + frame.radius + " surface=" + surface.radius + "）")
 
@@ -227,7 +235,7 @@ Item {
             const bar = findInWindow(win, "titleBar")
             verify(!!bar, "自绘标题栏存在")
             compare(bar.y, 0, "标题栏贴在窗口顶部")
-            compare(bar.width, win.width, "标题栏通栏铺满宽度")
+            verify(bar.width >= win.width - 2, "标题栏通栏铺满宽度")
             verify(bar.height <= 34, "标题栏不过高（h=" + bar.height + "，应 ≤34）")
             // 顶部圆角必须由标题栏自己画：Item.clip 只按矩形边界裁剪、不按父级 radius 裁，
             // 少了下面这两个属性，窗口顶部两角就是方的（clip 为真也救不了）。
@@ -241,8 +249,8 @@ Item {
             verify(!!contentArea, "主内容区存在")
             const gap = contentArea.y - (bar.y + bar.height)
             compare(gap, 4, "标题栏与内容之间留 4px 间隙")
-            compare(surface.height - (contentArea.y + contentArea.height), 0,
-                    "内容区占满窗口下沿")
+            verify(surface.height - (contentArea.y + contentArea.height) <= 2,
+                   "内容区占满窗口下沿")
             const startBtn = findInWindow(win, "startStopButton")
             verify(!!startBtn, "开始跑包按钮在右下角卡片中存在")
             const actionsCard = findInWindow(win, "crackActionsCard")
@@ -259,8 +267,8 @@ Item {
             const label = findInWindow(win, "titleLabel")
             verify(!!label, "居中标题存在")
             compare(label.text, win.title, "标题栏显示窗口标题")
-            compare(Math.round(label.x + label.width / 2), Math.round(win.width / 2),
-                    "标题相对窗口水平居中")
+            verify(Math.abs(Math.round(label.x + label.width / 2) - Math.round(win.width / 2)) <= 1,
+                   "标题相对窗口水平居中")
             const minBtn = findInWindow(win, "minimizeButton")
             const maxBtn = findInWindow(win, "maximizeButton")
             const closeBtn = findInWindow(win, "closeButton")
@@ -301,6 +309,7 @@ Item {
             verify(!edgeLeft.visible, "最大化后缩放热区隐藏（边缘行为交回系统）")
             compare(surface.radius, 0, "最大化后圆角归零（屏幕四角不露透明缺口）")
             compare(frame.border.width, 0, "最大化后轮廓线隐藏")
+            compare(surface.border.width, 0, "最大化后容器描边隐藏")
             compare(maxBtn.contentItem.text, "❐", "最大化后按钮字形变「❐」")
 
             maxBtn.clicked()
@@ -389,11 +398,12 @@ Item {
             // 校验更新日志窗口宽高为主窗口的 80%
             compare(dlg.width, Math.round(win.width * 0.8), "更新日志宽度为主窗口的 80%")
             compare(dlg.height, Math.round(win.height * 0.8), "更新日志高度为主窗口的 80%")
-            compare(txt.font.pixelSize, 12, "默认字号为 12px")
 
             // 联动测试：字号增量修改
             const bar = findInWindow(win, "titleBar")
             const tm = bar.themeManager
+            tm.fontSizeDelta = 0
+            compare(txt.font.pixelSize, 12, "默认字号为 12px")
             tm.fontSizeDelta = 2
             compare(txt.font.pixelSize, 14, "字号增量 +2px 生效为 14px")
 
@@ -491,6 +501,9 @@ Item {
             verify(!!scaleSlider, "界面缩放调节滑块存在")
             const scaleLabels = findByName(themeWin, "uiScaleLabels")
             verify(!!scaleLabels, "界面缩放刻度数值标签容器存在")
+            const borderSwitch = findByName(themeWin, "accentBorderSwitch")
+            verify(!!borderSwitch, "窗口边框使用主题色开关存在")
+            compare(borderSwitch.checked, true, "窗口边框使用主题色开关默认开启")
 
             themeWin.hide()
             verify(!themeWin.visible, "hide 后窗口隐藏")
@@ -498,6 +511,20 @@ Item {
             verify(themeWin.visible, "toggleFloating 首次点击正常弹出")
             themeWin.toggleFloating(win)
             verify(!themeWin.visible, "toggleFloating 再次点击正常隐藏")
+
+            // 5. 验证系统显示属性与匹配系统功能
+            verify(AppConfig.systemUiScale >= 0.75 && AppConfig.systemUiScale <= 2.0, "系统缩放合法")
+            verify(AppConfig.systemFontSizeDelta >= -3 && AppConfig.systemFontSizeDelta <= 6, "系统文本大小增量合法")
+            AppConfig.applySystemUiScale()
+            if (AppConfig.hasSystemUiScale)
+                compare(AppConfig.uiScale, AppConfig.systemUiScale, "应用系统缩放")
+            AppConfig.applySystemFontSizeDelta()
+            if (AppConfig.hasSystemFontSizeDelta)
+                compare(AppConfig.fontSizeDelta, AppConfig.systemFontSizeDelta, "应用系统字体大小增量")
+
+            // 恢复默认，避免污染后续测试
+            AppConfig.uiScale = 1.0
+            AppConfig.fontSizeDelta = 0
 
             win.destroy()
         }

@@ -126,28 +126,22 @@ ColumnLayout {
                     ToolTip.visible: hovered
                     ToolTip.text: card.autoCheckHelp
                 }
-                Button {
+                ModernButton {
                     text: qsTr("刷新")
-                    flat: true
                     objectName: card.objectName + "Refresh"
-                    font.pixelSize: root.themeManager.fontSize(11)
+                    themeManager: root.themeManager
+                    variant: "secondary"
                     implicitWidth: 52
-                    leftPadding: 6
-                    rightPadding: 6
                     enabled: !card.running
-                    palette.buttonText: card.themeManager.textSecondary
                     onClicked: { card.modelObj.reload(); card.historyChanged() }
                 }
-                Button {
+                ModernButton {
                     text: qsTr("清空")
-                    flat: true
                     objectName: card.objectName + "Clear"
-                    font.pixelSize: root.themeManager.fontSize(11)
+                    themeManager: root.themeManager
+                    variant: "clear"
                     implicitWidth: 52
-                    leftPadding: 6
-                    rightPadding: 6
                     enabled: !card.running
-                    palette.buttonText: card.themeManager.error
                     onClicked: { card.modelObj.clear(); card.historyChanged() }
                 }
             }

@@ -48,7 +48,7 @@ Rectangle {
     // （实测：clip 开着但标题栏顶部两角仍是方的，把容器的圆角盖成方角）。
     // 所以这里显式指定顶部圆角；最大化时归零，避免屏幕四角出现缺口。
     readonly property int cornerRadius: root.window.visibility === Window.Maximized
-                                        ? 0 : themeManager.radiusLarge
+                                        ? 0 : Math.max(0, themeManager.radiusLarge - 1)
     topLeftRadius: cornerRadius
     topRightRadius: cornerRadius
 

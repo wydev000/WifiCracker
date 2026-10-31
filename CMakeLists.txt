@@ -38,6 +38,7 @@ set(WIFITOOLS_LIB_SOURCES
     src/pipeline/PipelineRunner.cpp
     src/pipeline/RestTimerController.cpp
     src/utils/SystemPower.cpp
+    src/utils/SystemDisplayUtils.cpp
     # Phase 6: UI 模型层
 
     src/ui/HandshakeListModel.cpp
@@ -109,6 +110,7 @@ qt_add_qml_module(wifitools_lib
         ui/ModernProgress.qml
         ui/ModernCheck.qml
         ui/ModernSwitch.qml
+        ui/ModernButton.qml
         ui/TitleBar.qml
         ui/OptionRow.qml
         ui/DictFileList.qml

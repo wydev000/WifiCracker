@@ -129,16 +129,11 @@ Rectangle {
                 }
 
                 // ── 选择 ──
-                Button {
+                ModernButton {
                     text: root.dictionaryModel.allEnabled ? qsTr("全不选") : qsTr("全选")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "selectAllDictButton"
+                    themeManager: root.themeManager
+                    variant: "outline"
                     Layout.fillHeight: true
                     enabled: !root.running
                     ToolTip.text: qsTr("全选 / 取消全选所有字典")
@@ -153,16 +148,11 @@ Rectangle {
                 }
 
                 // ── 编辑 ──
-                Button {
+                ModernButton {
                     text: qsTr("+ 文件")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "addDictButton"
+                    themeManager: root.themeManager
+                    variant: "outline"
                     Layout.fillHeight: true
                     enabled: !root.running
                     ToolTip.text: qsTr("添加字典文件（多选）；选文件夹请用旁边的 + 目录")
@@ -170,16 +160,11 @@ Rectangle {
                     ToolTip.delay: 600
                     onClicked: root.addDictDialog.openAtSaved()
                 }
-                Button {
+                ModernButton {
                     text: qsTr("+ 目录")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "addDictFolderButton"
+                    themeManager: root.themeManager
+                    variant: "outline"
                     Layout.fillHeight: true
                     enabled: !root.running
                     visible: root.addDictFolderDialog !== null
@@ -193,16 +178,11 @@ Rectangle {
                             root.addDictFolderDialog.open();
                     }
                 }
-                Button {
+                ModernButton {
                     text: qsTr("+ 内置")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.highlight: root.themeManager.accent
                     objectName: "addDefaultDictButton"
+                    themeManager: root.themeManager
+                    variant: "outline"
                     Layout.fillHeight: true
                     enabled: !root.running
                     ToolTip.text: qsTr("一键添加软件内置的常用密码字典")
@@ -210,16 +190,11 @@ Rectangle {
                     ToolTip.delay: 600
                     onClicked: root.dictionaryModel.addDefaultDictionaries()
                 }
-                Button {
+                ModernButton {
                     text: qsTr("清空")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.buttonText: root.themeManager.textSecondary
                     objectName: "clearDictButton"
+                    themeManager: root.themeManager
+                    variant: "clear"
                     Layout.fillHeight: true
                     enabled: !root.running
                     ToolTip.text: qsTr("清空全部字典")
@@ -229,16 +204,11 @@ Rectangle {
                 }
 
                 // ── 状态刷新（exists 只在添加时算过一次，磁盘变动后需手动/自动重探）──
-                Button {
+                ModernButton {
                     text: qsTr("⟳ 刷新")
-                    flat: true
-                    font.pixelSize: root.themeManager.fontSize(11)
-                    leftPadding: 6
-                    rightPadding: 6
-                    topPadding: 2
-                    bottomPadding: 2
-                    palette.buttonText: root.themeManager.textSecondary
                     objectName: "refreshDictButton"
+                    themeManager: root.themeManager
+                    variant: "secondary"
                     Layout.fillHeight: true
                     enabled: !root.running
                     ToolTip.text: qsTr("重新检查字典是否仍可用（拔盘、删文件后使用）")
