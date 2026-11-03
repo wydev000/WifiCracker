@@ -863,40 +863,77 @@ ApplicationWindow {
         }
     }
 
-    // 对话框头部：语义色圆角徽标 + 加粗标题（左右留白 16 与内容区对齐）
+    // 对话框头部：语义色圆角徽标 + 大字号加粗标题 + 右上角关闭按钮 + 底部分割线
     component DialogHeader: Item {
-        implicitHeight: Math.round(52 * themeManager.uiScale)
+        id: headerRoot
+        implicitHeight: Math.round(56 * themeManager.uiScale)
         property string title: ""
         property color badgeColor: themeManager.accent
         property string glyph: "!"
+        property var targetDialog: null
+        signal closeClicked()
 
-        Row {
+        RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Math.round(16 * themeManager.uiScale)
-            anchors.rightMargin: Math.round(16 * themeManager.uiScale)
-            spacing: Math.round(10 * themeManager.uiScale)
+            anchors.rightMargin: Math.round(10 * themeManager.uiScale)
+            spacing: Math.round(12 * themeManager.uiScale)
 
             Rectangle {
-                width: Math.round(26 * themeManager.uiScale)
-                height: Math.round(26 * themeManager.uiScale)
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.preferredWidth: Math.round(28 * themeManager.uiScale)
+                Layout.preferredHeight: Math.round(28 * themeManager.uiScale)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Math.round(themeManager.radiusSmall * themeManager.uiScale)
-                color: badgeColor
+                color: headerRoot.badgeColor
                 Text {
                     anchors.centerIn: parent
-                    text: glyph
+                    text: headerRoot.glyph
                     color: "#FFFFFF"
                     font.bold: true
-                    font.pixelSize: Math.round(themeManager.fontSize(13) * themeManager.uiScale)
+                    font.pixelSize: Math.round(themeManager.fontSize(14) * themeManager.uiScale)
                 }
             }
             Label {
-                anchors.verticalCenter: parent.verticalCenter
-                text: title
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                text: headerRoot.title
                 color: themeManager.textPrimary
                 font.bold: true
-                font.pixelSize: Math.round(themeManager.fontSize(15) * themeManager.uiScale)
+                font.pixelSize: Math.round(themeManager.fontSize(17) * themeManager.uiScale)
+                elide: Text.ElideRight
             }
+            Button {
+                Layout.preferredWidth: Math.round(32 * themeManager.uiScale)
+                Layout.preferredHeight: Math.round(28 * themeManager.uiScale)
+                Layout.alignment: Qt.AlignVCenter
+                hoverEnabled: true
+                background: Rectangle {
+                    radius: Math.round(themeManager.radiusSmall * themeManager.uiScale)
+                    color: parent.hovered ? "#E81123" : "transparent"
+                }
+                contentItem: Text {
+                    text: "✕"
+                    font.pixelSize: Math.round(themeManager.fontSize(12) * themeManager.uiScale)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: parent.hovered ? "#FFFFFF" : themeManager.textSecondary
+                }
+                onClicked: {
+                    headerRoot.closeClicked();
+                    if (headerRoot.targetDialog) {
+                        headerRoot.targetDialog.close();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: themeManager.border
+            opacity: 0.35
         }
     }
 
@@ -926,6 +963,7 @@ ApplicationWindow {
         id: errorDialog
         title: qsTr("错误")
         modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         padding: 16
         property alias text: errorLabel.text
         // 不可用字典条目 [{path, state, reason}]：与 message 分开渲染，最多保留前
@@ -972,13 +1010,16 @@ ApplicationWindow {
         x: Math.round(((parent ? parent.width : root.width) - width) / 2)
         y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         background: Rectangle {
-            radius: themeManager.radiusLarge
+            radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
+            border.color: themeManager.windowFrame
+            border.width: 1.5
         }
         header: DialogHeader {
             title: qsTr("错误")
             badgeColor: themeManager.error
             glyph: "!"
+            targetDialog: errorDialog
         }
         // 固定内容列宽：文本在 open 前设置会触发 implicitWidth 绑定循环（Fusion 样式），固定宽度可规避。
         // 高度同样封顶：无论错误信息多长、坏路径多少，页脚「确定」都不会被顶出窗口；
@@ -1124,6 +1165,7 @@ ApplicationWindow {
         id: aboutDialog
         title: qsTr("关于")
         modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         padding: Math.round(16 * themeManager.uiScale)
         parent: Overlay.overlay ? Overlay.overlay : root
         x: Math.round(((parent ? parent.width : root.width) - width) / 2)
@@ -1131,11 +1173,14 @@ ApplicationWindow {
         background: Rectangle {
             radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
+            border.color: themeManager.windowFrame
+            border.width: 1.5
         }
         header: DialogHeader {
             title: qsTr("关于")
             badgeColor: themeManager.info
             glyph: "i"
+            targetDialog: aboutDialog
         }
         contentItem: Item {
             implicitWidth: Math.round(420 * themeManager.uiScale)
@@ -1188,6 +1233,7 @@ ApplicationWindow {
         objectName: "changelogDialog"
         title: qsTr("更新日志")
         modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         width: Math.round(root.width * 0.8)
         height: Math.round(root.height * 0.8)
         x: Math.round((root.width - width) / 2)
@@ -1196,15 +1242,19 @@ ApplicationWindow {
         background: Rectangle {
             radius: Math.round(themeManager.radiusLarge * themeManager.uiScale)
             color: themeManager.surfaceAlt
+            border.color: themeManager.windowFrame
+            border.width: 1.5
         }
         header: DialogHeader {
             title: changelogDialog.title
             badgeColor: themeManager.accent
             glyph: "≡"
+            targetDialog: changelogDialog
         }
         contentItem: ScrollView {
             id: changelogScroll
             clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             Text {
                 id: changelogText
                 objectName: "changelogText"

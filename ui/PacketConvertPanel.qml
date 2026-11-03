@@ -1578,19 +1578,118 @@ ColumnLayout {
         objectName: "packetConvertErrorDialog"
         title: qsTr("转换参数有误")
         modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         parent: Overlay.overlay ? Overlay.overlay : root
         x: Math.round(((parent ? parent.width : root.width) - width) / 2)
         y: Math.round(((parent ? parent.height : root.height) - height) / 2)
-        width: 440
-        standardButtons: Dialog.Ok
+        width: Math.round(440 * root.themeManager.uiScale)
+        padding: 0
+
+        background: Rectangle {
+            radius: Math.round(root.themeManager.radiusLarge * root.themeManager.uiScale)
+            color: root.themeManager.surfaceAlt
+            border.color: root.themeManager.windowFrame
+            border.width: 1.5
+        }
+
+        header: Item {
+            implicitHeight: Math.round(54 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Math.round(18 * root.themeManager.uiScale)
+                anchors.rightMargin: Math.round(10 * root.themeManager.uiScale)
+                spacing: Math.round(12 * root.themeManager.uiScale)
+
+                Rectangle {
+                    Layout.preferredWidth: Math.round(28 * root.themeManager.uiScale)
+                    Layout.preferredHeight: Math.round(28 * root.themeManager.uiScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                    color: root.themeManager.error
+                    Text {
+                        anchors.centerIn: parent
+                        text: "!"
+                        color: "#FFFFFF"
+                        font.bold: true
+                        font.pixelSize: Math.round(root.themeManager.fontSize(14) * root.themeManager.uiScale)
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    text: errorDialog.title
+                    color: root.themeManager.textPrimary
+                    font.bold: true
+                    font.pixelSize: Math.round(root.themeManager.fontSize(17) * root.themeManager.uiScale)
+                    elide: Text.ElideRight
+                }
+
+                Button {
+                    implicitWidth: Math.round(32 * root.themeManager.uiScale)
+                    implicitHeight: Math.round(28 * root.themeManager.uiScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    hoverEnabled: true
+                    background: Rectangle {
+                        radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                        color: parent.hovered ? "#E81123" : "transparent"
+                    }
+                    contentItem: Text {
+                        text: "✕"
+                        font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.hovered ? "#FFFFFF" : root.themeManager.textSecondary
+                    }
+                    onClicked: errorDialog.close()
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: root.themeManager.border
+                opacity: 0.35
+            }
+        }
+
         contentItem: Loader {
-            anchors.fill: parent
-            sourceComponent: Label {
-                objectName: "packetConvertErrorLabel"
-                width: parent.width
-                wrapMode: Text.WordWrap
-                color: root.themeManager.textPrimary
-                text: root.errorText
+            sourceComponent: Item {
+                implicitWidth: Math.round(400 * root.themeManager.uiScale)
+                implicitHeight: errorLabel.implicitHeight + Math.round(36 * root.themeManager.uiScale)
+
+                Label {
+                    id: errorLabel
+                    objectName: "packetConvertErrorLabel"
+                    anchors.fill: parent
+                    anchors.leftMargin: Math.round(20 * root.themeManager.uiScale)
+                    anchors.rightMargin: Math.round(20 * root.themeManager.uiScale)
+                    anchors.topMargin: Math.round(18 * root.themeManager.uiScale)
+                    anchors.bottomMargin: Math.round(18 * root.themeManager.uiScale)
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.4
+                    font.pixelSize: Math.round(root.themeManager.fontSize(13) * root.themeManager.uiScale)
+                    color: root.themeManager.textPrimary
+                    text: root.errorText
+                }
+            }
+        }
+
+        footer: Item {
+            implicitHeight: Math.round(52 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Math.round(20 * root.themeManager.uiScale)
+                anchors.rightMargin: Math.round(20 * root.themeManager.uiScale)
+                Item { Layout.fillWidth: true }
+                ModernButton {
+                    themeManager: root.themeManager
+                    variant: "primary"
+                    text: qsTr("确定")
+                    onClicked: errorDialog.close()
+                }
             }
         }
     }

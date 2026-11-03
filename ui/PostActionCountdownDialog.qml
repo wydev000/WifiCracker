@@ -17,6 +17,7 @@ Dialog {
 
     modal: true
     dim: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     parent: Overlay.overlay ? Overlay.overlay : root
     x: Math.round(((parent ? parent.width : root.width) - width) / 2)
     y: Math.round(((parent ? parent.height : root.height) - height) / 2)
@@ -27,8 +28,8 @@ Dialog {
     background: Rectangle {
         radius: root.themeManager.radiusLarge
         color: root.themeManager.surface
-        border.color: root.themeManager.border
-        border.width: 1
+        border.color: root.themeManager.windowFrame
+        border.width: 1.5
     }
 
     Timer {
@@ -89,11 +90,12 @@ Dialog {
             }
 
             ColumnLayout {
-                spacing: 2
+                Layout.fillWidth: true
+                spacing: 4
                 Label {
                     text: qsTr("任务已完成")
                     font.bold: true
-                    font.pixelSize: root.themeManager.fontSize(15)
+                    font.pixelSize: root.themeManager.fontSize(17)
                     color: root.themeManager.textPrimary
                 }
                 Label {
@@ -101,6 +103,25 @@ Dialog {
                     font.pixelSize: root.themeManager.fontSize(11)
                     color: root.themeManager.textSecondary
                 }
+            }
+
+            Button {
+                implicitWidth: 32
+                implicitHeight: 28
+                Layout.alignment: Qt.AlignTop
+                hoverEnabled: true
+                background: Rectangle {
+                    radius: root.themeManager.radiusSmall
+                    color: parent.hovered ? "#E81123" : "transparent"
+                }
+                contentItem: Text {
+                    text: "✕"
+                    font.pixelSize: root.themeManager.fontSize(12)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: parent.hovered ? "#FFFFFF" : root.themeManager.textSecondary
+                }
+                onClicked: root.cancelCountdown()
             }
         }
 

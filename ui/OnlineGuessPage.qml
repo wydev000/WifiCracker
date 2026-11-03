@@ -361,7 +361,8 @@ Item {
             "retryCount": retrySpin.value,
             "loopOrder": loopCombo.currentIndex === 1 ? "wifiOuter" : "passwordOuter",
             "stopOnFirstSuccess": stopCheck.checked,
-            "rememberAndConnect": rememberCheck.checked
+            "rememberAndConnect": rememberCheck.checked,
+            "adaptiveTiming": adaptiveTimingCheck.checked
         });
         // 有可续跑进度 → 弹窗询问（保持对话框内，确认后 Runner 侧从进度位置继续）
         if (root.guessRunner.hasResumableProgress()) {
@@ -419,17 +420,82 @@ Item {
         x: Math.round(((parent ? parent.width : root.width) - width) / 2)
         y: Math.round(((parent ? parent.height : root.height) - height) / 2)
         standardButtons: Dialog.NoButton
-        closePolicy: Popup.CloseOnEscape
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         property string infoText: ""
+
+        background: Rectangle {
+            radius: Math.round(root.themeManager.radiusLarge * root.themeManager.uiScale)
+            color: root.themeManager.surfaceAlt
+            border.color: root.themeManager.windowFrame
+            border.width: 1.5
+        }
+
+        header: Item {
+            implicitHeight: Math.round(54 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Math.round(16 * root.themeManager.uiScale)
+                anchors.rightMargin: Math.round(10 * root.themeManager.uiScale)
+                spacing: Math.round(10 * root.themeManager.uiScale)
+
+                Label {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    text: resumeDialog.title
+                    color: root.themeManager.textPrimary
+                    font.bold: true
+                    font.pixelSize: Math.round(root.themeManager.fontSize(17) * root.themeManager.uiScale)
+                }
+
+                Button {
+                    implicitWidth: Math.round(32 * root.themeManager.uiScale)
+                    implicitHeight: Math.round(28 * root.themeManager.uiScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    hoverEnabled: true
+                    background: Rectangle {
+                        radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                        color: parent.hovered ? "#E81123" : "transparent"
+                    }
+                    contentItem: Text {
+                        text: "✕"
+                        font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.hovered ? "#FFFFFF" : root.themeManager.textSecondary
+                    }
+                    onClicked: resumeDialog.close()
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: root.themeManager.border
+                opacity: 0.35
+            }
+        }
+
         // Qt 6.11 Dialog.contentItem 只能赋 Component/Item：内联 Label 会被整段吞掉；
         // 用 Loader 包一层绑定文案（与 DedupPanel.dedupErrorDialog 同式）。
         contentItem: Loader {
-            anchors.fill: parent
-            sourceComponent: Label {
-                width: parent.width
-                wrapMode: Text.WordWrap
-                color: root.themeManager.textPrimary
-                text: resumeDialog.infoText
+            sourceComponent: Item {
+                implicitWidth: Math.round(380 * root.themeManager.uiScale)
+                implicitHeight: resumeLabel.implicitHeight + Math.round(24 * root.themeManager.uiScale)
+                Label {
+                    id: resumeLabel
+                    anchors.fill: parent
+                    anchors.topMargin: Math.round(12 * root.themeManager.uiScale)
+                    anchors.bottomMargin: Math.round(12 * root.themeManager.uiScale)
+                    anchors.leftMargin: Math.round(4 * root.themeManager.uiScale)
+                    anchors.rightMargin: Math.round(4 * root.themeManager.uiScale)
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.35
+                    font.pixelSize: Math.round(root.themeManager.fontSize(13) * root.themeManager.uiScale)
+                    color: root.themeManager.textPrimary
+                    text: resumeDialog.infoText
+                }
             }
         }
         footer: DialogButtonBox {
@@ -464,6 +530,309 @@ Item {
     }
 
     // Runner 的每 WiFi 状态直接回填模型（不等刷新列表）；日志/进度在 Main.qml 汇总。
+    // 在线猜密码与多网卡协同原理说明对话框（参考更新日志 changelogDialog 规范实现）
+    Dialog {
+        id: onlinePrincipleDialog
+        objectName: "onlinePrincipleDialog"
+        title: qsTr("在线猜密码原理与多网卡协同说明")
+        modal: true
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
+        width: Math.min(Math.round(root.width * 0.88), Math.round(820 * root.themeManager.uiScale))
+        height: Math.min(Math.round(root.height * 0.85), Math.round(620 * root.themeManager.uiScale))
+        padding: Math.round(18 * root.themeManager.uiScale)
+        standardButtons: Dialog.NoButton
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            radius: Math.round(root.themeManager.radiusLarge * root.themeManager.uiScale)
+            color: root.themeManager.surfaceAlt
+            border.width: 1.5
+            border.color: root.themeManager.windowFrame
+        }
+
+        header: Item {
+            implicitHeight: Math.round(56 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Math.round(16 * root.themeManager.uiScale)
+                anchors.rightMargin: Math.round(10 * root.themeManager.uiScale)
+                spacing: Math.round(12 * root.themeManager.uiScale)
+
+                Rectangle {
+                    width: Math.round(30 * root.themeManager.uiScale)
+                    height: Math.round(30 * root.themeManager.uiScale)
+                    radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                    color: root.themeManager.accent
+                    Text {
+                        anchors.centerIn: parent
+                        text: "📶"
+                        color: "#FFFFFF"
+                        font.bold: true
+                        font.pixelSize: Math.round(root.themeManager.fontSize(15) * root.themeManager.uiScale)
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: onlinePrincipleDialog.title
+                    color: root.themeManager.textPrimary
+                    font.bold: true
+                    font.pixelSize: Math.round(root.themeManager.fontSize(17) * root.themeManager.uiScale)
+                }
+
+                Button {
+                    implicitWidth: Math.round(32 * root.themeManager.uiScale)
+                    implicitHeight: Math.round(28 * root.themeManager.uiScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    hoverEnabled: true
+                    background: Rectangle {
+                        radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                        color: parent.hovered ? "#E81123" : "transparent"
+                    }
+                    contentItem: Text {
+                        text: "✕"
+                        font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.hovered ? "#FFFFFF" : root.themeManager.textSecondary
+                    }
+                    onClicked: onlinePrincipleDialog.close()
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: root.themeManager.border
+                opacity: 0.35
+            }
+        }
+
+        contentItem: ScrollView {
+            id: principleScroll
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            leftPadding: Math.round(16 * root.themeManager.uiScale)
+            rightPadding: Math.round(20 * root.themeManager.uiScale)
+            topPadding: Math.round(10 * root.themeManager.uiScale)
+            bottomPadding: Math.round(10 * root.themeManager.uiScale)
+
+            Text {
+                id: principleText
+                width: principleScroll.availableWidth - principleScroll.leftPadding - principleScroll.rightPadding
+                textFormat: Text.MarkdownText
+                wrapMode: Text.WordWrap
+                color: root.themeManager.textPrimary
+                font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                lineHeight: 1.4
+                text: qsTr(
+"## 1. 为什么多个网卡搜索到的信号会去重合并？
+
+* **网卡是算力工人，WiFi 列表是目标池**：物理空间中某台 WiFi 路由器只需攻破一次。
+* **避免无意义的重复杂乱**：如果您接入了多张无线网卡，周围 20 个网络若不去重就会分裂成几十行重复项，造成严重视觉干扰与重复尝试。
+* **聚合最优参数**：多网卡搜到同名 WiFi 时，系统自动聚合成单条目标，显示各卡检测到的最大信号强度，并汇总全部接入点物理地址（BSSID）。
+
+---
+
+## 2. 网卡代号体系（[A], [B], [C]...）
+
+* **紧凑直观**：Windows 系统中的无线网卡全名极其冗长，列表与日志无法完整容纳。系统为启用的无线网卡按序分配单字母代号 `[A]`, `[B]`, `[C]`...
+* **接收质量一目了然**：在 WiFi 列表的可见网卡列直观显示各卡的探测质量（如 `[A] 80%, [B] 35%` 或独占 `[A] 20%`），哪张网卡对该目标信号更强一目了然。
+
+---
+
+## 3. 专属优先（独占优先）调度机制
+
+* **痛点问题**：若网卡 A（外置大天线）信号强，网卡 B（内置网卡）信号弱，远处微弱的 WiFi 只有 A 能搜到，B 根本收不到。若盲目分配，强卡抢走公共任务，弱卡将无事可做提前闲置；
+* **专属优先策略**：
+  * **独占弱信号**：仅网卡 A 能收到的弱信号，由网卡 A **强制优先认领消化**，不参与公共信号争抢；
+  * **公共强信号**：多张网卡都能收到的公共信号，按信号从强到弱排队，由跑完专属任务的空闲网卡并发收割。
+* **巨大收益**：避免强网卡与弱网卡抢公共任务导致弱网卡提前闲置挂机，实现多网卡吞吐量与并行效率最大化。
+
+---
+
+## 4. 弱信号防误杀保护（严禁草率判错）
+
+* **真假密码错误的本质区别**：
+  * **真密码错误**：网卡收到了路由器的拒绝帧，网卡经历过短暂的关联/验证过渡态；
+  * **弱信号连不上**：因距离太远或信号微弱，无线管理帧丢失，路由器根本没收到握手，网卡全程处于断开状态。
+* **保护机制**：若弱信号尝试超时且全程未产生有效握手交互，**系统严禁将其判为密码错误，绝对不跳过当前密码**！而是标记存疑并交由信号更强的网卡接力复核，彻底杜绝弱网卡误杀正确密码。"
+                )
+            }
+        }
+
+        footer: Item {
+            implicitHeight: Math.round(52 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.rightMargin: Math.round(16 * root.themeManager.uiScale)
+                Item { Layout.fillWidth: true }
+                ModernButton {
+                    themeManager: root.themeManager
+                    variant: "primary"
+                    text: qsTr("关闭")
+                    onClicked: onlinePrincipleDialog.close()
+                }
+            }
+        }
+    }
+
+    // 耗时与间隔自适应调节原理说明对话框（参考更新日志 changelogDialog 规范实现）
+    Dialog {
+        id: adaptiveTimingHelpDialog
+        objectName: "adaptiveTimingHelpDialog"
+        title: qsTr("耗时与间隔自适应调节原理")
+        modal: true
+        parent: Overlay.overlay ? Overlay.overlay : root
+        x: Math.round(((parent ? parent.width : root.width) - width) / 2)
+        y: Math.round(((parent ? parent.height : root.height) - height) / 2)
+        width: Math.min(Math.round(root.width * 0.88), Math.round(820 * root.themeManager.uiScale))
+        height: Math.min(Math.round(root.height * 0.85), Math.round(620 * root.themeManager.uiScale))
+        padding: Math.round(18 * root.themeManager.uiScale)
+        standardButtons: Dialog.NoButton
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            radius: Math.round(root.themeManager.radiusLarge * root.themeManager.uiScale)
+            color: root.themeManager.surfaceAlt
+            border.width: 1.5
+            border.color: root.themeManager.windowFrame
+        }
+
+        header: Item {
+            implicitHeight: Math.round(56 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Math.round(16 * root.themeManager.uiScale)
+                anchors.rightMargin: Math.round(10 * root.themeManager.uiScale)
+                spacing: Math.round(12 * root.themeManager.uiScale)
+
+                Rectangle {
+                    width: Math.round(30 * root.themeManager.uiScale)
+                    height: Math.round(30 * root.themeManager.uiScale)
+                    radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                    color: "#F59E0B"
+                    Text {
+                        anchors.centerIn: parent
+                        text: "⚡"
+                        color: "#FFFFFF"
+                        font.bold: true
+                        font.pixelSize: Math.round(root.themeManager.fontSize(15) * root.themeManager.uiScale)
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: adaptiveTimingHelpDialog.title
+                    color: root.themeManager.textPrimary
+                    font.bold: true
+                    font.pixelSize: Math.round(root.themeManager.fontSize(17) * root.themeManager.uiScale)
+                }
+
+                Button {
+                    implicitWidth: Math.round(32 * root.themeManager.uiScale)
+                    implicitHeight: Math.round(28 * root.themeManager.uiScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    hoverEnabled: true
+                    background: Rectangle {
+                        radius: Math.round(root.themeManager.radiusSmall * root.themeManager.uiScale)
+                        color: parent.hovered ? "#E81123" : "transparent"
+                    }
+                    contentItem: Text {
+                        text: "✕"
+                        font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.hovered ? "#FFFFFF" : root.themeManager.textSecondary
+                    }
+                    onClicked: adaptiveTimingHelpDialog.close()
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: root.themeManager.border
+                opacity: 0.35
+            }
+        }
+
+        contentItem: ScrollView {
+            id: timingScroll
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            leftPadding: Math.round(16 * root.themeManager.uiScale)
+            rightPadding: Math.round(20 * root.themeManager.uiScale)
+            topPadding: Math.round(10 * root.themeManager.uiScale)
+            bottomPadding: Math.round(10 * root.themeManager.uiScale)
+
+            Text {
+                id: timingText
+                width: timingScroll.availableWidth - timingScroll.leftPadding - timingScroll.rightPadding
+                textFormat: Text.MarkdownText
+                wrapMode: Text.WordWrap
+                color: root.themeManager.textPrimary
+                font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
+                lineHeight: 1.35
+                text: qsTr(
+"## 核心设计思路：基准参数 × 信号强度动态比例
+
+在传统模式下，固定等待时间（如硬等 12 秒）会导致“两头吃亏”：强信号白白浪费时间，弱信号又等待不足。
+
+本功能以界面设置的参数为**基准参考值**（推荐默认：连接超时 8 秒、尝试间隔 2 秒），底层引擎结合目标 WiFi 的物理信号强度（0~100%）智能进行比例自适应伸缩：
+
+---
+
+## 为什么这个设计非常优秀？
+
+### 1. 优质强信号（≥ 75%）：极限提速翻倍
+* **握手极快**：信噪比高、零丢包，正常情况下 1~2 秒即可完成握手交互。
+* **自适应缩短**：连接超时自动缩短至约 **5 秒**（缩短 ~40%），尝试间隔自动压缩至约 **1.4 秒**。
+* **收益**：测试速度提升 **140% 以上**，大批强信号能在短时间内快速收割，不再无谓空等！
+
+### 2. 边缘弱信号（< 50%）：稳健宽裕防误杀
+* **物理规律**：无线管理帧重传率高，Windows 系统需要多次发送探针。
+* **自适应放宽**：连接超时自动放宽至 **12 ~ 15 秒**，给足网卡与路由器的重传时间，杜绝因为过早超时导致误判；
+* **间隔保护**：尝试间隔放宽至 **3 ~ 3.5 秒**，为无线芯片射频信道提供充分的冷凝沉淀时间，防止驱动报“设备忙”或触发路由器防刷拉黑。
+
+### 3. 安全双向硬钳位约束（Clamp）
+底层施加了严格的物理上下限双向保护：
+* **连接超时限制在 [4, 25] 秒**：下限 4 秒防物理未就绪，上限 25 秒对齐系统 WLAN 驱动硬超时，防止无休止挂死；
+* **尝试间隔限制在 [1, 10] 秒**：下限 1 秒防网卡配置文件锁冲突，上限 10 秒防任务过度发呆停滞。
+
+---
+
+## 控制权完全在您手中
+
+* **偏好微调**：想要整体跑快或跑稳，只需直接增大或减小界面上的超时与间隔基准值；
+* **随时还原**：取消勾选「智能调整耗时」开关，系统将严格按照填写的固定秒数死等执行。"
+                )
+            }
+        }
+
+        footer: Item {
+            implicitHeight: Math.round(52 * root.themeManager.uiScale)
+            RowLayout {
+                anchors.fill: parent
+                anchors.rightMargin: Math.round(16 * root.themeManager.uiScale)
+                Item { Layout.fillWidth: true }
+                ModernButton {
+                    themeManager: root.themeManager
+                    variant: "primary"
+                    text: qsTr("关闭")
+                    onClicked: adaptiveTimingHelpDialog.close()
+                }
+            }
+        }
+    }
     Connections {
         target: root.guessRunner
         function onTargetStatusChanged(identity, ssid, status, tried, total, note) {
@@ -494,6 +863,7 @@ Item {
             if (og.loopOrder !== undefined && og.loopOrder >= 0 && og.loopOrder < 2) loopCombo.currentIndex = og.loopOrder;
             if (og.stopOnFirstSuccess !== undefined) stopCheck.checked = !!og.stopOnFirstSuccess;
             if (og.rememberAndConnect !== undefined) rememberCheck.checked = !!og.rememberAndConnect;
+            if (og.adaptiveTiming !== undefined) adaptiveTimingCheck.checked = !!og.adaptiveTiming;
         }
         root.onlineParamsInitialized = true;
     }
@@ -515,6 +885,7 @@ Item {
         p.loopOrder = loopCombo.currentIndex;
         p.stopOnFirstSuccess = stopCheck.checked;
         p.rememberAndConnect = rememberCheck.checked;
+        p.adaptiveTiming = adaptiveTimingCheck.checked;
         if (root.interfacesLoaded) {
             p.checkedInterfaces = ifaceModel.checkedNames();
         }
@@ -617,6 +988,19 @@ Item {
                         Qt.openUrlExternally("ms-settings:privacy-location");
                     }
                 }
+            }
+            ModernButton {
+                id: onlinePrincipleBtn
+                objectName: "onlinePrincipleButton"
+                themeManager: root.themeManager
+                variant: "outline"
+                customRadius: root.themeManager.radiusSmall
+                text: qsTr("原理说明")
+                Layout.alignment: Qt.AlignVCenter
+                ToolTip.text: qsTr("点击查看在线猜密码多网卡协同、信号去重与防误杀机制原理")
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                onClicked: onlinePrincipleDialog.open()
             }
         }
 
@@ -1739,6 +2123,48 @@ Item {
                                 }
                             }
                             RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                ModernCheck {
+                                    id: adaptiveTimingCheck
+                                    themeManager: root.themeManager
+                                    text: qsTr("智能调整耗时")
+                                    checked: true
+                                    enabled: !root.running
+                                    onToggled: root.saveOnlineGuessParams()
+                                    ToolTip.text: qsTr("【自适应提速与防误杀】\n以设定的超时和间隔为基准：对强信号自动缩短等待以大幅提速，对弱信号自动延长等待以防误杀；关闭则严格按下方固定秒数执行。点击后面的「?」可查看详细算法原理。")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                }
+                                Rectangle {
+                                    width: 16
+                                    height: 16
+                                    radius: 8
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: timingHelpHover.hovered ? root.themeManager.surface : "transparent"
+                                    border.width: 1
+                                    border.color: timingHelpHover.hovered ? root.themeManager.accent : root.themeManager.border
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "?"
+                                        font.bold: true
+                                        font.pixelSize: root.themeManager.fontSize(11)
+                                        color: timingHelpHover.hovered ? root.themeManager.accent : root.themeManager.textSecondary
+                                    }
+                                    ToolTip.text: qsTr("点击查看耗时与间隔自适应调节原理说明")
+                                    ToolTip.visible: timingHelpHover.hovered
+                                    ToolTip.delay: 400
+                                    HoverHandler {
+                                        id: timingHelpHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: adaptiveTimingHelpDialog.open()
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                            RowLayout {
                                 spacing: 8
                                 Label {
                                     text: qsTr("工作方式")
@@ -1772,9 +2198,9 @@ Item {
                                     Layout.fillWidth: true
                                     from: 1
                                     to: 120
-                                    value: 12
+                                    value: 8
                                     enabled: !root.running
-                                    ToolTip.text: qsTr("每次连接等待的最长时间（秒），弱信号可调大；默认 12")
+                                    ToolTip.text: qsTr("每次连接等待的基准时间（秒），智能自适应开启时以此为基准按信号伸缩；默认 8")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
                                     onValueChanged: root.saveOnlineGuessParams()
@@ -1816,9 +2242,9 @@ Item {
                                     Layout.fillWidth: true
                                     from: 0
                                     to: 60
-                                    value: 3
+                                    value: 2
                                     enabled: !root.running
-                                    ToolTip.text: qsTr("两次尝试之间至少间隔多少秒；0=不停顿（太快容易被系统限流）")
+                                    ToolTip.text: qsTr("两次尝试之间的基准间隔秒数，智能自适应开启时以此为基准按信号伸缩；默认 2")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
                                     onValueChanged: root.saveOnlineGuessParams()
