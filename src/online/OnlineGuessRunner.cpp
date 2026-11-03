@@ -129,11 +129,21 @@ void OnlineGuessRunner::setConfigMap(const QVariantMap& map)
         m_config.targets.clear();
         for (const QVariant& e : map.value(QStringLiteral("targets")).toList()) {
             const QVariantMap m = e.toMap();
-            m_config.targets.push_back(
-                OnlineGuessTarget{m.value(QStringLiteral("ssid")).toString().toStdString(),
-                                  m.value(QStringLiteral("authentication")).toString().toStdString(),
-                                  m.value(QStringLiteral("encryption")).toString().toStdString(),
-                                  m.value(QStringLiteral("bssid")).toString().toStdString()});
+            OnlineGuessTarget t;
+            t.ssid = m.value(QStringLiteral("ssid")).toString().toStdString();
+            t.authentication = m.value(QStringLiteral("authentication")).toString().toStdString();
+            t.encryption = m.value(QStringLiteral("encryption")).toString().toStdString();
+            t.bssid = m.value(QStringLiteral("bssid")).toString().toStdString();
+            if (m.contains(QStringLiteral("nicSignals"))) {
+                for (const auto& sv : m.value(QStringLiteral("nicSignals")).toList()) {
+                    const auto sm = sv.toMap();
+                    t.nicSignals.push_back({
+                        sm.value(QStringLiteral("nic")).toString().toStdString(),
+                        sm.value(QStringLiteral("signal")).toInt()
+                    });
+                }
+            }
+            m_config.targets.push_back(std::move(t));
         }
     }
     if (map.contains(QStringLiteral("dictPaths"))) {
@@ -172,6 +182,8 @@ void OnlineGuessRunner::setConfigMap(const QVariantMap& map)
         m_config.stopOnFirstSuccess = map.value(QStringLiteral("stopOnFirstSuccess")).toBool();
     if (map.contains(QStringLiteral("rememberAndConnect")))
         m_config.rememberAndConnect = map.value(QStringLiteral("rememberAndConnect")).toBool();
+    if (map.contains(QStringLiteral("adaptiveTiming")))
+        m_config.adaptiveTiming = map.value(QStringLiteral("adaptiveTiming")).toBool();
     // resumeEnabled 是一次性消费：不带该键时默认关，避免上次续跑残留到下次从头开始
     if (map.contains(QStringLiteral("resumeEnabled")))
         m_config.resumeEnabled = map.value(QStringLiteral("resumeEnabled")).toBool();
@@ -508,15 +520,77 @@ bool OnlineGuessRunner::waitDisconnected(const OnlineNetshOps& ops, const Online
     return false;
 }
 
+int OnlineGuessRunner::calculateTimeoutSec(int baseTimeoutSec, int signal, bool adaptiveTiming)
+{
+    if (!adaptiveTiming)
+        return std::max(1, baseTimeoutSec);
+    double factor = 1.0;
+    if (signal >= 75)
+        factor = 0.65;
+    else if (signal >= 50)
+        factor = 1.0;
+    else if (signal >= 25)
+        factor = 1.5;
+    else
+        factor = 1.8;
+    return std::clamp(static_cast<int>(std::round(std::max(1, baseTimeoutSec) * factor)), 4, 25);
+}
+
+int OnlineGuessRunner::calculateIntervalMs(int baseIntervalMs, int signal, bool adaptiveTiming)
+{
+    if (baseIntervalMs <= 0)
+        return 0;
+    if (!adaptiveTiming)
+        return baseIntervalMs;
+    double factor = 1.0;
+    if (signal >= 75)
+        factor = 0.65;
+    else if (signal >= 50)
+        factor = 1.0;
+    else if (signal >= 25)
+        factor = 1.5;
+    else
+        factor = 1.8;
+    return std::clamp(static_cast<int>(std::round(baseIntervalMs * factor)), 1000, 10000);
+}
+
+QString OnlineGuessRunner::nicCode(const QString& ifaceName) const
+{
+    std::scoped_lock lk(m_mutex);
+    for (size_t i = 0; i < m_config.interfaces.size(); ++i) {
+        if (QString::fromStdString(m_config.interfaces[i].name) == ifaceName) {
+            if (i < 26)
+                return QStringLiteral("[%1]").arg(QChar(static_cast<ushort>('A' + i)));
+            return QStringLiteral("[%1]").arg(i + 1);
+        }
+    }
+    return QStringLiteral("[-]");
+}
+
+QString OnlineGuessRunner::nicDisplayName(const QString& ifaceName) const
+{
+    std::scoped_lock lk(m_mutex);
+    for (size_t i = 0; i < m_config.interfaces.size(); ++i) {
+        if (QString::fromStdString(m_config.interfaces[i].name) == ifaceName) {
+            if (i < 26)
+                return QStringLiteral("网卡%1").arg(QChar(static_cast<ushort>('A' + i)));
+            return QStringLiteral("网卡%1").arg(i + 1);
+        }
+    }
+    if (!m_config.interfaces.empty())
+        return QStringLiteral("网卡A");
+    return QStringLiteral("网卡");
+}
+
 OnlineGuessRunner::AttemptInfo OnlineGuessRunner::waitConnected(
     const OnlineNetshOps& ops, const OnlineGuessConfig& cfg, const QString& iface,
-    const std::string& ssid, const QString& profileName)
+    const std::string& ssid, const QString& profileName, int timeoutSec)
 {
     if (!ops.showInterfaces)
         return {AttemptOutcome::Unresolved, QStringLiteral("未提供状态查询")};
     QElapsedTimer timer;
     timer.start();
-    const qint64 timeout = std::max(0, cfg.connectTimeoutSec) * 1000LL;
+    const qint64 timeout = std::max(1, timeoutSec) * 1000LL;
     int polls = 0;
     int readFails = 0;
     bool sawTransition = false;
@@ -562,8 +636,9 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::waitConnected(
         return {AttemptOutcome::Unresolved, QStringLiteral("无法读取网卡状态")};
     if (sawForeign)
         return {AttemptOutcome::Unresolved, QStringLiteral("网卡已连接到其它网络")};
-    return {AttemptOutcome::Rejected,
-            sawTransition ? QStringLiteral("认证未通过") : QStringLiteral("未建立连接")};
+    if (sawTransition)
+        return {AttemptOutcome::Rejected, QStringLiteral("认证未通过")};
+    return {AttemptOutcome::Unresolved, QStringLiteral("未建立连接（无握手响应）")};
 }
 
 OnlineGuessRunner::AttemptInfo OnlineGuessRunner::tryOnIface(
@@ -634,7 +709,9 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::tryOnIface(
         return {AttemptOutcome::Unresolved, QStringLiteral("发起连接失败")};
     }
 
-    const AttemptInfo result = waitConnected(ops, cfg, iface, ssid, profileName);
+    const int signal = t.target.signalOn(iface.toStdString());
+    const int timeoutSec = calculateTimeoutSec(cfg.connectTimeoutSec, signal, cfg.adaptiveTiming);
+    const AttemptInfo result = waitConnected(ops, cfg, iface, ssid, profileName, timeoutSec);
     if (result.outcome == AttemptOutcome::Hit && cfg.rememberAndConnect) {
         // 猜中正确密码：生成正式无线配置（以真实 SSID 为 Profile 名）写入系统，保持连接并永久记住密码
         const std::string officialXmlName = "official-" + profile + ".xml";
@@ -685,6 +762,8 @@ OnlineGuessRunner::AttemptInfo OnlineGuessRunner::tryCombo(
         for (const auto& iface : ifaces) {
             if (m_cancel.load() || m_stopAll.load())
                 return {AttemptOutcome::Cancelled, QStringLiteral("取消")};
+            if (!t.target.isVisibleOn(iface.toStdString()))
+                continue;
             AttemptInfo r = tryOnIface(ops, cfg, t, password, iface);
             last = r;
             switch (r.outcome) {
@@ -717,8 +796,10 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
         return false;
     if (waitIfPaused())
         return false;
-    if (cfg.intervalMs > 0) {
-        const auto target = lastAttemptEnd + std::chrono::milliseconds(cfg.intervalMs);
+    const int signal = t.target.signalOn(ifaces.empty() ? "" : ifaces.front().toStdString());
+    const int actualIntervalMs = calculateIntervalMs(cfg.intervalMs, signal, cfg.adaptiveTiming);
+    if (actualIntervalMs > 0) {
+        const auto target = lastAttemptEnd + std::chrono::milliseconds(actualIntervalMs);
         const auto now = std::chrono::steady_clock::now();
         if (target > now) {
             const auto remain =
@@ -734,7 +815,13 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
     const QString sid = ssidQ(t.target.ssid);
     const QString progressText =
         QStringLiteral("%1：%2/%3").arg(sid).arg(pos + 1).arg(prog.total);
-    emit progressChanged(QStringLiteral("正在尝试 %1（%2/%3）").arg(sid).arg(pos + 1).arg(prog.total));
+    const QString code = ifaces.empty() ? QString() : nicCode(ifaces.front());
+    const QString prefix = code.isEmpty() ? QString() : QStringLiteral("%1 ").arg(code);
+    emit progressChanged(QStringLiteral("%1正在尝试 %2（%3/%4）").arg(prefix, sid).arg(pos + 1).arg(prog.total));
+
+    const QString nicLabel = nicDisplayName(ifaces.empty() ? QString() : ifaces.front());
+    const QString testingStatus = QStringLiteral("%1测试中...").arg(nicLabel);
+    setTargetStatus(t, testingStatus);
 
     const auto start = std::chrono::steady_clock::now();
     const AttemptInfo info = tryCombo(ops, cfg, t, pw, dictName, pos, ifaces);
@@ -774,6 +861,7 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
     }
 
     if (info.outcome == AttemptOutcome::Hit) {
+        t.consecutiveUnresolved = 0;
         // 先写结果文件：若写盘失败，不推进游标、不标 cracked，安全回滚
         if (!recordCracked(cfg, t, pw)) {
             setTargetStatus(t, QStringLiteral("待重试"), QStringLiteral("写入已猜中文件失败"));
@@ -793,12 +881,13 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
             m_stopAll.store(true);
         }
     } else if (info.outcome == AttemptOutcome::Rejected) {
+        t.consecutiveUnresolved = 0;
         {
             std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
             prog.cursor = pos + 1;
             updateTraversedLocked();
         }
-        setTargetStatus(t, QStringLiteral("尝试中"));
+        setTargetStatus(t, testingStatus);
     } else { // Unresolved
         Q_UNUSED(retryPass);
         {
@@ -809,6 +898,20 @@ bool OnlineGuessRunner::processPosition(const OnlineNetshOps& ops, const OnlineG
                 prog.addPending(pos, pos + 1);
             }
             updateTraversedLocked();
+        }
+        ++t.consecutiveUnresolved;
+        if (t.consecutiveUnresolved >= kMaxConsecutiveUnresolved) {
+            t.unreachable = true;
+            const QString msg =
+                QStringLiteral("连续 %1 次无握手响应（物理链路不可达）").arg(kMaxConsecutiveUnresolved);
+            setTargetStatus(t, QStringLiteral("不可达(跳过)"), msg);
+            emit logMessage(QStringLiteral("[警告] %1：连续 %2 次无握手响应（物理链路不可达），已自动跳过该目标以防任务卡死")
+                                .arg(sid).arg(kMaxConsecutiveUnresolved));
+            emit attemptFinished(QString::fromStdString(t.identity), sid,
+                                 static_cast<int>(info.outcome), prog.tried, prog.total);
+            emitStatus(cfg, dictName, progressText, QStringLiteral("不可达(跳过)"));
+            saveProgress(cfg);
+            return false;
         }
         setTargetStatus(t, QStringLiteral("待重试"), info.detail);
         emit logMessage(QStringLiteral("[警告] %1：%2（稍后重试）").arg(sid, info.detail));
@@ -844,7 +947,7 @@ void OnlineGuessRunner::runParallelPasswordOuter(
 
     qint64 startK = LLONG_MAX;
     for (const auto& t : m_targets) {
-        if (t.progress && !t.cracked && !t.isOpen
+        if (t.progress && !t.cracked && !t.unreachable && !t.isOpen
             && t.progress->cursor < static_cast<qint64>(t.unionIdx.size()))
             startK = std::min(startK, t.unionIdx[static_cast<size_t>(t.progress->cursor)]);
     }
@@ -864,7 +967,7 @@ void OnlineGuessRunner::runParallelPasswordOuter(
         // 检查是否所有目标均已解决（已猜中或候选已试完）：全部跳过则自然结束
         bool anyRemaining = false;
         for (const auto& t : m_targets) {
-            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                 continue;
             if (t.progress->cursor < static_cast<qint64>(t.unionIdx.size())) {
                 anyRemaining = true;
@@ -877,7 +980,7 @@ void OnlineGuessRunner::runParallelPasswordOuter(
         // 收集本轮任务（等价于串行的「游标落后就补齐到当前并集位置」逻辑）
         tasks.clear();
         for (auto& t : m_targets) {
-            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                 continue;
             auto& prog = *t.progress;
             qint64 pos = prog.cursor;
@@ -912,10 +1015,69 @@ void OnlineGuessRunner::runParallelPasswordOuter(
         }
 
         if (tasks.size() == 1) {
-            processPosition(ops, cfg, dictName, ifaces, *tasks[0].target, tasks[0].pos, false,
+            QString bestIface = ifaces.front();
+            int bestSig = -1;
+            for (const auto& iface : ifaces) {
+                if (tasks[0].target->target.isVisibleOn(iface.toStdString())) {
+                    const int sig = tasks[0].target->target.signalOn(iface.toStdString());
+                    if (sig > bestSig) {
+                        bestSig = sig;
+                        bestIface = iface;
+                    }
+                }
+            }
+            processPosition(ops, cfg, dictName, {bestIface}, *tasks[0].target, tasks[0].pos, false,
                             lastRoundEnd);
         } else {
-            nextTask.store(0);
+            std::mutex roundMutex;
+            std::vector<bool> taskClaimed(tasks.size(), false);
+
+            auto claimRoundTask = [&](const QString& myIface) -> RoundTask* {
+                std::lock_guard<std::mutex> lk(roundMutex);
+                const std::string myStd = myIface.toStdString();
+                // Priority 0: Exclusive to myIface
+                for (size_t i = 0; i < tasks.size(); ++i) {
+                    if (taskClaimed[i])
+                        continue;
+                    auto* tgt = tasks[i].target;
+                    if (!tgt->target.isVisibleOn(myStd))
+                        continue;
+                    bool isExclusive = true;
+                    for (const auto& oIface : ifaces) {
+                        if (oIface != myIface && tgt->target.isVisibleOn(oIface.toStdString())) {
+                            isExclusive = false;
+                            break;
+                        }
+                    }
+                    if (isExclusive) {
+                        taskClaimed[i] = true;
+                        return &tasks[i];
+                    }
+                }
+                // Priority 1/2: Shared, best signal
+                RoundTask* best = nullptr;
+                int bestSig = -1;
+                size_t bestIdx = 0;
+                for (size_t i = 0; i < tasks.size(); ++i) {
+                    if (taskClaimed[i])
+                        continue;
+                    auto* tgt = tasks[i].target;
+                    if (!tgt->target.isVisibleOn(myStd))
+                        continue;
+                    const int sig = tgt->target.signalOn(myStd);
+                    if (sig > bestSig) {
+                        bestSig = sig;
+                        best = &tasks[i];
+                        bestIdx = i;
+                    }
+                }
+                if (best) {
+                    taskClaimed[bestIdx] = true;
+                    return best;
+                }
+                return nullptr;
+            };
+
             pool.clear();
             const size_t workers = std::min<size_t>(ifaces.size(), tasks.size());
             try {
@@ -926,11 +1088,10 @@ void OnlineGuessRunner::runParallelPasswordOuter(
                         for (;;) {
                             if (m_cancel.load() || m_stopAll.load() || m_fatal.load())
                                 return;
-                            const size_t i = nextTask.fetch_add(1);
-                            if (i >= tasks.size())
+                            RoundTask* tk = claimRoundTask(mine.front());
+                            if (!tk)
                                 return;
-                            RoundTask& tk = tasks[i];
-                            processPosition(ops, cfg, dictName, mine, *tk.target, tk.pos, false, last);
+                            processPosition(ops, cfg, dictName, mine, *tk->target, tk->pos, false, last);
                         }
                     });
                 }
@@ -952,13 +1113,13 @@ void OnlineGuessRunner::runParallelPasswordOuter(
     for (auto& t : m_targets) {
         if (m_fatal || m_cancel.load() || m_stopAll.load())
             break;
-        if (!t.isOpen || t.cracked || !t.progress)
+        if (!t.isOpen || t.cracked || t.unreachable || !t.progress)
             continue;
         if (t.progress->cursor >= t.progress->total)
             continue;
         auto last = std::chrono::steady_clock::now() - std::chrono::hours(1);
         processPosition(ops, cfg, dictName, ifaces, t, 0, false, last);
-        if (!t.cracked) {
+        if (!t.cracked && !t.unreachable) {
             t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
             setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
         }
@@ -967,7 +1128,7 @@ void OnlineGuessRunner::runParallelPasswordOuter(
     // 仍「无法判定」的候选就地补一轮（顺序执行：数量很少）
     if (!m_cancel.load() && !m_fatal) {
         for (auto& t : m_targets) {
-            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                 continue;
             if (t.progress->pending.empty())
                 continue;
@@ -990,9 +1151,61 @@ void OnlineGuessRunner::runParallelPasswordOuter(
 void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuessConfig& cfg,
                                     const QString& dictName, const std::vector<QString>& ifaces)
 {
-    // 领取制：目标下标原子自增分配，每个目标同一时刻只归一个线程，目标内保持串行，
-    // 于是游标/pending 语义与单线程完全一致，不需要为目标状态再加锁（统计量另有锁）。
-    std::atomic<size_t> nextTarget{0};
+    std::mutex schedMutex;
+    std::vector<bool> claimed(m_targets.size(), false);
+
+    auto claimNext = [&](const QString& myIface) -> TargetRuntime* {
+        std::lock_guard<std::mutex> lk(schedMutex);
+        const std::string myStd = myIface.toStdString();
+
+        // Priority 0: Exclusive targets (only myIface can see it)
+        for (size_t i = 0; i < m_targets.size(); ++i) {
+            if (claimed[i])
+                continue;
+            auto& t = m_targets[i];
+            if (t.authClass == AuthClass::Unsupported || !t.progress || t.cracked || t.unreachable)
+                continue;
+            if (!t.target.isVisibleOn(myStd))
+                continue;
+            bool isExclusive = true;
+            for (const auto& oIface : ifaces) {
+                if (oIface != myIface && t.target.isVisibleOn(oIface.toStdString())) {
+                    isExclusive = false;
+                    break;
+                }
+            }
+            if (isExclusive) {
+                claimed[i] = true;
+                return &t;
+            }
+        }
+
+        // Priority 1 & 2: Shared targets visible to myIface, ordered by signal descending
+        TargetRuntime* bestTarget = nullptr;
+        int bestSig = -1;
+        size_t bestIdx = 0;
+        for (size_t i = 0; i < m_targets.size(); ++i) {
+            if (claimed[i])
+                continue;
+            auto& t = m_targets[i];
+            if (t.authClass == AuthClass::Unsupported || !t.progress || t.cracked || t.unreachable)
+                continue;
+            if (!t.target.isVisibleOn(myStd))
+                continue;
+            const int sig = t.target.signalOn(myStd);
+            if (sig > bestSig) {
+                bestSig = sig;
+                bestTarget = &t;
+                bestIdx = i;
+            }
+        }
+        if (bestTarget) {
+            claimed[bestIdx] = true;
+            return bestTarget;
+        }
+        return nullptr;
+    };
+
     auto worker = [&](size_t workerIndex) {
         const std::vector<QString> mine{ifaces[workerIndex]};
         std::chrono::steady_clock::time_point last =
@@ -1000,11 +1213,11 @@ void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuess
         for (;;) {
             if (m_cancel.load() || m_stopAll.load() || m_fatal.load())
                 return;
-            const size_t i = nextTarget.fetch_add(1);
-            if (i >= m_targets.size())
+            TargetRuntime* pT = claimNext(mine.front());
+            if (!pT)
                 return;
-            TargetRuntime& t = m_targets[i];
-            if (t.authClass == AuthClass::Unsupported || !t.progress || t.cracked)
+            TargetRuntime& t = *pT;
+            if (t.authClass == AuthClass::Unsupported || !t.progress || t.cracked || t.unreachable)
                 continue;
             const QString sid = ssidQ(t.target.ssid);
             bool alreadyFinished = false;
@@ -1049,8 +1262,8 @@ void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuess
                 }
                 continue;
             }
-            emit logMessage(QStringLiteral("[信息] %1 开始尝试：%2").arg(mine.front(), sid));
-            setTargetStatus(t, QStringLiteral("尝试中"));
+            emit logMessage(QStringLiteral("[信息] %1 开始尝试：%2").arg(nicCode(mine.front()), sid));
+            setTargetStatus(t, QStringLiteral("%1测试中...").arg(nicDisplayName(mine.front())));
             for (;;) {
                 if (m_cancel.load() || m_stopAll.load() || m_fatal.load() || t.cracked)
                     break;
@@ -1068,7 +1281,7 @@ void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuess
             std::vector<OnlinePendingRange> ranges;
             {
                 std::lock_guard<std::recursive_mutex> lk(m_stateMutex);
-                if (!t.cracked && !m_cancel.load() && !m_fatal.load() && t.progress->hasPending()) {
+                if (!t.cracked && !t.unreachable && !m_cancel.load() && !m_fatal.load() && t.progress->hasPending()) {
                     ranges = t.progress->pending;
                     t.progress->pending.clear();
                 }
@@ -1096,7 +1309,7 @@ void OnlineGuessRunner::runParallel(const OnlineNetshOps& ops, const OnlineGuess
                     completed = t.completed;
                 }
             }
-            if (!t.cracked) {
+            if (!t.cracked && !t.unreachable) {
                 setTargetStatus(t, completed ? QStringLiteral("没试出来")
                                              : QStringLiteral("待重试"));
             }
@@ -1637,7 +1850,7 @@ void OnlineGuessRunner::run()
             // 检查是否所有目标均已解决（已猜中或候选已试完）：全部跳过则自然结束
             bool anyRemaining = false;
             for (const auto& t : m_targets) {
-                if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+                if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                     continue;
                 if (t.progress->cursor < static_cast<qint64>(t.unionIdx.size())) {
                     anyRemaining = true;
@@ -1650,7 +1863,7 @@ void OnlineGuessRunner::run()
             for (auto& t : m_targets) {
                 if (m_fatal || m_progressWriteFailed || m_cancel.load() || m_stopAll.load())
                     break;
-                if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+                if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                     continue;
                 auto& prog = *t.progress;
                 qint64 pos = prog.cursor;
@@ -1678,12 +1891,12 @@ void OnlineGuessRunner::run()
         for (auto& t : m_targets) {
             if (m_fatal || m_cancel.load() || m_stopAll.load())
                 break;
-            if (!t.isOpen || t.cracked || !t.progress)
+            if (!t.isOpen || t.cracked || t.unreachable || !t.progress)
                 continue;
             if (t.progress->cursor >= t.progress->total)
                 continue;
             processPosition(ops, cfg, dictName, ifaces, t, 0, false, lastAttemptEnd);
-            if (!t.cracked) {
+            if (!t.cracked && !t.unreachable) {
                 t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
                 setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
             }
@@ -1693,10 +1906,11 @@ void OnlineGuessRunner::run()
         for (auto& t : m_targets) {
             if (m_fatal || m_cancel.load() || m_stopAll.load())
                 break;
-            if (t.authClass == AuthClass::Unsupported || t.cracked || !t.progress)
+            if (t.authClass == AuthClass::Unsupported || t.cracked || t.unreachable || !t.progress)
                 continue;
             emit logMessage(QStringLiteral("[信息] 开始尝试 WiFi：") + ssidQ(t.target.ssid));
-            setTargetStatus(t, QStringLiteral("尝试中"));
+            const QString nicLabel = nicDisplayName(ifaces.empty() ? QString() : ifaces.front());
+            setTargetStatus(t, QStringLiteral("%1测试中...").arg(nicLabel));
             while (t.progress->cursor < t.progress->total) {
                 if (m_fatal || m_cancel.load() || m_stopAll.load())
                     break;
@@ -1706,7 +1920,7 @@ void OnlineGuessRunner::run()
                 if (cfg.stopOnFirstSuccess && t.cracked)
                     break;
             }
-            if (!t.cracked && !m_cancel.load()) {
+            if (!t.cracked && !t.unreachable && !m_cancel.load()) {
                 t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
                 setTargetStatus(t, t.progress->pending.empty() ? QStringLiteral("没试出来")
                                                                : QStringLiteral("待重试"));
@@ -1716,7 +1930,7 @@ void OnlineGuessRunner::run()
 
     // 8.5 主循环结束：给未命中的目标落最终状态（密码试完 / 还有待重试）
     for (auto& t : m_targets) {
-        if (!t.progress || t.authClass == AuthClass::Unsupported || t.cracked)
+        if (!t.progress || t.authClass == AuthClass::Unsupported || t.cracked || t.unreachable)
             continue;
         t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
         setTargetStatus(t, t.completed ? QStringLiteral("没试出来") : QStringLiteral("待重试"));
@@ -1725,7 +1939,7 @@ void OnlineGuessRunner::run()
     // 9. pending 区间重试（串行模式；并行模式由各工作线程在目标结束时就地完成）
     if (m_parallelNics == 1 && !m_cancel.load() && !m_fatal) {
         for (auto& t : m_targets) {
-            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || !t.progress)
+            if (t.authClass == AuthClass::Unsupported || t.isOpen || t.cracked || t.unreachable || !t.progress)
                 continue;
             if (t.progress->pending.empty())
                 continue;
@@ -1740,7 +1954,7 @@ void OnlineGuessRunner::run()
                         break;
                 }
             }
-            if (!t.cracked) {
+            if (!t.cracked && !t.unreachable) {
                 t.completed = t.progress->pending.empty() && t.progress->cursor >= t.progress->total;
                 setTargetStatus(t, t.completed ? QStringLiteral("没试出来")
                                                : QStringLiteral("待重试"));

@@ -69,7 +69,54 @@ struct OnlineGuessTarget {
     std::string encryption;
     /// 身份键：BSSID。旧数据/测试可为空，此时 identity() 退回 SSID。
     std::string bssid;
+    std::vector<OnlineNicSignal> nicSignals;
+
     std::string identity() const { return bssid.empty() ? ssid : bssid; }
+
+    bool isVisibleOn(const std::string& nicName) const {
+        if (nicSignals.empty())
+            return true;
+        for (const auto& s : nicSignals) {
+            if (s.nicName == nicName)
+                return true;
+        }
+        return false;
+    }
+
+    int signalOn(const std::string& nicName) const {
+        if (nicSignals.empty())
+            return 50;
+        for (const auto& s : nicSignals) {
+            if (s.nicName == nicName)
+                return s.signal;
+        }
+        return 0;
+    }
+
+    int bestSignal() const {
+        if (nicSignals.empty())
+            return 50;
+        int maxSig = 0;
+        for (const auto& s : nicSignals) {
+            if (s.signal > maxSig)
+                maxSig = s.signal;
+        }
+        return maxSig;
+    }
+
+    std::string bestNic() const {
+        if (nicSignals.empty())
+            return {};
+        int maxSig = -1;
+        std::string res;
+        for (const auto& s : nicSignals) {
+            if (s.signal > maxSig) {
+                maxSig = s.signal;
+                res = s.nicName;
+            }
+        }
+        return res;
+    }
 };
 
 struct OnlineGuessConfig {
@@ -86,12 +133,12 @@ struct OnlineGuessConfig {
     std::filesystem::path legacyPasswordFile;
     /// 旧版 online_attempted.json（含明文密码，启动时直接删除）。
     std::filesystem::path legacyAttemptedFile;
-    int connectTimeoutSec = 12;
+    int connectTimeoutSec = 8;
     int disconnectTimeoutSec = 5;
     int connectPollMs = 1000;
     int disconnectPollMs = 500;
-    /// 组合之间的最小间隔（毫秒）。WiKey 有、我们原先没有（P1-1）。
-    int intervalMs = 3000;
+    /// 组合之间的最小间隔（毫秒）。
+    int intervalMs = 2000;
     /// 无法判定时的原地重试次数（不含首次）。
     int retryCount = 3;
     int retryIntervalMs = 2000;
@@ -99,6 +146,7 @@ struct OnlineGuessConfig {
     bool stopOnFirstSuccess = false;
     bool resumeEnabled = false;
     bool rememberAndConnect = true;
+    bool adaptiveTiming = true;
 };
 
 /// profile 写入请求（注入点用；字段不可随意增删，Fake 依赖它）。
@@ -158,6 +206,12 @@ public:
 
     static QString formatEta(qint64 totalSeconds);
     static bool isConnectedState(const std::string& state);
+    /// 计算单次连接超时（秒）。关闭自适应时尊重用户配置（保底 >=1s）；开启时依信号缩放并限制在 [4, 25]s。
+    static int calculateTimeoutSec(int baseTimeoutSec, int signal, bool adaptiveTiming);
+    /// 计算尝试间隔（毫秒）。baseIntervalMs <= 0 时直接返回 0（无间隔）；关闭自适应时尊重基准值；开启时限制在 [1000, 10000]ms。
+    static int calculateIntervalMs(int baseIntervalMs, int signal, bool adaptiveTiming);
+    QString nicCode(const QString& ifaceName) const;
+    QString nicDisplayName(const QString& ifaceName) const;
 
 signals:
     void logMessage(const QString& line);
@@ -175,6 +229,8 @@ signals:
     void finished(int exitCode); // 0=跑完（无论有无成功），1=取消/配置错误/写盘失败
 
 private:
+    static constexpr int kMaxConsecutiveUnresolved = 3;
+
     struct TargetRuntime {
         OnlineGuessTarget target;
         std::string identity;
@@ -182,6 +238,8 @@ private:
         bool isOpen = false;
         bool cracked = false;
         bool completed = false;
+        bool unreachable = false;
+        int consecutiveUnresolved = 0;
         QString note;
         std::vector<std::optional<std::string>> candidates; // 已存置顶 + 字典（去重）
         std::vector<qint64> unionIdx; // passwordOuter：候选位置 → 全局密码序号（升序）
@@ -231,7 +289,7 @@ private:
                            const QString& iface);
     AttemptInfo waitConnected(const OnlineNetshOps& ops, const OnlineGuessConfig& cfg,
                               const QString& iface, const std::string& ssid,
-                              const QString& profileName);
+                              const QString& profileName, int timeoutSec);
     bool waitDisconnected(const OnlineNetshOps& ops, const OnlineGuessConfig& cfg,
                           const QString& iface, const std::string& ifaceName);
     bool recordCracked(const OnlineGuessConfig& cfg, const TargetRuntime& t,

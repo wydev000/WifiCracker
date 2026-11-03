@@ -45,6 +45,7 @@ struct OnlineWifiRow {
     qint64 tried = 0;
     qint64 total = 0;
     QString note;
+    std::vector<OnlineNicSignal> nicSignals;
 };
 
 class OnlineWifiModel : public QAbstractListModel {
@@ -70,6 +71,8 @@ public:
         TriedRole,
         TotalRole,
         NoteRole,
+        VisibleNicsRole,
+        NicSignalsRole,
     };
 
     explicit OnlineWifiModel(QObject* parent = nullptr);
@@ -101,6 +104,8 @@ public:
     Q_INVOKABLE void applyCrackedRecords(const QVariantList& records);
     Q_INVOKABLE bool cracked(const QString& ssid) const;
     Q_INVOKABLE void copyToClipboard(const QString& text) const;
+    Q_INVOKABLE void setInterfaceOrder(const QStringList& ifaceNames);
+    QString formatVisibleNics(const OnlineWifiRow& r) const;
 
     QString filterText() const { return m_filterText; }
     void setFilterText(const QString& text);
@@ -123,6 +128,7 @@ private:
 
     QVector<OnlineWifiRow> m_rows;
     QVector<int> m_filteredIndices;
+    QStringList m_ifaceOrder;
     QString m_filterText;
 };
 

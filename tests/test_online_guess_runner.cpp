@@ -78,6 +78,8 @@ struct FakeNetsh {
     bool connectOk = true;
     /// connect 成功返回后是否真的连上（false = 认证被拒，接口回到断开）。
     bool hitOnConnect = true;
+    bool simulateTransition = true;
+    bool hadTransition = false;
 
     bool connected = false;
     QString connProfile;
@@ -91,7 +93,10 @@ struct FakeNetsh {
 OnlineNetshOps makeOps(FakeNetsh& f)
 {
     OnlineNetshOps ops;
-    ops.disconnect = [&f](const QString&) { return okResult(); };
+    ops.disconnect = [&f](const QString&) {
+        f.hadTransition = false;
+        return okResult();
+    };
     ops.deleteProfile = [&f](const QString& profileName, const QString&) {
         ++f.deleteCalls;
         std::scoped_lock lk(f.mu);
@@ -133,6 +138,7 @@ OnlineNetshOps makeOps(FakeNetsh& f)
             return failResult();
         if (!f.hitOnConnect) {
             f.connected = false;
+            f.hadTransition = true;
             return okResult();
         }
         f.connected = true;
@@ -160,6 +166,8 @@ OnlineNetshOps makeOps(FakeNetsh& f)
             state = f.connState;
             ssid = f.connSsid;
             profile = f.connProfile;
+        } else if (f.simulateTransition && f.hadTransition && f.showCalls % 2 == 1) {
+            state = QStringLiteral("正在关联");
         }
         QString text = QStringLiteral("    Name                   : %1\n"
                                       "    State                  : %2\n")
@@ -206,6 +214,7 @@ OnlineGuessConfig baseConfig(const QTemporaryDir& dir, const QStringList& dict)
     cfg.retryIntervalMs = 0;
     cfg.resumeEnabled = false;
     cfg.rememberAndConnect = false;
+    cfg.adaptiveTiming = false;
     return cfg;
 }
 
@@ -218,6 +227,7 @@ struct Harness {
     QSignalSpy cracked{&runner, &OnlineGuessRunner::networkCracked};
     QSignalSpy attempts{&runner, &OnlineGuessRunner::attemptFinished};
     QSignalSpy statuses{&runner, &OnlineGuessRunner::guessStatusChanged};
+    QSignalSpy targetStatuses{&runner, &OnlineGuessRunner::targetStatusChanged};
     QStringList logs;
 
     Harness()
@@ -642,6 +652,90 @@ private slots:
         QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("一网跑全码")));
     }
 
+    /// 防误杀判定：若全程处于 Disconnected 且未观察到过渡握手状态，判定为 Unresolved，绝不误杀正确密码
+    void unresolvedWhenNoTransitionObserved()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        auto cfg = baseConfig(h.dir, {"pw-correct"});
+        h.fake.hitOnConnect = false;
+        h.fake.simulateTransition = false; // 模拟弱信号/无管理帧：全程已断开连接且无握手过渡
+        cfg.retryCount = 0;
+        QCOMPARE(h.run(cfg), 0);
+        auto store = h.progress(cfg);
+        // 全程无握手被判为 Unresolved，不能算作已试（totalTried == 0），并且进入 pending
+        QCOMPARE(store.totalTried(), qint64(0));
+        QCOMPARE(store.totalPending(), qint64(1));
+    }
+
+    /// 专属优先调度（Exclusive-First）：独占目标由对应网卡优先认领消化
+    void exclusiveFirstScheduling()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        OnlineGuessConfig cfg = baseConfig(h.dir, {"password123"});
+        cfg.interfaces = {{"WLAN1", "NIC 1"}, {"WLAN2", "NIC 2"}};
+        cfg.loopOrder = QStringLiteral("wifiOuter");
+
+        // Target A: 仅 WLAN1 可见 (独占 P0)
+        OnlineGuessTarget tA{"NetA", "WPA2-Personal", "CCMP", "AA:AA:AA:AA:AA:01", {{"WLAN1", 30}}};
+        // Target B: 仅 WLAN2 可见 (独占 P0)
+        OnlineGuessTarget tB{"NetB", "WPA2-Personal", "CCMP", "BB:BB:BB:BB:BB:02", {{"WLAN2", 40}}};
+        // Target C: 两者皆可见 (公共 P2)
+        OnlineGuessTarget tC{"NetC", "WPA2-Personal", "CCMP", "CC:CC:CC:CC:CC:03", {{"WLAN1", 80}, {"WLAN2", 90}}};
+        cfg.targets = {tA, tB, tC};
+
+        h.fake.hitOnConnect = true;
+        QCOMPARE(h.run(cfg), 0);
+        // 验证两个网卡都参与了执行
+        QVERIFY(h.fake.usedIfaces.contains(QStringLiteral("WLAN1")));
+        QVERIFY(h.fake.usedIfaces.contains(QStringLiteral("WLAN2")));
+    }
+
+    /// 智能自适应时间与双向硬保护计算
+    void adaptiveTimingCalculatesCorrectly()
+    {
+        // 强信号 >= 75%: 缩放 0.65x
+        // 8s * 0.65 = 5.2 -> 5s (clamp [4, 25])
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(8, 85, true), 5);
+        // 2000ms * 0.65 = 1300ms (clamp [1000, 10000])
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(2000, 85, true), 1300);
+
+        // 中等信号 50-74%: 缩放 1.0x
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(8, 60, true), 8);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(2000, 60, true), 2000);
+
+        // 弱信号 25-49%: 缩放 1.5x
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(8, 30, true), 12);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(2000, 30, true), 3000);
+
+        // 极弱信号 < 25%: 缩放 1.8x
+        // 8s * 1.8 = 14.4 -> 14s
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(8, 15, true), 14);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(2000, 15, true), 3600);
+
+        // 硬保护下限与上限
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(1, 90, true), 4); // 下限 4s
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(50, 10, true), 25); // 上限 25s
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(100, 90, true), 1000); // 下限 1000ms
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(20000, 10, true), 10000); // 上限 10000ms
+
+        // 0 间隔短路保护（无论自适应是否开启）
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(0, 85, true), 0);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(0, 85, false), 0);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(-10, 85, true), 0);
+
+        // 关闭自适应开关时保持基准值与边界处理
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(8, 15, false), 8);
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(2, 15, false), 2); // 允许低于 4s
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(60, 15, false), 60); // 允许高于 25s
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(0, 15, false), 1); // 0 或负数下限保底 1s
+        QCOMPARE(OnlineGuessRunner::calculateTimeoutSec(-5, 15, false), 1);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(2000, 15, false), 2000);
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(500, 15, false), 500); // 允许低于 1000ms
+        QCOMPARE(OnlineGuessRunner::calculateIntervalMs(20000, 15, false), 20000); // 允许高于 10000ms
+    }
+
     /// 配置映射：新键（结果/进度/间隔/重试）必须能通过 QML 的 setConfigMap 传进来。
     void configMapParsesNewKeys()
     {
@@ -671,6 +765,72 @@ private slots:
         QCOMPARE(cfg.loopOrder, QStringLiteral("wifiOuter"));
         QVERIFY(cfg.stopOnFirstSuccess);
         QVERIFY(cfg.resumeEnabled);
+    }
+
+    /// 状态添加显示当前测试的网卡（如：网卡A测试中...）
+    void targetStatusShowsTestingNic()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        OnlineGuessConfig cfg = baseConfig(h.dir, {"password123", "password456"});
+        cfg.interfaces = {{"WLAN1", "NIC 1"}, {"WLAN2", "NIC 2"}};
+        OnlineGuessTarget t1{"Net1", "WPA2-Personal", "CCMP", "AA:AA:AA:AA:AA:01", {{"WLAN1", 80}}};
+        OnlineGuessTarget t2{"Net2", "WPA2-Personal", "CCMP", "BB:BB:BB:BB:BB:02", {{"WLAN2", 80}}};
+        cfg.targets = {t1, t2};
+
+        // 验证 nicDisplayName
+        h.runner.setConfig(cfg);
+        QCOMPARE(h.runner.nicDisplayName(QStringLiteral("WLAN1")), QStringLiteral("网卡A"));
+        QCOMPARE(h.runner.nicDisplayName(QStringLiteral("WLAN2")), QStringLiteral("网卡B"));
+
+        QStringList capturedStatuses;
+        QObject::connect(&h.runner, &OnlineGuessRunner::targetStatusChanged,
+                         [&capturedStatuses](const QString&, const QString&, const QString& status,
+                                             qint64, qint64, const QString&) {
+                             capturedStatuses << status;
+                         });
+
+        h.fake.hitOnConnect = true;
+        QCOMPARE(h.run(cfg), 0);
+        QVERIFY(capturedStatuses.contains(QStringLiteral("网卡A测试中..."))
+                || capturedStatuses.contains(QStringLiteral("网卡B测试中...")));
+    }
+
+    /// 连续 3 次无响应熔断：弱信号或不可达目标自动跳过，状态标为「不可达(跳过)」且停止后续密码尝试
+    void circuitBreakerSkipsUnreachableTarget()
+    {
+        Harness h;
+        QVERIFY(h.valid());
+        // 准备 5 个密码
+        OnlineGuessConfig cfg = baseConfig(h.dir, {
+            "pw111111", "pw222222", "pw333333", "pw444444", "pw555555"
+        });
+        OnlineGuessTarget t{"WeakNet", "WPA2-Personal", "CCMP", "AA:BB:CC:DD:EE:99", {{"WLAN", 15}}};
+        cfg.targets = {t};
+
+        // 模拟不可达：hitOnConnect = false，simulateTransition = false（全程断开、无握手、无过渡态）
+        h.fake.hitOnConnect = false;
+        h.fake.simulateTransition = false;
+        cfg.retryCount = 0; // 单个密码不原地重试，便于精确统计尝试次数
+
+        QString finalStatus;
+        QObject::connect(&h.runner, &OnlineGuessRunner::targetStatusChanged,
+                         [&finalStatus](const QString&, const QString&, const QString& status,
+                                        qint64, qint64, const QString&) {
+                             finalStatus = status;
+                         });
+
+        QCOMPARE(h.run(cfg), 0);
+        // 应该在第 3 个密码时触发熔断，总共只发起 3 次连接，后 2 个密码被跳过
+        QCOMPARE(h.fake.connectCalls.load(), 3);
+        QCOMPARE(finalStatus, QStringLiteral("不可达(跳过)"));
+        QVERIFY(h.logs.join(QLatin1Char('\n')).contains(QStringLiteral("连续 3 次无握手响应（物理链路不可达）")));
+
+        // 验证进度文件中该目标未被标记为 cracked
+        const auto store = h.progress(cfg);
+        const auto it = store.targets().find(t.identity());
+        QVERIFY(it != store.targets().end());
+        QVERIFY(!it->second.cracked);
     }
 };
 

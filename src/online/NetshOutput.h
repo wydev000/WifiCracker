@@ -38,12 +38,18 @@ struct OnlineBssid {
     int signal = 0;
 };
 
+struct OnlineNicSignal {
+    std::string nicName;
+    int signal = 0;
+};
+
 struct OnlineNetwork {
     std::string ssid;
     std::string authentication;
     std::string encryption;
     int signal = 0;
     std::vector<OnlineBssid> bssids;
+    std::vector<OnlineNicSignal> nicSignals;
 };
 
 class NetshOutput {

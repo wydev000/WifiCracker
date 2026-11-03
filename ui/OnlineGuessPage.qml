@@ -94,10 +94,10 @@ Item {
     property real colWidthWifiSsid: 140
     property real colWidthWifiPassword: 160
     property real colWidthWifiBssid: 125
-    property real colWidthWifiSignal: 55
+    property real colWidthWifiSignal: 80
     property real colWidthWifiChannel: 65
     property real colWidthWifiAuth: 75
-    property real colWidthWifiStatus: 95
+    property real colWidthWifiStatus: 110
     readonly property real totalWifiTableWidth: colWidthWifiCheck + colWidthWifiSsid + colWidthWifiPassword + colWidthWifiBssid + colWidthWifiSignal + colWidthWifiChannel + colWidthWifiAuth + colWidthWifiStatus + 16
 
     // ── 表头列宽调节把手组件 (HeaderResizer) ──
@@ -233,6 +233,7 @@ Item {
             root.restoringInterfaces = true;
             try {
                 ifaceModel.setInterfaceMaps(maps);
+                wifiModel.setInterfaceOrder(ifaceModel.interfaceNames());
                 const og = AppConfig.onlineGuessParams;
                 if (og && og.checkedInterfaces !== undefined) {
                     ifaceModel.setCheckedNames(og.checkedInterfaces);
@@ -255,6 +256,7 @@ Item {
                 root.appendLog(qsTr("[错误] WiFi 扫描失败：") + errorText, 3);
                 return;
             }
+            wifiModel.setInterfaceOrder(ifaceModel.interfaceNames());
             wifiModel.setNetworkMaps(maps);
             root.loadCrackedRecords();
             root.appendLog(qsTr("扫描到 ") + maps.length + qsTr(" 个 WiFi"), 0);
@@ -631,37 +633,33 @@ Item {
                 font.pixelSize: Math.round(root.themeManager.fontSize(12) * root.themeManager.uiScale)
                 lineHeight: 1.4
                 text: qsTr(
-"## 1. 为什么多个网卡搜索到的信号会去重合并？
+"## 1. 目标聚合与代号体系
 
-* **网卡是算力工人，WiFi 列表是目标池**：物理空间中某台 WiFi 路由器只需攻破一次。
-* **避免无意义的重复杂乱**：如果您接入了多张无线网卡，周围 20 个网络若不去重就会分裂成几十行重复项，造成严重视觉干扰与重复尝试。
-* **聚合最优参数**：多网卡搜到同名 WiFi 时，系统自动聚合成单条目标，显示各卡检测到的最大信号强度，并汇总全部接入点物理地址（BSSID）。
-
----
-
-## 2. 网卡代号体系（[A], [B], [C]...）
-
-* **紧凑直观**：Windows 系统中的无线网卡全名极其冗长，列表与日志无法完整容纳。系统为启用的无线网卡按序分配单字母代号 `[A]`, `[B]`, `[C]`...
-* **接收质量一目了然**：在 WiFi 列表的可见网卡列直观显示各卡的探测质量（如 `[A] 80%, [B] 35%` 或独占 `[A] 20%`），哪张网卡对该目标信号更强一目了然。
+* **去重聚合**：多网卡搜到同名 WiFi 聚合成单条目标，聚合各卡最大信号与所有 BSSID 接入点，统一目标池，避免重复干扰。
+* **紧凑代号**：为启用的网卡分配 `[A]`, `[B]`, `[C]` 字母代号，在列表直观显示各卡的探测质量（如 `[A] 80%, [B] 35%`）。
 
 ---
 
-## 3. 专属优先（独占优先）调度机制
+## 2. 最强网卡分配与三级协同调度
 
-* **痛点问题**：若网卡 A（外置大天线）信号强，网卡 B（内置网卡）信号弱，远处微弱的 WiFi 只有 A 能搜到，B 根本收不到。若盲目分配，强卡抢走公共任务，弱卡将无事可做提前闲置；
-* **专属优先策略**：
-  * **独占弱信号**：仅网卡 A 能收到的弱信号，由网卡 A **强制优先认领消化**，不参与公共信号争抢；
-  * **公共强信号**：多张网卡都能收到的公共信号，按信号从强到弱排队，由跑完专属任务的空闲网卡并发收割。
-* **巨大收益**：避免强网卡与弱网卡抢公共任务导致弱网卡提前闲置挂机，实现多网卡吞吐量与并行效率最大化。
+* **最强网卡优先**：单目标测试自动挑选信号最强的网卡发起尝试，握手成功率最高。
+* **三级并发协同**：
+  * **① 独占目标优先**：仅某张网卡可见的微弱目标由其优先认领消化，防止弱网卡闲置挂机；
+  * **② 最强匹配优先**：多卡共享目标优先指派给信号最强的网卡测试，发挥天线最佳增益；
+  * **③ 可见网卡兜底**：空闲网卡按信号强度从强到弱协同认领，实现多网卡吞吐量最大化。
 
 ---
 
-## 4. 弱信号防误杀保护（严禁草率判错）
+## 3. 实时测试状态透明可视
 
-* **真假密码错误的本质区别**：
-  * **真密码错误**：网卡收到了路由器的拒绝帧，网卡经历过短暂的关联/验证过渡态；
-  * **弱信号连不上**：因距离太远或信号微弱，无线管理帧丢失，路由器根本没收到握手，网卡全程处于断开状态。
-* **保护机制**：若弱信号尝试超时且全程未产生有效握手交互，**系统严禁将其判为密码错误，绝对不跳过当前密码**！而是标记存疑并交由信号更强的网卡接力复核，彻底杜绝弱网卡误杀正确密码。"
+* **分工一目了然**：目标状态实时呈现当前具体执行测试的网卡标识（如 `网卡A测试中...`、`网卡B测试中...`），多卡并发时各自分工清晰透明。
+
+---
+
+## 4. 弱信号防误杀与智能熔断机制
+
+* **未握手防误杀**：因信号弱丢包导致未产生有效握手交互的超时，**严禁判为密码错误**，不跳过密码并留存复核，彻底杜绝误杀正确密码。
+* **无响应智能熔断**：针对假信号或物理不可达的死目标，连续 3 次无握手响应自动标记为「不可达(跳过)」，防止任务无休止卡死。"
                 )
             }
         }
@@ -1312,12 +1310,12 @@ Item {
                                             }
 
                                             HeaderResizer {
-                                                minVal: 40
-                                                maxVal: 100
-                                                defaultVal: 55
+                                                minVal: 50
+                                                maxVal: 160
+                                                defaultVal: 80
                                                 currentVal: root.colWidthWifiSignal
                                                 onValueChanged: val => root.colWidthWifiSignal = val
-                                                onResetDefault: root.colWidthWifiSignal = 55
+                                                onResetDefault: root.colWidthWifiSignal = 80
                                             }
                                         }
 
@@ -1414,11 +1412,11 @@ Item {
 
                                             HeaderResizer {
                                                 minVal: 60
-                                                maxVal: 180
-                                                defaultVal: 95
+                                                maxVal: 200
+                                                defaultVal: 110
                                                 currentVal: root.colWidthWifiStatus
                                                 onValueChanged: val => root.colWidthWifiStatus = val
-                                                onResetDefault: root.colWidthWifiStatus = 95
+                                                onResetDefault: root.colWidthWifiStatus = 110
                                             }
                                         }
 
@@ -1707,6 +1705,8 @@ Item {
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
                                                     text: {
+                                                        if (model.visibleNics && model.visibleNics !== "-")
+                                                            return model.visibleNics;
                                                         let val = (model.signal !== undefined && model.signal !== null && model.signal > 0) ? model.signal : ((model.rssi && model.rssi !== "-") ? model.rssi : 0);
                                                         if (val > 0)
                                                             return val + "%";
@@ -1718,9 +1718,11 @@ Item {
                                                     elide: Text.ElideRight
                                                     ToolTip.text: {
                                                         let val = (model.signal !== undefined && model.signal !== null && model.signal > 0) ? model.signal : ((model.rssi && model.rssi !== "-") ? parseInt(model.rssi) : 0);
-                                                        if (val > 0)
-                                                            return qsTr("信号质量: %1% (约 %2 dBm)").arg(val).arg(Math.round(val / 2 - 100));
-                                                        return "";
+                                                        let baseTip = val > 0 ? qsTr("信号质量: %1% (约 %2 dBm)").arg(val).arg(Math.round(val / 2 - 100)) : "";
+                                                        if (model.visibleNics && model.visibleNics !== "-") {
+                                                            return qsTr("网卡可见性与信号: %1\n%2").arg(model.visibleNics).arg(baseTip);
+                                                        }
+                                                        return baseTip;
                                                     }
                                                     ToolTip.visible: signalHover.hovered && ToolTip.text !== ""
                                                     ToolTip.delay: 500
@@ -1826,9 +1828,9 @@ Item {
                                                     color: {
                                                         if (model.cracked)
                                                             return root.themeManager.success;
-                                                        if (model.status === "尝试中")
+                                                        if (model.status.indexOf("测试中") !== -1 || model.status.indexOf("尝试中") !== -1)
                                                             return root.themeManager.accent;
-                                                        if (model.status === "待重试" || model.status === "跳过")
+                                                        if (model.status === "待重试" || model.status.indexOf("跳过") !== -1)
                                                             return root.themeManager.warning;
                                                         if (model.status === "不可猜" || model.status === "失败")
                                                             return root.themeManager.error;
@@ -2060,7 +2062,7 @@ Item {
                                         ToolTip.delay: 600
                                     }
                                     Label {
-                                        text: model.label
+                                        text: (model.code ? model.code + " " : "") + model.label
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                         font.pixelSize: root.themeManager.fontSize(12)

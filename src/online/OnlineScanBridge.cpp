@@ -185,6 +185,15 @@ QVariantMap OnlineScanBridge::networkToMap(const OnlineNetwork& net)
         bssids << bm;
     }
     m.insert(QStringLiteral("bssids"), bssids);
+    QVariantList nicSignals;
+    nicSignals.reserve(static_cast<int>(net.nicSignals.size()));
+    for (const auto& s : net.nicSignals) {
+        QVariantMap sm;
+        sm.insert(QStringLiteral("nic"), QString::fromStdString(s.nicName));
+        sm.insert(QStringLiteral("signal"), s.signal);
+        nicSignals << sm;
+    }
+    m.insert(QStringLiteral("nicSignals"), nicSignals);
     return m;
 }
 

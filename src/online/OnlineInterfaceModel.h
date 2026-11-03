@@ -30,6 +30,7 @@ public:
         LabelRole,
         StateRole,
         CheckedRole,
+        CodeRole,
     };
 
     explicit OnlineInterfaceModel(QObject* parent = nullptr);
@@ -60,6 +61,11 @@ public:
 
     /// label 口径集中一处：description || name || "-"
     static QString labelOf(const QString& name, const QString& description);
+    static QString codeOf(int index);
+
+    Q_INVOKABLE QString codeForName(const QString& name) const;
+    Q_INVOKABLE QString codeForRow(int row) const;
+    Q_INVOKABLE QStringList interfaceNames() const;
 
 signals:
     void checkedChanged();

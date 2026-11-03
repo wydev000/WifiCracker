@@ -27,6 +27,7 @@ QVariant OnlineInterfaceModel::data(const QModelIndex& index, int role) const
     case LabelRole:       return labelOf(r.name, r.description);
     case StateRole:       return r.state;
     case CheckedRole:     return r.checked;
+    case CodeRole:        return codeOf(index.row());
     default:              return {};
     }
 }
@@ -39,6 +40,7 @@ QHash<int, QByteArray> OnlineInterfaceModel::roleNames() const
         {LabelRole,       "label"},
         {StateRole,       "state"},
         {CheckedRole,     "checked"},
+        {CodeRole,        "code"},
     };
 }
 
@@ -194,6 +196,40 @@ bool OnlineInterfaceModel::allChecked() const
             return false;
     }
     return true;
+}
+
+QString OnlineInterfaceModel::codeOf(int index)
+{
+    if (index >= 0 && index < 26)
+        return QStringLiteral("[%1]").arg(QChar(static_cast<ushort>('A' + index)));
+    if (index >= 26)
+        return QStringLiteral("[%1]").arg(index + 1);
+    return QStringLiteral("[-]");
+}
+
+QString OnlineInterfaceModel::codeForName(const QString& name) const
+{
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].name == name)
+            return codeOf(i);
+    }
+    return QString();
+}
+
+QString OnlineInterfaceModel::codeForRow(int row) const
+{
+    if (row >= 0 && row < m_rows.size())
+        return codeOf(row);
+    return QString();
+}
+
+QStringList OnlineInterfaceModel::interfaceNames() const
+{
+    QStringList out;
+    out.reserve(m_rows.size());
+    for (const auto& r : m_rows)
+        out << r.name;
+    return out;
 }
 
 QString OnlineInterfaceModel::labelOf(const QString& name, const QString& description)

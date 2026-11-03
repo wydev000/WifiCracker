@@ -319,6 +319,57 @@ private slots:
         QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::BssidRole).toString(),
                  QStringLiteral("11:22:33:44:55:66"));
     }
+
+    void interfacesCodeRoleAndHelpers()
+    {
+        OnlineInterfaceModel m;
+        std::vector<OnlineInterface> ifs(2);
+        ifs[0].name = "WLAN 1";
+        ifs[0].description = "Realtek";
+        ifs[1].name = "WLAN 2";
+        ifs[1].description = "Intel";
+        m.setInterfaces(ifs);
+
+        QCOMPARE(m.data(m.index(0, 0), OnlineInterfaceModel::CodeRole).toString(), QStringLiteral("[A]"));
+        QCOMPARE(m.data(m.index(1, 0), OnlineInterfaceModel::CodeRole).toString(), QStringLiteral("[B]"));
+        QCOMPARE(m.codeForName(QStringLiteral("WLAN 1")), QStringLiteral("[A]"));
+        QCOMPARE(m.codeForName(QStringLiteral("WLAN 2")), QStringLiteral("[B]"));
+        QCOMPARE(m.codeForRow(0), QStringLiteral("[A]"));
+        QCOMPARE(m.codeForRow(1), QStringLiteral("[B]"));
+        QCOMPARE(m.interfaceNames(), (QStringList{QStringLiteral("WLAN 1"), QStringLiteral("WLAN 2")}));
+    }
+
+    void wifiModelVisibleNicsFormatting()
+    {
+        OnlineWifiModel m;
+        m.setInterfaceOrder({QStringLiteral("WLAN 1"), QStringLiteral("WLAN 2")});
+
+        OnlineNetwork n1;
+        n1.ssid = "DualNet";
+        n1.signal = 85;
+        n1.nicSignals = {{"WLAN 1", 85}, {"WLAN 2", 40}};
+
+        OnlineNetwork n2;
+        n2.ssid = "ExclNet";
+        n2.signal = 20;
+        n2.nicSignals = {{"WLAN 1", 20}};
+
+        m.setNetworks({n1, n2});
+        QCOMPARE(m.rowCount(), 2);
+        QCOMPARE(m.data(m.index(0, 0), OnlineWifiModel::VisibleNicsRole).toString(),
+                 QStringLiteral("[A] 85%, [B] 40%"));
+        QCOMPARE(m.data(m.index(1, 0), OnlineWifiModel::VisibleNicsRole).toString(),
+                 QStringLiteral("[A] 20%"));
+
+        m.setChecked(0, true);
+        const auto targets = m.checkedTargets();
+        QCOMPARE(targets.size(), 1);
+        QVERIFY(targets[0].toMap().contains(QStringLiteral("nicSignals")));
+        const auto sigList = targets[0].toMap().value(QStringLiteral("nicSignals")).toList();
+        QCOMPARE(sigList.size(), 2);
+        QCOMPARE(sigList[0].toMap().value(QStringLiteral("nic")).toString(), QStringLiteral("WLAN 1"));
+        QCOMPARE(sigList[0].toMap().value(QStringLiteral("signal")).toInt(), 85);
+    }
 };
 
 QTEST_MAIN(TestOnlineModels)

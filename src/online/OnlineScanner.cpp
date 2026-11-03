@@ -65,6 +65,12 @@ OnlineScanResult OnlineScanner::scan(const QString& iface)
     }
     res.ok = true;
     res.networks = NetshOutput::parseNetworks(r.stdoutText.toStdString());
+    const std::string ifaceStd = iface.toStdString();
+    for (auto& net : res.networks) {
+        if (net.nicSignals.empty()) {
+            net.nicSignals.push_back({ifaceStd, net.signal});
+        }
+    }
     return res;
 }
 
@@ -122,6 +128,17 @@ std::vector<OnlineNetwork> OnlineScanner::mergeNetworks(std::vector<OnlineNetwor
             it->authentication = net.authentication;
         if (it->encryption.empty())
             it->encryption = net.encryption;
+        for (const auto& sig : net.nicSignals) {
+            auto sIt = std::find_if(it->nicSignals.begin(), it->nicSignals.end(),
+                                    [&](const OnlineNicSignal& s) { return s.nicName == sig.nicName; });
+            if (sIt != it->nicSignals.end()) {
+                sIt->signal = std::max(sIt->signal, sig.signal);
+            } else {
+                it->nicSignals.push_back(sig);
+            }
+        }
+        std::sort(it->nicSignals.begin(), it->nicSignals.end(),
+                  [](const OnlineNicSignal& a, const OnlineNicSignal& b) { return a.signal > b.signal; });
     }
     std::sort(merged.begin(), merged.end(),
               [](const OnlineNetwork& a, const OnlineNetwork& b) { return a.signal > b.signal; });

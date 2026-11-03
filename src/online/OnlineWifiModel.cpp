@@ -82,6 +82,17 @@ QVariant OnlineWifiModel::data(const QModelIndex& index, int role) const
     case TriedRole:          return r.tried;
     case TotalRole:          return r.total;
     case NoteRole:           return r.note;
+    case VisibleNicsRole:    return formatVisibleNics(r);
+    case NicSignalsRole: {
+        QVariantList list;
+        for (const auto& s : r.nicSignals) {
+            QVariantMap m;
+            m.insert(QStringLiteral("nic"), QString::fromStdString(s.nicName));
+            m.insert(QStringLiteral("signal"), s.signal);
+            list << m;
+        }
+        return list;
+    }
     default:                 return {};
     }
 }
@@ -104,6 +115,8 @@ QHash<int, QByteArray> OnlineWifiModel::roleNames() const
         {TriedRole,          "tried"},
         {TotalRole,          "total"},
         {NoteRole,           "note"},
+        {VisibleNicsRole,    "visibleNics"},
+        {NicSignalsRole,     "nicSignals"},
     };
 }
 
@@ -160,6 +173,14 @@ QVariantList OnlineWifiModel::checkedTargets() const
         t.insert(QStringLiteral("authentication"), r.authentication);
         t.insert(QStringLiteral("encryption"), r.encryption);
         t.insert(QStringLiteral("bssid"), r.bssid);
+        QVariantList sigs;
+        for (const auto& s : r.nicSignals) {
+            QVariantMap sm;
+            sm.insert(QStringLiteral("nic"), QString::fromStdString(s.nicName));
+            sm.insert(QStringLiteral("signal"), s.signal);
+            sigs << sm;
+        }
+        t.insert(QStringLiteral("nicSignals"), sigs);
         out << t;
     }
     return out;
@@ -335,6 +356,7 @@ OnlineWifiRow OnlineWifiModel::rowFromNet(const OnlineNetwork& n)
     r.encryption = QString::fromStdString(n.encryption);
     if (!n.bssids.empty())
         r.bssid = QString::fromStdString(n.bssids.front().bssid);
+    r.nicSignals = n.nicSignals;
     return r;
 }
 
@@ -374,6 +396,15 @@ OnlineWifiRow OnlineWifiModel::rowFromMap(const QVariantMap& m)
     }
     if (r.bssid.isEmpty())
         r.bssid = m.value(QStringLiteral("bssid")).toString();
+    if (m.contains(QStringLiteral("nicSignals"))) {
+        for (const auto& v : m.value(QStringLiteral("nicSignals")).toList()) {
+            const auto sm = v.toMap();
+            r.nicSignals.push_back({
+                sm.value(QStringLiteral("nic")).toString().toStdString(),
+                sm.value(QStringLiteral("signal")).toInt()
+            });
+        }
+    }
     return r;
 }
 
@@ -427,6 +458,39 @@ void OnlineWifiModel::applyNetworks(std::vector<OnlineWifiRow> rows)
     endResetModel();
     emit countChanged();
     emit checkedChanged();
+}
+
+void OnlineWifiModel::setInterfaceOrder(const QStringList& ifaceNames)
+{
+    if (m_ifaceOrder == ifaceNames)
+        return;
+    m_ifaceOrder = ifaceNames;
+    if (!m_rows.empty())
+        emit dataChanged(index(0, 0), index(m_rows.size() - 1, 0), {VisibleNicsRole});
+}
+
+QString OnlineWifiModel::formatVisibleNics(const OnlineWifiRow& r) const
+{
+    if (r.nicSignals.empty()) {
+        if (r.signal > 0)
+            return QStringLiteral("%1%").arg(r.signal);
+        return QStringLiteral("-");
+    }
+    QStringList parts;
+    for (const auto& sig : r.nicSignals) {
+        QString prefix;
+        const QString nameQ = QString::fromStdString(sig.nicName);
+        const int idx = m_ifaceOrder.indexOf(nameQ);
+        if (idx >= 0 && idx < 26) {
+            prefix = QStringLiteral("[%1] ").arg(QChar(static_cast<ushort>('A' + idx)));
+        } else if (idx >= 26) {
+            prefix = QStringLiteral("[%1] ").arg(idx + 1);
+        } else if (!nameQ.isEmpty() && m_ifaceOrder.size() > 1) {
+            prefix = QStringLiteral("[%1] ").arg(nameQ);
+        }
+        parts << QStringLiteral("%1%2%").arg(prefix).arg(sig.signal);
+    }
+    return parts.join(QStringLiteral(", "));
 }
 
 void OnlineWifiModel::copyToClipboard(const QString& text) const
